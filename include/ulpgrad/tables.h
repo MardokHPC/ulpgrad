@@ -11,6 +11,38 @@ struct ErrorBound {
     long long points;
 };
 
+// Declared bound for erf, 10,956 points, 77.86% exactly rounded.
+constexpr int erf_max_ulp = 2;
+
+constexpr ErrorBound erf_error_bounds[] = {
+    {"[0, 1)", 2, 4882LL},  // 52.89% exactly rounded
+    {"[1, 2)", 1, 2001LL},  // 93.75% exactly rounded
+    {"[2, 4)", 1, 2311LL},  // 99.96% exactly rounded
+    {"[4, 8)", 0, 234LL},  // 100.00% exactly rounded
+    {"[8, 16)", 0, 18LL},  // 100.00% exactly rounded
+    {"[16, 32)", 0, 17LL},  // 100.00% exactly rounded
+    {"[32, 64)", 0, 12LL},  // 100.00% exactly rounded
+    {"[64, inf)", 0, 1481LL},  // 100.00% exactly rounded
+};
+
+constexpr int erf_error_bounds_count = 8;
+
+// Declared bound for erfc, 12,054 points, 77.31% exactly rounded.
+constexpr int erfc_max_ulp = 3;
+
+constexpr ErrorBound erfc_error_bounds[] = {
+    {"[0, 1)", 1, 3785LL},  // 89.85% exactly rounded
+    {"[1, 2)", 2, 1184LL},  // 70.95% exactly rounded
+    {"[2, 4)", 2, 1358LL},  // 60.68% exactly rounded
+    {"[4, 8)", 3, 2238LL},  // 51.97% exactly rounded
+    {"[8, 16)", 2, 2423LL},  // 83.57% exactly rounded
+    {"[16, 32)", 0, 11LL},  // 100.00% exactly rounded
+    {"[32, 64)", 0, 8LL},  // 100.00% exactly rounded
+    {"[64, inf)", 0, 1047LL},  // 100.00% exactly rounded
+};
+
+constexpr int erfc_error_bounds_count = 8;
+
 // Declared bound for exp, 9,331 points, 94.81% exactly rounded.
 constexpr int exp_max_ulp = 1;
 

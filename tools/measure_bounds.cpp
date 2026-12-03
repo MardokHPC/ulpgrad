@@ -20,6 +20,7 @@
 // back bit-identical, and every NaN *result* matched the pattern the reference
 // generator promised.
 
+#include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
 #include "ulpgrad/gelu.h"
 #include "ulpgrad/log.h"
@@ -51,6 +52,8 @@ constexpr struct {
     const char* name;
     float (*evaluate)(float);
 } kFunctions[] = {
+    {"erf", [](float x) { return ulpgrad::erf(x); }},
+    {"erfc", [](float x) { return ulpgrad::erfc(x); }},
     {"exp", [](float x) { return ulpgrad::exp(x); }},
     {"exp2", [](float x) { return ulpgrad::exp2(x); }},
     {"expm1", [](float x) { return ulpgrad::expm1(x); }},

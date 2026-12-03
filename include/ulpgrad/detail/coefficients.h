@@ -182,5 +182,129 @@ constexpr float b_lo = 1.54614443e-09f;  // 0x30D4801F, B - b_hi
 
 }  // namespace gelu_coeffs
 
+/// erf and erfc. Two functions, two declared bounds, and the one design
+/// decision that makes the second one possible: `erfc = 1 - erf` is not
+/// used for erfc. At x = 2 the complement cancels eight bits, so 1 ULP of
+/// erf lands as more than a hundred ULP of erfc, and the ratio grows with
+/// x; erfc gets its own fits instead, and erf borrows erfc above 1, where
+/// the complement is safe because the absolute error of erfc is at most its
+/// value there (0.157) on a result of 0.843.
+///
+/// erfc(x) = direct polynomials on [0, 1), e^{-x^2} * F(x) above it:
+///   [0, 1/2)   a direct polynomial in x, degree 8
+///   [1/2, 1)   a direct polynomial in t = x - 3/4, degree 8
+///   [1, 2)     e^{x^2} erfc(x) in t = x - 3/2, degree 9
+///   [2, 4)     e^{x^2} erfc(x) in t = x - 3, degree 12
+///   [4, zero_threshold)  x e^{x^2} erfc(x) = c0 + u*Q(u) with u = 1/x^2,
+///              degree 5, divided by x; c0 is the pinned asymptote 1/sqrt(pi)
+/// The two small ranges carry no exponential because erfc is at least
+/// 0.157 there, and one monomial fit over the whole [0, 1) measured 6 ULP:
+/// erfc falls to 0.157 at the right end and the partial sums cancel. The
+/// split at 1/2, with the upper half in a centred variable, brings it to 2.
+///
+/// The tail is the part that decides whether the bound holds: it amplifies
+/// x^2 the way `gelu_tanh` amplified `t` (d(e^{-x^2})/e = -d(x^2), and one
+/// float32 x^2 at x = 10 has ULP 7.6e-6, i.e. 64 ULP of the result, in the
+/// subnormal range). x^2 is carried as hi+lo and the low part is folded
+/// into the factor, so the exponential sees an exact argument and the
+/// subnormal grid is rounded once. `erf = 1 - erfc` above 1 is the mirror of
+/// the same argument: there the absolute error of erfc weighs at most its
+/// own value.
+///
+/// Each range is a Remez exchange on a relative-error metric at 40 decimal
+/// digits, rendered to float32 and then refined by a Ziv coordinate descent
+/// over +-2 ULP per coefficient: the objective is the maximum ULP distance
+/// of the whole assembled pipeline, not of the polynomial. The tail fits
+/// the residual after its constant, because a free 1/sqrt(pi) costs its
+/// own rendering error on every point of the range; the descent absorbs
+/// the rest in the neighbouring coefficients.
+///
+/// Saturation is the smallest float32 whose correctly rounded erf is 1.0,
+/// found by bisection over the bit patterns (erf(x) rounds to 1 from the
+/// point where erfc(x) <= 2^-25, the half ULP of 1); above it the answer is
+/// a sign. `zero_threshold` is the smallest float32 whose correctly rounded
+/// erfc is +0, and `subnormal_onset` the smallest whose erfc is subnormal:
+/// the golden sample walks that window, because that is where the bound
+/// breaks in silence.
+///
+/// Modelled over the assembled pipelines: erf 2 ULP on 7824 points (78.82 %
+/// exactly rounded), erfc 3 ULP on 10430 points (82.68 % exactly rounded).
+/// The declared bounds are the golden measurement, not these models.
+namespace erf_coeffs {
+
+// erf(x) = x * P(x^2), degree 6
+constexpr float p0 = 1.12837911f;  // 0x3F906EBA
+constexpr float p1 = -0.37612617f;  // 0xBEC0939C
+constexpr float p2 = 0.112835832f;  // 0x3DE71679
+constexpr float p3 = -0.0268538073f;  // 0xBCDBFC84
+constexpr float p4 = 0.00518832775f;  // 0x3BAA02D9
+constexpr float p5 = -0.000801019371f;  // 0xBA51FB80
+constexpr float p6 = 7.85386146e-05f;  // 0x38A4B519
+
+// erfc on [0, 1/2), direct in x, degree 8
+constexpr float s0 = 1.0f;  // 0x3F800000
+constexpr float s1 = -1.12837911f;  // 0xBF906EBA
+constexpr float s2 = -8.56445013e-07f;  // 0xB565E674
+constexpr float s3 = 0.376143634f;  // 0x3EC095E6
+constexpr float s4 = -0.000180372997f;  // 0xB93D2282
+constexpr float s5 = -0.111775167f;  // 0xBDE4EA61
+constexpr float s6 = -0.003749653f;  // 0xBB75BCBD
+constexpr float s7 = 0.0347987488f;  // 0x3D0E8922
+constexpr float s8 = -0.00949725974f;  // 0xBC1B9A65
+
+// erfc on [1/2, 1), direct in t = x - 3/4
+constexpr float h0 = 0.288844377f;  // 0x3E93E369
+constexpr float h1 = -0.642931104f;  // 0xBF249722
+constexpr float h2 = 0.482198089f;  // 0x3EF6E2AB
+constexpr float h3 = -0.0267883744f;  // 0xBCDB734B
+constexpr float h4 = -0.150685698f;  // 0xBE1A4D5A
+constexpr float h5 = 0.05321794f;  // 0x3D59FB0E
+constexpr float h6 = 0.0268409438f;  // 0x3CDBE18A
+constexpr float h7 = -0.0178932399f;  // 0xBC9294D8
+constexpr float h8 = -0.00206397544f;  // 0xBB0743C3
+
+// erfc on [1, 2): e^{x^2} erfc(x) in t = x - 3/2
+constexpr float m0 = 0.321585417f;  // 0x3EA4A6D8
+constexpr float m1 = -0.163622916f;  // 0xBE278CC4
+constexpr float m2 = 0.0761510283f;  // 0x3D9BF512
+constexpr float m3 = -0.0329309069f;  // 0xBD06E28F
+constexpr float m4 = 0.0133776329f;  // 0x3C5B2DDC
+constexpr float m5 = -0.00514598005f;  // 0xBBA89F9C
+constexpr float m6 = 0.00188286905f;  // 0x3AF6CA9A
+constexpr float m7 = -0.000661286933f;  // 0xBA2D5A37
+constexpr float m8 = 0.000238106906f;  // 0x3979AC56
+constexpr float m9 = -7.65395889e-05f;  // 0xB8A083E1
+
+// erfc on [2, 4): e^{x^2} erfc(x) in t = x - 3
+constexpr float n0 = 0.179001153f;  // 0x3E374C14
+constexpr float n1 = -0.0543722622f;  // 0xBD5EB573
+constexpr float n2 = 0.0158843696f;  // 0x3C821FF0
+constexpr float n3 = -0.00447943108f;  // 0xBB92C831
+constexpr float n4 = 0.001223039f;  // 0x3AA04E61
+constexpr float n5 = -0.000324122841f;  // 0xB9A9EF08
+constexpr float n6 = 8.35538667e-05f;  // 0x38AF39A4
+constexpr float n7 = -2.09986792e-05f;  // 0xB7B02652
+constexpr float n8 = 5.14784642e-06f;  // 0x36ACBBAA
+constexpr float n9 = -1.21818323e-06f;  // 0xB5A38075
+constexpr float n10 = 2.86500637e-07f;  // 0x3499D059
+constexpr float n11 = -7.82825964e-08f;  // 0xB3A81C50
+constexpr float n12 = 1.73633925e-08f;  // 0x32952681
+
+// erfc on [4, zero_threshold): u*Q(u) + tail_c0, u = 1/x^2
+constexpr float t0 = -0.282102227f;  // 0xBE906FB4
+constexpr float t1 = 0.423859f;  // 0x3ED9040C
+constexpr float t2 = -1.09077835f;  // 0xBF8B9EA0
+constexpr float t3 = 4.45063782f;  // 0x408E6BA0
+constexpr float t4 = -23.7588749f;  // 0xC1BE122D
+constexpr float t5 = 83.2344589f;  // 0x42A6780B
+
+constexpr float tail_c0 = 0.564189613f;  // 0x3F106EBB, float32(1/sqrt(pi)) pinned
+
+constexpr float saturation = 3.9192059f;  // 0x407AD445, erf rounds to 1 from here
+constexpr float zero_threshold = 10.0541954f;  // 0x4120DDFC, erfc rounds to +0 from here
+constexpr float subnormal_onset = 9.19454956f;  // 0x41131CE0, erfc is subnormal here
+
+}  // namespace erf_coeffs
+
 }  // namespace detail
 }  // namespace ulpgrad

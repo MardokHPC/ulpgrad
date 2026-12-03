@@ -15,12 +15,12 @@
 on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
 a sentence in a README.
 
-> **Status: v0.3.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in
-> `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`,
-> `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, and the tanh-approximation GELU
-> in `ulpgrad/gelu.h`, with the declared bounds in `ulpgrad/tables.h` and the table in
+> **Status: v0.4.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in
+> `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and
+> `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, and `erf` with its complement
+> `erfc` in `ulpgrad/erf.h`, with the declared bounds in `ulpgrad/tables.h` and the table in
 > [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
-> committed golden reference. `erf` is not in this release, so the exact (`erf`) GELU is not either.
+> committed golden reference.
 
 ## When to use it
 
@@ -28,14 +28,14 @@ a sentence in a README.
 |---|---|
 | IEEE correctness and published derivations, GPU only | `expf` / `logf` from libdevice |
 | Maximum speed, error that grows with the argument | `__expf` (`2 + floor(1.16·\|x\|)` ULP, up to 57 in `[32, 64)`) |
-| **A bound that still holds under CUDA's default `-ftz=true`, identical on CPU and GPU** | **ulpgrad** |
+| **A bound that still holds under `-ftz=true` where libdevice's `expf` does not, identical on CPU and GPU** | **ulpgrad** |
 | Correctly rounded (0.5 ULP) everywhere | `double` + cast, or MPFR on the CPU |
 | A complete vectorised CPU/GPU math library | SLEEF / LLVM libmvec |
 
 `ulpgrad` does not try to replace libdevice. It fills the gap between "`__expf` in a hot loop and no
 idea what it costs you" and "adopt an entire math library for two functions": a small header with a
-bound you can state in a review, that CI refuses to let drift, and that survives the compiler flags CUDA
-turns on by default — which is where `libdevice`'s own `expf` does not.
+bound you can state in a review, that CI refuses to let drift, and that survives `-ftz=true` — which
+is where `libdevice`'s own `expf` does not.
 
 `silu` sits next to `sigmoid` because it is thin (`x*sigmoid(x)`); `gelu_tanh` has a header of its
 own because it is not: the tanh approximation's argument needs a hi+lo pair to stay inside its bound.
@@ -63,6 +63,7 @@ ctest --test-dir build --output-on-failure
 ## Minimal example
 
 ```cpp
+#include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
@@ -80,6 +81,8 @@ float t = ulpgrad::tanh(x);     // polynomial below 0.5, one exp2 and one divisi
 float s = ulpgrad::sigmoid(x);  // 1/(1+e^-x): two branches, so the negative tail never overflows
 float u = ulpgrad::silu(x);     // x*sigmoid(x), the tail scaled once so its subnormal stays tight
 float g = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
+float e = ulpgrad::erf(x);      // 2 ULP, odd, and +-0 in gives +-0 out
+float c = ulpgrad::erfc(x);     // its own fits: `1 - erf` would cancel eight bits at x = 2
 ```
 
 ## Integration
@@ -120,7 +123,8 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
 | `ulpgrad/log.h` | `log`, `log2`, `log1p` — one reduction, one atanh series, two fits | done |
@@ -130,7 +134,6 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/silu.h` | `silu` — `x·sigmoid(x)`, the tail scaled once so the subnormal stays tight | done |
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
 | `ulpgrad/pow.h` | `pow`, with the full IEEE special-case table | M6 |
-| `ulpgrad/erf.h` | `erf`, `erfc` | v1.1 |
 
 ## Error table
 
@@ -142,6 +145,8 @@ reference in `data/reference/`. `ulpgrad::exp_max_ulp`, `ulpgrad::exp2_max_ulp` 
 
 | Function | Points | Max ULP | Exactly rounded | Worst bucket |
 |---|---|---:|---:|---:|
+| `erf` | 10,956 | **2** | 77.86 % | 2 |
+| `erfc` | 12,054 | **3** | 77.31 % | 3 |
 | `exp` | 9,331 | **1** | 94.81 % | 1 |
 | `exp2` | 7,917 | **1** | 94.16 % | 1 |
 | `expm1` | 10,646 | **1** | 92.21 % | 1 |
@@ -159,6 +164,8 @@ API for each function; check them against your toolkit's table, they are not mea
 
 | Function | ulpgrad | `libdevice` | |
 |---|---:|---:|---|
+| `erf` | 2 | 2 | equal |
+| `erfc` | 3 | 4 | better |
 | `exp` | 1 | 2 | better |
 | `exp2` | 1 | 2 | better |
 | `rsqrt` | 1 | 2 | better |
@@ -167,7 +174,7 @@ API for each function; check them against your toolkit's table, they are not mea
 | `log1p` | 1 | 1 | equal |
 | `tanh` | 2 | 2 | equal |
 
-Three better, four equal, none worse. And `exp`/`exp2` keep their bound under `-ftz=true`, where the
+Four better, five equal, none worse. And `exp`/`exp2` keep their bound under `-ftz=true`, where the
 documented figure for `libdevice` is not a number at all: it is 8,388,582 ULP measured on the same
 sample, because FTZ flushes the subnormal results.
 
@@ -208,13 +215,33 @@ compensated exponential, exactly as a 1 ULP `tanh` does. Every free product is a
 with a zero addend: without that, nvcc contracts one of them into a residual sum and the
 compensation dies on the device while the host keeps it.
 
+`erf` and `erfc` are 2 and 3 ULP, and the distance between those two numbers is the design. They are
+two sets of fits, not one function and its complement: at `x = 2`, `erfc` computed as `1 - erf`
+cancels eight bits, so a 1 ULP `erf` lands as roughly a hundred ULP of a value of 0.0047. `erfc`
+therefore has its own polynomial per range — `[0, 1/2)` and `[1/2, 1)` directly in `x`, `[1, 2)` and
+`[2, 4)` as `e^{-x^2}·F(x)`, and `[4, 10.05)` as `x·e^{x^2}·erfc(x)` fitted in `1/x^2` and divided by
+`x`. `erf` is `x·P(x^2)` below 1 and `1 - erfc(x)` above it, where that complement *is* safe: there
+the absolute error of `erfc` is at most its own value, 0.157, against a result of at least 0.843, so
+it costs a fraction of a ULP instead of hundreds.
+
+The tail is the second trap, and it is the one `gelu_tanh` taught. `d(e^{-x^2})/e = -d(x^2)`, so one
+float32 `x^2` at `x = 10` — ULP 7.6e-6 — is 64 ULP of the result, in the range where that result is
+subnormal. `x^2` is carried as hi+lo and the low part is folded into the factor the exponential
+carries, exactly as `gelu.h` folds `t_lo`, so the subnormal grid is rounded once and the factor is
+rounded in before the power of two. Two more things came out of the measurement rather than out of
+the plan: the polynomial variables are centred (`x - 3` on `[2, 4)`, an exact subtraction), because a
+degree-12 monomial fit in `x` over that range has coefficients of order 1e5 and rendering them to
+float32 alone measured **885 ULP**; and the tail's constant is pinned to `float32(1/sqrt(pi))` with
+the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP — on
+every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
+
 That is the measurement a consumer runs. The larger sample below is the M0 spike that justified the
 design, on 1,009,863 points against the same kind of reference, on the host and on an RTX 2060 SUPER
 (sm_75). Method, per-bucket breakdown and reproduction commands:
 [`experiments/m0_exp/REPORT.md`](experiments/m0_exp/REPORT.md) and
 [`experiments/m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
-| Function | Domain | Max ULP, `-ftz=false` | Max ULP, `-ftz=true` (CUDA default) | Exactly rounded |
+| Function | Domain | Max ULP, `-ftz=false` | Max ULP, `-ftz=true` | Exactly rounded |
 |---|---|---|---|---|
 | `exp` | `[-30, 30]` plus structural and border points | **1** | **1** | 93.94 % |
 | `libdevice expf` | same sample | 2 | **8,388,582** | 69.89 % |
@@ -224,7 +251,7 @@ Two things in that table are the whole project:
 
 - **The bound is flat.** Every bucket of `|x|`, from `2^-24` to the overflow edge, sits at 1 ULP.
   `__expf` walks 2, 3, 4, 7, 14, 28, 57 as `|x|` doubles. This is the property being sold.
-- **It survives the flag CUDA turns on by default.** `-ftz=true` flushes subnormal results, and both
+- **It survives the FTZ flag.** `-ftz=true` flushes subnormal results, and both
   `libdevice expf` and `__expf` collapse to 8.4×10⁶ ULP at `x ≈ -87.34`. `ulpgrad` does not, because
   the final scaling is built on integer bit operations instead of a `mul.f32` that FTZ can flush.
 
@@ -279,20 +306,27 @@ Kept because it is the part that shows the work is measured rather than asserted
 - **A build step that only runs when a file is missing was never tested**, because the file was always
   there. Deleting `ref.bin` surfaced a path bug in the reference generator immediately. Deleting the
   input is now part of verifying a pipeline.
+- **The first `erfc` fits were unusable in a way 40-digit arithmetic cannot see.** The Remez residual
+  was 1e-11 and the rendered polynomial measured 885 ULP: the fit was fine, the *basis* was not,
+  because a degree-12 monomial in `x` over `[2, 4)` has coefficients of order 1e5 and float32 keeps
+  seven digits. Centring the variable on the range (`x - 3`, an exact subtraction) and pinning the
+  one constant that dominates (`1/sqrt(pi)` in the tail, with the fit carried by the residual) is
+  what made the rendered coefficients mean what the fit said. A residual measured at 40 digits is a
+  statement about the fit, never about the code that ships it.
 
 Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 [`m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
 ## Quality
 
-- **10 host suites, 87 cases**, runnable without a GPU in well under a second.
+- **11 host suites, 100 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the eleven golden files** — 89,797 points, 11 functions,
-  987,767 comparisons. *Parity*: the device result equals the host result bit for bit, so a differing
-  bit fails the build. *Bound*: the device result stays within the number declared in `tables.h`,
-  measured against the same mpmath reference the host suite uses. NaN patterns are compared bit for
-  bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it anywhere, and the
-  reference directory is a command-line argument rather than a compiled-in path.
+  questions separately on **every point of the thirteen golden files** — 112,813 points, 13
+  functions, 1,466,569 comparisons. *Parity*: the device result equals the host result bit for bit,
+  so a differing bit fails the build. *Bound*: the device result stays within the number declared in
+  `tables.h`, measured against the same mpmath reference the host suite uses. NaN patterns are
+  compared bit for bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it
+  anywhere, and the reference directory is a command-line argument rather than a compiled-in path.
 - Warnings are fatal everywhere: `-Wall -Wextra -Wpedantic -Werror` for GCC/Clang, `/W4 /WX` for MSVC.
 - CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), and compiles the
   device check on Ubuntu.
@@ -311,11 +345,14 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   2 ULP. Nothing here is an exhaustive verification, and the README will never claim otherwise.
 - **`float` only.** No `double`, no `half`, no vector types. `double` alters the accuracy story and
   doubles the surface for no benefit to the ML kernels this targets.
-- **No `erf` in v1.0.** It needs a rational minimax over several ranges; if time is short it ships in
-  v1.1 and is declared missing rather than approximated badly.
+- **`erfc` is 3 ULP in the tail, 1 to 2 everywhere else.** The decomposition is measured: two
+  roundings build the factor (`P/x` and the `e^{-x^2·lo}` fold) and the exponential spends its own
+  ULP, so the tail adds up to three of them. Getting to 2 would need a compensated exponential —
+  `exp.h`, and every function built on it remeasured — not a better polynomial; the polynomial is
+  already a rounding.
 - **The CPU is not where this wins.** Platform `expf` already achieves 1 ULP on this sample and is
-  faster. The product is the flat bound, the identical result on both targets, and a bound that holds
-  under `-ftz=true` where libdevice's own `expf` does not.
+  faster. The product is the flat bound, the identical result on both targets, and, for `exp` and
+  `exp2`, a bound that holds under `-ftz=true` where libdevice's own `expf` does not.
 - **It is not faster than `__expf`, and it will not be.** Two SFU instructions cannot be beaten by a
   polynomial. If your kernel is arithmetic-bound on `exp`, `__expf` with 63 ULP is the honest choice.
 - **`log`, `log2` and `log1p` are 1 ULP, not 0.5.** The honest reason is in `## Error table`: the
@@ -332,7 +369,8 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - **`gelu_tanh` is the tanh approximation, not the exact GELU.** Its bound is against
   `x*sigma(2z)`, the formula the ML stacks call `approximate='tanh'`; the exact
   `0.5*x*(1 + erf(x/sqrt(2)))` differs from it by the approximation's own error, which is orders of
-  magnitude larger than the 4 ULP. Exact GELU needs `erf`, i.e. the next milestone.
+  magnitude larger than the 4 ULP. The exact form is now expressible with `ulpgrad::erf`, and it is
+  not shipped as its own function: what it would add is a name, not accuracy.
 - **Nothing is exhaustive.** The sample is stratified, not complete; the only exhaustive parts are the
   `rsqrt` mantissa sweep, the subnormal-output sweep, the reasoning about the `2^-126` boundary, and
   the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst points — those patterns are
@@ -345,6 +383,7 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 ulpgrad/
 ├── include/ulpgrad/
 │   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FORCE_INLINE
+│   ├── erf.h                 # erf, erfc, one fit per range
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
 │   ├── gelu.h                # gelu_tanh, the tanh approximation
 │   ├── log.h                 # log, log2, log1p
@@ -373,6 +412,7 @@ ulpgrad/
 │   ├── test_config.cpp
 │   ├── test_bits.cpp
 │   ├── test_exp.cpp
+│   ├── test_erf.cpp
 │   ├── test_log.cpp
 │   ├── test_rsqrt.cpp
 │   ├── test_tanh.cpp

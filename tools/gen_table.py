@@ -46,6 +46,7 @@ PROVENANCE = (
 # after the measurement.
 SUITES = [
     'tests/test_exp.cpp',
+    'tests/test_erf.cpp',
     'tests/test_log.cpp',
     'tests/test_rsqrt.cpp',
     'tests/test_tanh.cpp',

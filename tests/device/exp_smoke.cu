@@ -35,6 +35,7 @@
 //   nvcc -arch=sm_75 -std=c++17 -O2 -I include -o exp_smoke exp_smoke.cu
 //   ./exp_smoke ../../data/reference
 
+#include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
@@ -55,7 +56,7 @@ namespace {
 // One output slot per function. The order of `kFunctions` is the order of the
 // kernel's assignments, and `kFunctionCount` is what keeps the two in step: a
 // slot without a name would make the report blame the wrong function.
-constexpr int kFunctionCount = 11;
+constexpr int kFunctionCount = 13;
 
 using Evaluate = float (*)(float);
 
@@ -69,6 +70,8 @@ struct Function {
 };
 
 constexpr Function kFunctions[kFunctionCount] = {
+    {"erf", [](float x) { return ulpgrad::erf(x); }, ulpgrad::erf_max_ulp},
+    {"erfc", [](float x) { return ulpgrad::erfc(x); }, ulpgrad::erfc_max_ulp},
     {"exp", [](float x) { return ulpgrad::exp(x); }, ulpgrad::exp_max_ulp},
     {"exp2", [](float x) { return ulpgrad::exp2(x); }, ulpgrad::exp2_max_ulp},
     {"expm1", [](float x) { return ulpgrad::expm1(x); }, ulpgrad::expm1_max_ulp},
@@ -89,17 +92,19 @@ __global__ void apply(const float* x, float* y, int n) {
         // is a product-plus-add, and nvcc contracts it into an fma while the host
         // compiler does not. That single line of test code once reported a parity
         // failure that belonged to the harness, not to the library.
-        y[0 * n + i] = ulpgrad::exp(x[i]);
-        y[1 * n + i] = ulpgrad::exp2(x[i]);
-        y[2 * n + i] = ulpgrad::expm1(x[i]);
-        y[3 * n + i] = ulpgrad::gelu_tanh(x[i]);
-        y[4 * n + i] = ulpgrad::log(x[i]);
-        y[5 * n + i] = ulpgrad::log2(x[i]);
-        y[6 * n + i] = ulpgrad::log1p(x[i]);
-        y[7 * n + i] = ulpgrad::rsqrt(x[i]);
-        y[8 * n + i] = ulpgrad::sigmoid(x[i]);
-        y[9 * n + i] = ulpgrad::silu(x[i]);
-        y[10 * n + i] = ulpgrad::tanh(x[i]);
+        y[0 * n + i] = ulpgrad::erf(x[i]);
+        y[1 * n + i] = ulpgrad::erfc(x[i]);
+        y[2 * n + i] = ulpgrad::exp(x[i]);
+        y[3 * n + i] = ulpgrad::exp2(x[i]);
+        y[4 * n + i] = ulpgrad::expm1(x[i]);
+        y[5 * n + i] = ulpgrad::gelu_tanh(x[i]);
+        y[6 * n + i] = ulpgrad::log(x[i]);
+        y[7 * n + i] = ulpgrad::log2(x[i]);
+        y[8 * n + i] = ulpgrad::log1p(x[i]);
+        y[9 * n + i] = ulpgrad::rsqrt(x[i]);
+        y[10 * n + i] = ulpgrad::sigmoid(x[i]);
+        y[11 * n + i] = ulpgrad::silu(x[i]);
+        y[12 * n + i] = ulpgrad::tanh(x[i]);
     }
 }
 

@@ -8,12 +8,12 @@ the numbers move together, or they do not move at all.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
+| golden reference | `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
 | reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits, direct RNE |
 | the run being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -31,6 +31,66 @@ subnormal boundary and across the infinities. A NaN pattern has no position
 on that order, so every comparison that involves one is done bit for bit
 instead: the NaN an argument carries, and the NaN a domain contract returns
 for a real argument, such as `log(-1)`.
+
+## `erf`
+
+| metric | value |
+|---|---|
+| points in the golden file | 10,959 |
+| points carrying a ULP distance | 10,956 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP** | **2** |
+| exactly rounded | 77.86 % |
+| worst input | `0xBEC227FF` |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| `\|x\|` | points | max ULP | exactly rounded |
+|---|---:|---:|---:|
+| [0, 1) | 4,882 | 2 | 52.89 % |
+| [1, 2) | 2,001 | 1 | 93.75 % |
+| [2, 4) | 2,311 | 1 | 99.96 % |
+| [4, 8) | 234 | 0 | 100.00 % |
+| [8, 16) | 18 | 0 | 100.00 % |
+| [16, 32) | 17 | 0 | 100.00 % |
+| [32, 64) | 12 | 0 | 100.00 % |
+| [64, inf) | 1,481 | 0 | 100.00 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `erfc`
+
+| metric | value |
+|---|---|
+| points in the golden file | 12,057 |
+| points carrying a ULP distance | 12,054 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP** | **3** |
+| exactly rounded | 77.31 % |
+| worst input | `0x40805228` |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| `\|x\|` | points | max ULP | exactly rounded |
+|---|---:|---:|---:|
+| [0, 1) | 3,785 | 1 | 89.85 % |
+| [1, 2) | 1,184 | 2 | 70.95 % |
+| [2, 4) | 1,358 | 2 | 60.68 % |
+| [4, 8) | 2,238 | 3 | 51.97 % |
+| [8, 16) | 2,423 | 2 | 83.57 % |
+| [16, 32) | 11 | 0 | 100.00 % |
+| [32, 64) | 8 | 0 | 100.00 % |
+| [64, inf) | 1,047 | 0 | 100.00 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
 
 ## `exp`
 

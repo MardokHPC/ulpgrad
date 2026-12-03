@@ -182,6 +182,30 @@ def ref_silu(x):
     return mpmath.mpf(x) / (1 + mpmath.exp(-mpmath.mpf(x)))
 
 
+def ref_erf(x):
+    """erf: +-1 at +-inf, and the sign of a zero preserved.
+
+    mpmath has no signed zero and no infinity shortcuts that would lose the
+    sign, so both zeros are returned as the float itself: erf(-0) is -0.
+    """
+    if x == 0.0:
+        return x
+    return mpmath.erf(mpmath.mpf(x))
+
+
+def ref_erfc(x):
+    """erfc: +0 at +inf, exactly 2 at -inf, and 1 for either zero.
+
+    The complements are boundaries of the function, not approximations: erfc is
+    below half the smallest subnormal past 10.05, so +0 is the correctly rounded
+    answer there, and `2 - erfc(-x)` is exactly 2 past -3.833.
+    """
+    if x == 0.0:
+        return 1.0
+    return mpmath.erfc(mpmath.mpf(x))
+
+
+
 # --------------------------------------------------------------------------- #
 # samples
 # --------------------------------------------------------------------------- #
@@ -642,7 +666,148 @@ def sigmoid_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# erf, erfc
+#
+# The two functions share the thresholds -- `erf` saturates exactly where `erfc`
+# falls under 2^-25, and `erfc` is zero exactly where it falls under 2^-150 --
+# so they are computed by bisection against the same reference the golden is
+# built from, never typed in. The strata walk the fit boundaries each function
+# has on its own: `erf` changes formula at 1 and at its saturation; `erfc`
+# changes at 1/2, 1, 2 and 4, and spends its subnormal window in [9.19, 10.05].
+# --------------------------------------------------------------------------- #
+
+
+def erf_saturation_bits():
+    """Smallest float32 x whose correctly rounded erf is 1.0."""
+    def rounds_to_one(bits):
+        return reference_one(bits, ref_erf) == 0x3F800000
+
+    return bisect_bits(0x40700000, 0x40800000, rounds_to_one)   # 3.75 .. 4.0
+
+
+def erfc_zero_bits():
+    """Smallest float32 x whose correctly rounded erfc is +0."""
+    def rounds_to_zero(bits):
+        return reference_one(bits, ref_erfc) == 0
+
+    return bisect_bits(0x41200000, 0x41300000, rounds_to_zero)   # 10.0 .. 11.0
+
+
+def erfc_subnormal_bits():
+    """Smallest float32 x whose correctly rounded erfc is subnormal."""
+    def is_subnormal(bits):
+        value = reference_one(bits, ref_erfc)
+        return (value & 0x7F800000) == 0 and (value & 0x007FFFFF) != 0
+
+    return bisect_bits(0x41100000, erfc_zero_bits(), is_subnormal)   # 9.0 ..
+
+
+def erfc_two_bits():
+    """Most negative float32 whose correctly rounded erfc is still exactly 2.
+
+    For negative arguments the raw pattern grows as the value falls, so the
+    predicate is monotone in the bits: this is the last pattern where
+    `2 - erfc(-x)` is distinguishable from 2 at all.
+    """
+    def rounds_to_two(bits):
+        return reference_one(bits, ref_erfc) == 0x40000000
+
+    return bisect_bits(0xC0600000, 0xC0A00000, rounds_to_two)   # -3.5 .. -5.0
+
+
+def erf_borders():
+    """Zero, the formula boundary at 1, the saturation edge, every binade."""
+    out = []
+    out.extend(around(0x00000000, 10))       # erf(-0) is -0: the sign has to survive
+    out.extend(around(0x80000000, 10))
+    one = int(np.float32(1.0).view(np.uint32))
+    out.extend(around(one, 16))              # polynomial branch / 1 - erfc branch
+    out.extend(around(one | 0x80000000, 16))
+    for value in (1.5, 2.0, 2.5, 3.0, 3.5):  # the erfc ranges erf borrows
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 4))
+        out.extend(around(base | 0x80000000, 4))
+    out.extend(around(erf_saturation_bits(), 16))   # last x that is not exactly 1
+    out.extend(around(erf_saturation_bits() | 0x80000000, 16))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def erf_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-1.3, 1.3, uniform_dense).astype(np.float32)
+    middle = rng.uniform(1.0, 4.2, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-38), np.log(1e30), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    # Past the saturation every input returns +-1; an empty bucket up there would
+    # be a claim nobody checked.
+    saturated = signs[:400] * np.exp(rng.uniform(np.log(3.93), np.log(1e38), 400))
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('middle', middle.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('saturated', saturated.astype(np.float32).view(np.uint32)),
+        ('borders', erf_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def erfc_borders():
+    """Every fit boundary, the zero and subnormal edges, the saturation of 2."""
+    out = []
+    out.extend(around(0x00000000, 10))       # erfc(+-0) is 1, and +-0 must agree
+    out.extend(around(0x80000000, 10))
+    for value in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0,
+                  8.0, 9.0):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 6))
+        out.extend(around(base | 0x80000000, 6))
+    out.extend(around(erfc_zero_bits(), 20))        # +0 from here up
+    out.extend(around(erfc_subnormal_bits(), 20))   # the window where the bound hides
+    out.extend(around(erfc_two_bits(), 16))         # -3.833: 2 - erfc(-x) becomes 2
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(0x00800000, 4))       # smallest normal
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def erfc_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-1.5, 3.2, uniform_dense).astype(np.float32)
+    tail = rng.uniform(3.4, 10.054196, uniform_dense).astype(np.float32)
+    # The tail's output is subnormal over [9.19, 10.05] and zero above: 1,200
+    # points there, because a bound that breaks silently breaks here.
+    window = rng.uniform(9.19, 10.055, 1200).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-38), np.log(1e30), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('tail', tail.view(np.uint32)),
+        ('subnormal-window', window.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('borders', erfc_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+
 FUNCTIONS = {
+    'erf': (ref_erf, erf_sample),
+    'erfc': (ref_erfc, erfc_sample),
     'exp': (ref_exp, exp_sample),
     'exp2': (ref_exp2, exp2_sample),
     'expm1': (ref_expm1, expm1_sample),

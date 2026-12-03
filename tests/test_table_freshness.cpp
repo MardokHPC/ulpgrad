@@ -273,13 +273,37 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
     const std::vector<ParsedFunction> functions = load(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const char* expected[] = {"exp", "exp2", "expm1", "gelu_tanh", "log", "log1p", "log2", "rsqrt",
-                              "sigmoid", "silu", "tanh"};
+    const char* expected[] = {"erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log", "log1p",
+                              "log2", "rsqrt", "sigmoid", "silu", "tanh"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
         EXPECT_GT(function->buckets.size(), 0u) << name << " has no buckets";
     }
+}
+
+TEST(TableFreshness, ErfBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "erf");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no erf entry";
+
+    SCOPED_TRACE("erf");
+    expect_matches(*function, ulpgrad::erf_error_bounds, ulpgrad::erf_error_bounds_count,
+                   ulpgrad::erf_max_ulp);
+}
+
+TEST(TableFreshness, ErfcBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "erfc");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no erfc entry";
+
+    SCOPED_TRACE("erfc");
+    expect_matches(*function, ulpgrad::erfc_error_bounds, ulpgrad::erfc_error_bounds_count,
+                   ulpgrad::erfc_max_ulp);
 }
 
 TEST(TableFreshness, ExpBoundsMatchTheMeasuredJson) {

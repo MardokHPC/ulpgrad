@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] - 2026-12-03
+
+- `erf` at 2 ULP and `erfc` at 3 ULP, each with its own fits: `erfc` is never computed as `1 - erf`,
+  which cancels eight bits at `x = 2`. The tail carries `x^2` as `hi + lo` and folds the low part into
+  the exponential's factor, so the subnormal result is rounded once. Golden reference, host suite,
+  freshness test and the device slots come with them; the other eleven functions keep their measured
+  bounds. `erfc` at 3 beats the 4 ULP libdevice declares, without double.
+
 ## [0.3.0] - 2026-12-03
 
 - `gelu_tanh`, the tanh approximation of GELU, at 4 ULP. The argument is carried as a `hi + lo` pair:

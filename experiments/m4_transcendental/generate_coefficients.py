@@ -584,6 +584,526 @@ def fit_tanh(verbose=True):
 
 
 # --------------------------------------------------------------------------- #
+# erf, erfc
+#
+# `erfc = 1 - erf` is not a road for erfc. At x = 2 the complement cancels eight
+# bits: an error of 1 ULP on erf is 192 ULP on erfc. erfc therefore gets its own
+# fits, one per range, and `erf` borrows erfc above 1 -- where the complement is
+# safe, because the absolute error of erfc is at most its own value, 0.157, and
+# it lands on a result of at least 0.843.
+#
+# The tail amplifies x^2 the way `gelu_tanh` amplified `t`: d(e^{-x^2})/e is
+# -d(x^2), and one float32 x^2 at x = 10 has ULP 7.6e-6, i.e. 64 ULP of the
+# result, in the range where that result is subnormal. x^2 is therefore carried
+# as hi+lo, and the low part is folded into the exponential's *factor*, so the
+# subnormal grid is rounded once instead of being amplified by x^2.
+#
+# Every polynomial is a 40-digit Remez fit on a relative-error metric, rendered
+# to float32 and then refined by the same Ziv coordinate descent
+# `experiments/m0_exp/fit_coeffs.py` uses for exp: each coefficient is moved by
+# +-2 ULP and the move is kept only if the maximum ULP distance of the whole
+# *assembled* pipeline on a tuning grid falls. Rendering alone costs the constant
+# term of the tail 0.8 ULP on every point, because 1/sqrt(pi) is not a float32.
+#
+# The polynomial variables are chosen so that the float32 coefficients are
+# meaningful: a monomial fit in x over [2, 4] has coefficients of order 1e5 and
+# its rendering alone measured 885 ULP. Centred variables (x - 3, x - 1.5,
+# x - 0.75), each an exact subtraction by Sterbenz, bring that to 2.
+# --------------------------------------------------------------------------- #
+
+ERF_POLY_DEGREE = 6
+ERFC_SMALL_DEGREE = 8
+ERFC_SMALL_SPLIT = 0.5          # [0, 1) is two direct polynomials, no exponential
+ERFC_SMALL_HI_SHIFT = 0.75      # t = x - 0.75 on [0.5, 1), exact
+ERFC_MID1_DEGREE = 9
+ERFC_MID1_SHIFT = 1.5           # t = x - 1.5 on [1, 2), exact
+ERFC_MID2_DEGREE = 12
+ERFC_MID2_SHIFT = 3.0           # t = x - 3 on [2, 4), exact
+ERFC_TAIL_DEGREE = 5
+ERFC_MID1_MAX = 2.0
+ERFC_MID2_MAX = 4.0
+ZIV_REACH = 2
+ZIV_PASSES = 3
+ZIV_POINTS = 6001
+
+
+def tail_c0():
+    """float32 of 1/sqrt(pi): the tail's asymptote, pinned instead of fitted.
+
+    The polynomial is fitted on [4, zero_threshold), where u = 1/x^2 never
+    reaches 0, so a pinned constant is a constraint the fit absorbs instead of a
+    pole. Rendering a *free* constant cost 0.8 ULP on every point of the range,
+    because 1/sqrt(pi) is not a float32.
+    """
+    return F32(float(1 / mpmath.sqrt(mpmath.pi)))
+
+
+def erf_over_x(y):
+    """erf(x)/x with y = x^2: the polynomial the small-argument branch fits."""
+    if y == 0:
+        return 2 / mpmath.sqrt(mpmath.pi)
+    x = mpmath.sqrt(y)
+    return mpmath.erf(x) / x
+
+
+def erfc_direct(x):
+    """erfc on the first ranges, where the result is a direct polynomial."""
+    return mpmath.erfc(mpmath.mpf(x))
+
+
+def erfc_direct_hi(t):
+    """erfc(x) with t = x - 3/4; the fit is in t, and x - 3/4 is exact."""
+    return mpmath.erfc(mpmath.mpf(t) + mpmath.mpf(3) / 4)
+
+
+def erfc_mid1_target(t):
+    """e^{x^2} erfc(x) with x = t + 3/2."""
+    x = mpmath.mpf(t) + mpmath.mpf(3) / 2
+    return mpmath.exp(x * x) * mpmath.erfc(x)
+
+
+def erfc_mid2_target(t):
+    """e^{x^2} erfc(x) with x = t + 3."""
+    x = mpmath.mpf(t) + 3
+    return mpmath.exp(x * x) * mpmath.erfc(x)
+
+
+def erfc_tail_target(u):
+    """x e^{x^2} erfc(x) with u = 1/x^2: the tail is a polynomial in 1/x^2."""
+    if u == 0:
+        return 1 / mpmath.sqrt(mpmath.pi)
+    x = 1 / mpmath.sqrt(u)
+    return x * mpmath.exp(x * x) * mpmath.erfc(x)
+
+
+def erfc_tail_residual(u):
+    """What the tail polynomial fits once its constant is pinned to 1/sqrt(pi)."""
+    return (erfc_tail_target(mpmath.mpf(u)) - mpmath.mpf(float(tail_c0()))) / mpmath.mpf(u)
+
+
+
+def _rounded(bits, function):
+    return function(mpmath.mpf(gr.bits_to_float(bits)))
+
+
+def erf_saturation_bits():
+    """Smallest float32 x whose correctly rounded erf is 1.0.
+
+    erf(x) rounds to 1 once erfc(x) <= 2^-25, the half ULP of 1: below that the
+    answer is a sign, not an approximation.
+    """
+    def rounds_to_one(bits):
+        value = _rounded(bits, mpmath.erf)
+        return gr.round_to_f32_bits(value) == 0x3F800000
+
+    return gr._bisect_bits(0x3F000000, 0x41000000, rounds_to_one)   # 0.5 .. 8.0
+
+
+def erfc_zero_bits():
+    """Smallest float32 x whose correctly rounded erfc is +0."""
+    def rounds_to_zero(bits):
+        value = _rounded(bits, mpmath.erfc)
+        return gr.round_to_f32_bits(value) == 0
+
+    return gr._bisect_bits(0x40C00000, 0x41400000, rounds_to_zero)   # 6.0 .. 12.0
+
+
+def erfc_subnormal_bits():
+    """Smallest float32 x whose correctly rounded erfc is subnormal."""
+    def is_subnormal(bits):
+        value = gr.round_to_f32_bits(_rounded(bits, mpmath.erfc))
+        return (value & 0x7F800000) == 0 and (value & 0x007FFFFF) != 0
+
+    return gr._bisect_bits(0x40C00000, erfc_zero_bits(), is_subnormal)
+
+
+def exp_block_constants():
+    """The exp coefficients the library ships, read back from its own header.
+
+    The erfc ranges are built on `detail::exp_times`, so the model has to use
+    exactly the bit patterns the library computes with.
+    """
+    text = read_block(OUT_PATH, 'exp_coeffs')
+
+    def value(name):
+        match = re.search(r'constexpr float %s = ([^;]+);' % name, text)
+        if match is None:
+            raise RuntimeError('exp_coeffs has no %s' % name)
+        return F32(float(match.group(1).rstrip('f')))
+
+    return {name: value(name) for name in
+            ('c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'inv_ln2', 'ln2_hi', 'ln2_lo')}
+
+
+def exp_times_model(x, factor, exp_coefficients):
+    """detail::exp_times in float32 numpy semantics: factor * e^x, one scaling."""
+    c = exp_coefficients
+    kf = F32(np.rint(F32(x * c['inv_ln2'])))
+    r = fma(F32(-kf), c['ln2_hi'], x)
+    r = fma(F32(-kf), c['ln2_lo'], r)
+    p = c['c6']
+    for index in (5, 4, 3, 2, 1, 0):
+        p = fma(p, r, c['c%d' % index])
+    y = fma(p, r, F32(1.0))
+    return F32(np.ldexp(np.float64(F32(factor * y)), kf.astype(np.int32)))
+
+
+# --------------------------------------------------------------------------- #
+# the assembled pipelines, one per range, shared by Ziv and by the model check
+# --------------------------------------------------------------------------- #
+
+
+def erf_poly_pipeline(coeffs, x):
+    y = fma(x, x, F32(0.0))
+    return F32(x * horner(coeffs, y))
+
+
+def erfc_direct_pipeline(coeffs, x):
+    return horner(coeffs, x)
+
+
+def erfc_direct_hi_pipeline(coeffs, x):
+    return horner(coeffs, F32(x - F32(ERFC_SMALL_HI_SHIFT)))
+
+
+def erfc_exp_pipeline(coeffs, x, shift, exp_coefficients, divide_by_x=False):
+    """erfc = e^{-x^2} * factor: hi+lo x^2, low part folded into the factor."""
+    x2 = fma(x, x, F32(0.0))
+    x2_lo = fma(x, x, F32(-x2))
+    if divide_by_x:
+        u = F32(F32(1.0) / x2)
+        poly = fma(horner(coeffs, u), u, tail_c0())   # u * Q(u) + float32(1/sqrt(pi))
+        factor = F32(poly / x)
+    else:
+        factor = horner(coeffs, F32(x - F32(shift)))
+    factor = fma(F32(-x2_lo), factor, factor)
+    return exp_times_model(F32(-x2), factor, exp_coefficients)
+
+
+def erfc_positive_model(x, coefficients, exp_coefficients):
+    """include/ulpgrad/erf.h's detail::erfc_positive, step for step."""
+    x = np.asarray(x, dtype=np.float32)
+    out = np.empty_like(x)
+    small = x < F32(ERFC_SMALL_SPLIT)
+    out[small] = erfc_direct_pipeline(coefficients['small'], x[small])
+    upper = (x >= F32(ERFC_SMALL_SPLIT)) & (x < F32(1.0))
+    out[upper] = erfc_direct_hi_pipeline(coefficients['small_hi'], x[upper])
+
+    exp_part = x >= F32(1.0)
+    xe = x[exp_part]
+    factor = np.empty_like(xe)
+    mid1 = xe < F32(ERFC_MID1_MAX)
+    mid2 = (xe >= F32(ERFC_MID1_MAX)) & (xe < F32(ERFC_MID2_MAX))
+    tail = xe >= F32(ERFC_MID2_MAX)
+    factor[mid1] = horner(coefficients['mid1'], F32(xe[mid1] - F32(ERFC_MID1_SHIFT)))
+    factor[mid2] = horner(coefficients['mid2'], F32(xe[mid2] - F32(ERFC_MID2_SHIFT)))
+    x2 = fma(xe[tail], xe[tail], F32(0.0))
+    u = F32(F32(1.0) / x2)
+    poly = fma(horner(coefficients['tail'], u), u, tail_c0())
+    factor[tail] = F32(poly / xe[tail])
+    x2_all = fma(xe, xe, F32(0.0))
+    x2_lo = fma(xe, xe, F32(-x2_all))
+    folded = fma(F32(-x2_lo), factor, factor)
+    out[exp_part] = exp_times_model(F32(-x2_all), folded, exp_coefficients)
+    return out
+
+
+def erfc_model(x, coefficients, exp_coefficients):
+    """include/ulpgrad/erf.h's erfc, step for step: the guard half included."""
+    x = np.asarray(x, dtype=np.float32)
+    bits = x.view(np.uint32)
+    ax = (bits & np.uint32(0x7FFFFFFF)).view(np.float32)
+    zero = F32(gr.bits_to_float(erfc_zero_bits()))
+    out = np.empty_like(x)
+    negative = (bits & np.uint32(0x80000000)) != 0
+
+    positive_side = ~negative
+    inside = positive_side & (ax < zero)
+    out[inside] = erfc_positive_model(ax[inside], coefficients, exp_coefficients)
+    out[positive_side & ~inside] = F32(0.0)
+
+    far = negative & (ax >= zero)
+    out[far] = F32(2.0)
+    near = negative & ~far
+    value = erfc_positive_model(ax[near], coefficients, exp_coefficients)
+    out[near] = F32(F32(2.0) - value)
+    return out
+
+
+def erf_model(x, coefficients, saturation, exp_coefficients):
+    """include/ulpgrad/erf.h's erf, step for step."""
+    x = np.asarray(x, dtype=np.float32)
+    bits = x.view(np.uint32)
+    ax = (bits & np.uint32(0x7FFFFFFF)).view(np.float32)
+    out = np.empty_like(x)
+
+    small = ax < F32(1.0)
+    out[small] = erf_poly_pipeline(coefficients['erf'], x[small])
+
+    middle = (~small) & (ax < F32(gr.bits_to_float(saturation)))
+    tail = erfc_positive_model(ax[middle], coefficients, exp_coefficients)
+    complement = F32(F32(1.0) - tail)
+    sign = np.where((bits[middle] & np.uint32(0x80000000)) != 0, F32(-1.0), F32(1.0))
+    out[middle] = F32(sign * complement)
+
+    saturated = ~(small | middle)
+    out[saturated] = np.where((bits[saturated] & np.uint32(0x80000000)) != 0,
+                              F32(-1.0), F32(1.0))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Ziv refinement
+# --------------------------------------------------------------------------- #
+
+
+def ulp_shift(value, steps):
+    """Move a float32 by `steps` ULP of its magnitude, sign untouched."""
+    bits = gr.float_to_bits(float(F32(value)))
+    sign = bits & 0x80000000
+    magnitude = bits & 0x7FFFFFFF
+    return F32(gr.bits_to_float(sign | (magnitude + steps)))
+
+
+def refine(coeffs, grid, reference, evaluate, name, verbose=True):
+    """Ziv coordinate descent: +-reach ULP per coefficient, whole pipeline scored."""
+    values = [F32(v) for v in coeffs]
+    reference = np.asarray(reference, dtype=np.uint32)
+
+    def key(candidate):
+        got = evaluate(candidate, grid)
+        distance = ulp_distance(bits_of(got), reference)
+        return int(distance.max()), -int(np.count_nonzero(distance == 0))
+
+    best_key = key(values)
+    start = best_key
+    for _ in range(ZIV_PASSES):
+        improved = False
+        for index in range(len(values)):
+            for steps in range(1, ZIV_REACH + 1):
+                for direction in (1, -1):
+                    candidate = list(values)
+                    candidate[index] = ulp_shift(values[index], direction * steps)
+                    candidate_key = key(candidate)
+                    if candidate_key < best_key:
+                        best_key = candidate_key
+                        values = candidate
+                        improved = True
+        if not improved:
+            break
+    if verbose:
+        print('%-6s ziv: max %d -> %d ULP, exactly rounded %.2f %% -> %.2f %%'
+              % (name, start[0], best_key[0],
+                 -100.0 * start[1] / grid.size, -100.0 * best_key[1] / grid.size))
+    return np.array(values, dtype=np.float32), best_key
+
+
+def tuning_grid(lo, hi, count=ZIV_POINTS):
+    """Deterministic, uniformly covering grid: Ziv must not see the golden sample."""
+    return np.linspace(lo, hi, count).astype(np.float32)
+
+
+def region_reference(grid, target):
+    return reference_bits(grid, target)
+
+
+def erf_model_grid(seed=0x0E0F0001, count=2600):
+    """Stratified x for the model check: every range edge, both signs, wide."""
+    rng = np.random.default_rng(seed)
+    uniform = rng.uniform(-1.5, 1.5, count)
+    middle = rng.uniform(1.0, 4.2, count)
+    wide_signs = rng.choice([-1.0, 1.0], count)
+    wide = wide_signs * np.exp(rng.uniform(np.log(1e-30), np.log(1e30), count))
+    borders = np.array([0.0, -0.0, 0.5, 0.99999994, 1.0, 1.0000001, 1.5, 2.0, 3.0, 4.0,
+                        3.9, 3.9192, 3.919206, 3.92, 5.0, 10.0, 1e-30, 1e-38, 1.0e30,
+                        3.4e38, -3.4e38, -3.92, -1.0, -1e-30], dtype=np.float32)
+    return np.concatenate([uniform, middle, wide, borders]).astype(np.float32)
+
+
+def erfc_model_grid(seed=0x0E0F0002, count=2600):
+    """Stratified x for erfc: dense on the subnormal window, wide, both signs."""
+    rng = np.random.default_rng(seed)
+    uniform = rng.uniform(-3.0, 4.0, count)
+    tail = rng.uniform(3.5, 10.1, count)
+    subnormal = rng.uniform(9.19, 10.055, count)
+    wide_signs = rng.choice([-1.0, 1.0], count)
+    wide = wide_signs * np.exp(rng.uniform(np.log(1e-30), np.log(1e30), count))
+    borders = np.array([0.0, -0.0, 0.25, 0.5, 0.74999994, 0.75, 0.99999994, 1.0, 1.0000001,
+                        1.5, 2.0, 3.0, 4.0, 4.0000005, 9.194, 9.1945, 9.19455, 10.05,
+                        10.0541, 10.054196, 10.06, 1e-30, 1e-38, 1.0e30, 3.4e38, -1.0,
+                        -3.9, -4.0, -10.0, -1.0e30], dtype=np.float32)
+    return np.concatenate([uniform, tail, subnormal, wide, borders]).astype(np.float32)
+
+
+def fit_erf(verbose=True):
+    """Fit the four erfc ranges and the erf polynomial, then check both models."""
+    saturation = erf_saturation_bits()
+    zero = erfc_zero_bits()
+    subnormal = erfc_subnormal_bits()
+    x_zero = float(gr.bits_to_float(zero))
+    tail_lo = 1 / mpmath.mpf(gr.bits_to_float(zero)) ** 2
+    tail_hi = mpmath.mpf(1) / 16
+    exp_coefficients = exp_block_constants()
+
+    fits = {
+        'erf': remez_fit(erf_over_x, ERF_POLY_DEGREE, mpmath.mpf(0), mpmath.mpf(1), 'erf'),
+        'small': remez_fit(erfc_direct, ERFC_SMALL_DEGREE, mpmath.mpf(0),
+                           mpmath.mpf(ERFC_SMALL_SPLIT), 'erfc0'),
+        'small_hi': remez_fit(erfc_direct_hi, ERFC_SMALL_DEGREE,
+                              mpmath.mpf(-1) / 4, mpmath.mpf(1) / 4, 'erfc1'),
+        'mid1': remez_fit(erfc_mid1_target, ERFC_MID1_DEGREE, mpmath.mpf(-1) / 2,
+                          mpmath.mpf(1) / 2, 'erfc2'),
+        'mid2': remez_fit(erfc_mid2_target, ERFC_MID2_DEGREE, mpmath.mpf(-1), mpmath.mpf(1),
+                          'erfc3'),
+        'tail': remez_fit(erfc_tail_residual, ERFC_TAIL_DEGREE, tail_lo, tail_hi, 'erfc4'),
+    }
+
+    # Ziv: the objective is the assembled pipeline, not the polynomial.
+    experiments = (
+        ('erf', 'erf', 0.0, 1.0, mpmath.erf,
+         lambda coeffs, grid: erf_poly_pipeline(coeffs, grid)),
+        ('small', 'small', 0.0, ERFC_SMALL_SPLIT, mpmath.erfc,
+         lambda coeffs, grid: erfc_direct_pipeline(coeffs, grid)),
+        ('small_hi', 'small_hi', ERFC_SMALL_SPLIT, 1.0, mpmath.erfc,
+         lambda coeffs, grid: erfc_direct_hi_pipeline(coeffs, grid)),
+        ('mid1', 'mid1', 1.0, ERFC_MID1_MAX, mpmath.erfc,
+         lambda coeffs, grid: erfc_exp_pipeline(coeffs, grid, ERFC_MID1_SHIFT,
+                                                exp_coefficients)),
+        ('mid2', 'mid2', ERFC_MID1_MAX, ERFC_MID2_MAX, mpmath.erfc,
+         lambda coeffs, grid: erfc_exp_pipeline(coeffs, grid, ERFC_MID2_SHIFT,
+                                                exp_coefficients)),
+        ('tail', 'tail', ERFC_MID2_MAX, x_zero, mpmath.erfc,
+         lambda coeffs, grid: erfc_exp_pipeline(coeffs, grid, 0.0, exp_coefficients,
+                                                divide_by_x=True)),
+    )
+
+    coefficients = {}
+    for fit_name, meta_name, lo, hi, target, evaluate in experiments:
+        grid = tuning_grid(lo, hi)
+        reference = region_reference(grid, target)
+        coefficients[meta_name], _ = refine(fits[fit_name]['coefficients'], grid, reference,
+                                            evaluate, fit_name, verbose=verbose)
+
+    erf_xs = erf_model_grid()
+    erf_peak, erf_at_peak, erf_total, erf_exact = score(
+        erf_model(erf_xs, coefficients, saturation, exp_coefficients),
+        reference_bits(erf_xs, mpmath.erf))
+
+    erfc_xs = erfc_model_grid()
+    erfc_peak, erfc_at_peak, erfc_total, erfc_exact = score(
+        erfc_model(erfc_xs, coefficients, exp_coefficients),
+        reference_bits(erfc_xs, mpmath.erfc))
+
+    if verbose:
+        print('erf: saturation 0x%08X (%r), zero 0x%08X (%r), subnormal onset 0x%08X (%r)'
+              % (saturation, gr.bits_to_float(saturation), zero, gr.bits_to_float(zero),
+                 subnormal, gr.bits_to_float(subnormal)))
+        print('erf:  model on %d points: max %d ULP (%d at max), %.2f %% exactly rounded'
+              % (erf_total, erf_peak, erf_at_peak, 100.0 * erf_exact / erf_total))
+        print('erfc: model on %d points: max %d ULP (%d at max), %.2f %% exactly rounded'
+              % (erfc_total, erfc_peak, erfc_at_peak, 100.0 * erfc_exact / erfc_total))
+
+    return {
+        'coefficients': coefficients,
+        'fits': fits,
+        'saturation': saturation,
+        'zero_threshold': zero,
+        'subnormal_onset': subnormal,
+        'tail_interval': (tail_lo, tail_hi),
+        'model': (erf_peak, erf_at_peak, erf_total, 100.0 * erf_exact / erf_total),
+        'model_erfc': (erfc_peak, erfc_at_peak, erfc_total, 100.0 * erfc_exact / erfc_total),
+    }
+
+
+def emit_erf(lines, meta):
+    peak, at_peak, total, exact_percent = meta['model']
+    peak2, at_peak2, total2, exact_percent2 = meta['model_erfc']
+    lines.append('/// erf and erfc. Two functions, two declared bounds, and the one design')
+    lines.append('/// decision that makes the second one possible: `erfc = 1 - erf` is not')
+    lines.append('/// used for erfc. At x = 2 the complement cancels eight bits, so 1 ULP of')
+    lines.append('/// erf lands as more than a hundred ULP of erfc, and the ratio grows with')
+    lines.append('/// x; erfc gets its own fits instead, and erf borrows erfc above 1, where')
+    lines.append('/// the complement is safe because the absolute error of erfc is at most its')
+    lines.append('/// value there (0.157) on a result of 0.843.')
+    lines.append('///')
+    lines.append('/// erfc(x) = direct polynomials on [0, 1), e^{-x^2} * F(x) above it:')
+    lines.append('///   [0, 1/2)   a direct polynomial in x, degree %d'
+                 % ERFC_SMALL_DEGREE)
+    lines.append('///   [1/2, 1)   a direct polynomial in t = x - 3/4, degree %d'
+                 % ERFC_SMALL_DEGREE)
+    lines.append('///   [1, 2)     e^{x^2} erfc(x) in t = x - 3/2, degree %d' % ERFC_MID1_DEGREE)
+    lines.append('///   [2, 4)     e^{x^2} erfc(x) in t = x - 3, degree %d' % ERFC_MID2_DEGREE)
+    lines.append('///   [4, zero_threshold)  x e^{x^2} erfc(x) = c0 + u*Q(u) with u = 1/x^2,')
+    lines.append('///              degree %d, divided by x; c0 is the pinned asymptote 1/sqrt(pi)'
+                 % ERFC_TAIL_DEGREE)
+    lines.append('/// The two small ranges carry no exponential because erfc is at least')
+    lines.append('/// 0.157 there, and one monomial fit over the whole [0, 1) measured 6 ULP:')
+    lines.append('/// erfc falls to 0.157 at the right end and the partial sums cancel. The')
+    lines.append('/// split at 1/2, with the upper half in a centred variable, brings it to 2.')
+    lines.append('///')
+    lines.append('/// The tail is the part that decides whether the bound holds: it amplifies')
+    lines.append('/// x^2 the way `gelu_tanh` amplified `t` (d(e^{-x^2})/e = -d(x^2), and one')
+    lines.append('/// float32 x^2 at x = 10 has ULP 7.6e-6, i.e. 64 ULP of the result, in the')
+    lines.append('/// subnormal range). x^2 is carried as hi+lo and the low part is folded')
+    lines.append('/// into the factor, so the exponential sees an exact argument and the')
+    lines.append('/// subnormal grid is rounded once. `erf = 1 - erfc` above 1 is the mirror of')
+    lines.append('/// the same argument: there the absolute error of erfc weighs at most its')
+    lines.append('/// own value.')
+    lines.append('///')
+    lines.append('/// Each range is a Remez exchange on a relative-error metric at 40 decimal')
+    lines.append('/// digits, rendered to float32 and then refined by a Ziv coordinate descent')
+    lines.append('/// over +-%d ULP per coefficient: the objective is the maximum ULP distance'
+                 % ZIV_REACH)
+    lines.append('/// of the whole assembled pipeline, not of the polynomial. The tail fits')
+    lines.append('/// the residual after its constant, because a free 1/sqrt(pi) costs its')
+    lines.append('/// own rendering error on every point of the range; the descent absorbs')
+    lines.append('/// the rest in the neighbouring coefficients.')
+    lines.append('///')
+    lines.append('/// Saturation is the smallest float32 whose correctly rounded erf is 1.0,')
+    lines.append('/// found by bisection over the bit patterns (erf(x) rounds to 1 from the')
+    lines.append('/// point where erfc(x) <= 2^-25, the half ULP of 1); above it the answer is')
+    lines.append('/// a sign. `zero_threshold` is the smallest float32 whose correctly rounded')
+    lines.append('/// erfc is +0, and `subnormal_onset` the smallest whose erfc is subnormal:')
+    lines.append('/// the golden sample walks that window, because that is where the bound')
+    lines.append('/// breaks in silence.')
+    lines.append('///')
+    lines.append('/// Modelled over the assembled pipelines: erf %d ULP on %d points (%.2f %%'
+                 % (peak, total, exact_percent))
+    lines.append('/// exactly rounded), erfc %d ULP on %d points (%.2f %% exactly rounded).'
+                 % (peak2, total2, exact_percent2))
+    lines.append('/// The declared bounds are the golden measurement, not these models.')
+    lines.append('namespace erf_coeffs {')
+    lines.append('')
+    for prefix, key, comment in (
+            ('p', 'erf', 'erf(x) = x * P(x^2), degree %d' % ERF_POLY_DEGREE),
+            ('s', 'small', 'erfc on [0, 1/2), direct in x, degree %d' % ERFC_SMALL_DEGREE),
+            ('h', 'small_hi', 'erfc on [1/2, 1), direct in t = x - 3/4'),
+            ('m', 'mid1', 'erfc on [1, 2): e^{x^2} erfc(x) in t = x - 3/2'),
+            ('n', 'mid2', 'erfc on [2, 4): e^{x^2} erfc(x) in t = x - 3'),
+            ('t', 'tail', 'erfc on [4, zero_threshold): u*Q(u) + tail_c0, u = 1/x^2')):
+        lines.append('// %s' % comment)
+        for index, value in enumerate(meta['coefficients'][key]):
+            lines.append('constexpr float %s%d = %s;  // 0x%08X'
+                         % (prefix, index, float_literal(value), hex_of(value)))
+        lines.append('')
+    lines.append('constexpr float tail_c0 = %s;  // 0x%08X, float32(1/sqrt(pi)) pinned'
+                 % (float_literal(tail_c0()), hex_of(tail_c0())))
+    lines.append('')
+    lines.append('constexpr float saturation = %s;  // 0x%08X, erf rounds to 1 from here'
+                 % (float_literal(gr.bits_to_float(meta['saturation'])),
+                    meta['saturation']))
+    lines.append('constexpr float zero_threshold = %s;  // 0x%08X, erfc rounds to +0 from here'
+                 % (float_literal(gr.bits_to_float(meta['zero_threshold'])),
+                    meta['zero_threshold']))
+    lines.append('constexpr float subnormal_onset = %s;  // 0x%08X, erfc is subnormal here'
+                 % (float_literal(gr.bits_to_float(meta['subnormal_onset'])),
+                    meta['subnormal_onset']))
+    lines.append('')
+    lines.append('}  // namespace erf_coeffs')
+    lines.append('')
+
+
+# --------------------------------------------------------------------------- #
 # block emission
 # --------------------------------------------------------------------------- #
 
@@ -845,8 +1365,8 @@ def emit(path, blocks):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=OUT_PATH)
-    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu',
-                        help='comma-separated subset of rsqrt, log, tanh, gelu')
+    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf',
+                        help='comma-separated subset of rsqrt, log, tanh, gelu, erf')
     args = parser.parse_args(argv)
 
     mpmath.mp.dps = MP_DPS
@@ -877,6 +1397,12 @@ def main(argv=None):
         meta = fit_gelu()
         block = []
         emit_gelu(block, meta)
+        generated.append('\n'.join(block))
+
+    if 'erf' in wanted:
+        meta = fit_erf()
+        block = []
+        emit_erf(block, meta)
         generated.append('\n'.join(block))
 
     emit(args.out, preserved + generated)

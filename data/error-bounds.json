@@ -10,6 +10,52 @@
   },
   "functions": [
     {
+      "name": "erf",
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 10959,
+      "measured_points": 10956,
+      "nan_inputs": 3,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 2,
+      "worst_input": "0xBEC227FF",
+      "exactly_rounded_pct": 77.86,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 2, "points": 4882, "exactly_rounded_pct": 52.89, "worst_input": "0xBEC227FF"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 2001, "exactly_rounded_pct": 93.75, "worst_input": "0xBF824D92"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 2311, "exactly_rounded_pct": 99.96, "worst_input": "0x4018C3D6"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 234, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 18, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 17, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 12, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 1481, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"}
+      ]
+    },
+    {
+      "name": "erfc",
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 12057,
+      "measured_points": 12054,
+      "nan_inputs": 3,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 3,
+      "worst_input": "0x40805228",
+      "exactly_rounded_pct": 77.31,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 3785, "exactly_rounded_pct": 89.85, "worst_input": "0xBECA2F83"},
+        {"range": "[1, 2)", "max_ulp": 2, "points": 1184, "exactly_rounded_pct": 70.95, "worst_input": "0x3FDDEB4F"},
+        {"range": "[2, 4)", "max_ulp": 2, "points": 1358, "exactly_rounded_pct": 60.68, "worst_input": "0x402E5C90"},
+        {"range": "[4, 8)", "max_ulp": 3, "points": 2238, "exactly_rounded_pct": 51.97, "worst_input": "0x40805228"},
+        {"range": "[8, 16)", "max_ulp": 2, "points": 2423, "exactly_rounded_pct": 83.57, "worst_input": "0x4102E412"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 11, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 8, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 1047, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"}
+      ]
+    },
+    {
       "name": "exp",
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",

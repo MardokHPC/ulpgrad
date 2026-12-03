@@ -1,3 +1,4 @@
+#include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
@@ -26,6 +27,8 @@ constexpr std::uint32_t kMinNormal = 0x00800000u;
 constexpr std::uint32_t kQuietNan = 0x7FC00000u;
 
 // Contracts the callers rely on and the compiler can prove.
+static_assert(noexcept(ulpgrad::erf(0.0f)), "erf cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::erfc(0.0f)), "erfc cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::exp(0.0f)), "exp cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::exp2(0.0f)), "exp2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::expm1(0.0f)), "expm1 cannot fail, so it cannot throw");
@@ -68,6 +71,8 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
     };
     for (const std::uint32_t bits : patterns) {
         SCOPED_TRACE("pattern 0x" + std::to_string(bits));
+        expect_bits(ulpgrad::erf(from_bits(bits)), bits);
+        expect_bits(ulpgrad::erfc(from_bits(bits)), bits);
         expect_bits(ulpgrad::exp(from_bits(bits)), bits);
         expect_bits(ulpgrad::exp2(from_bits(bits)), bits);
         expect_bits(ulpgrad::expm1(from_bits(bits)), bits);
@@ -442,4 +447,69 @@ TEST(Gelu, SubnormalArgumentsAreHalvedAndKeepTheirSign) {
     const float positive = from_bits(0x00000003u);  // 3 * 2^-149, x/2 = 1.5 * 2^-149
     EXPECT_EQ(bits_of(ulpgrad::gelu_tanh(positive)), 0x00000002u);
     EXPECT_EQ(bits_of(ulpgrad::gelu_tanh(-positive)), 0x80000002u);
+}
+
+// ----------------------------------------------------------------------------- //
+// Erf and erfc
+// ----------------------------------------------------------------------------- //
+
+TEST(ErfErfc, ZerosAndInfinitiesFollowTheLimits) {
+    // erf is odd and keeps the sign of a zero; erfc sends both zeros to 1, +inf to
+    // +0 and -inf to exactly 2.
+    expect_bits(ulpgrad::erf(0.0f), kPosZero);
+    expect_bits(ulpgrad::erf(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::erf(from_bits(kPosInf)), kOne);
+    expect_bits(ulpgrad::erf(from_bits(kNegInf)), 0xBF800000u);
+    expect_bits(ulpgrad::erfc(0.0f), kOne);
+    expect_bits(ulpgrad::erfc(from_bits(kNegZero)), kOne);
+    expect_bits(ulpgrad::erfc(from_bits(kPosInf)), kPosZero);      // +0, never -0
+    expect_bits(ulpgrad::erfc(from_bits(kNegInf)), 0x40000000u);   // 2
+}
+
+TEST(Erf, SaturationThresholdIsExactOnBothSides) {
+    // 0x407AD445 is the smallest float32 whose correctly rounded erf is 1.0 -- the
+    // point where erfc(x) <= 2^-25, half the ULP of 1. One pattern below it the
+    // answer is still one ULP short of 1, which is what "exact on both sides" means.
+    expect_bits(ulpgrad::erf(from_bits(0x407AD445u)), kOne);
+    expect_bits(ulpgrad::erf(from_bits(0x407AD444u)), 0x3F7FFFFFu);
+    expect_bits(ulpgrad::erf(from_bits(0x407AD446u)), kOne);
+    expect_bits(ulpgrad::erf(from_bits(0x407AD445u | 0x80000000u)), 0xBF800000u);
+    expect_bits(ulpgrad::erf(from_bits(0x407AD444u | 0x80000000u)), 0xBF7FFFFFu);
+    expect_bits(ulpgrad::erf(from_bits(kLargestFinite)), kOne);
+    expect_bits(ulpgrad::erf(from_bits(kLargestFinite | 0x80000000u)), 0xBF800000u);
+}
+
+TEST(Erfc, ZeroThresholdAndSubnormalOnsetAreExactOnBothSides) {
+    // 0x4120DDFC is the smallest float32 whose correctly rounded erfc is +0: the
+    // value falls under half the smallest subnormal there. The pattern below it is
+    // one quantum of the subnormal grid, and that is the whole tail.
+    expect_bits(ulpgrad::erfc(from_bits(0x4120DDFCu)), kPosZero);
+    expect_bits(ulpgrad::erfc(from_bits(0x4120DDFBu)), kMinSubnormal);
+    expect_bits(ulpgrad::erfc(from_bits(0x4120DDFDu)), kPosZero);
+    expect_bits(ulpgrad::erfc(from_bits(kLargestFinite)), kPosZero);
+
+    // 0x41131CE0 is the first argument whose erfc is subnormal, so the argument one
+    // ULP below it still has a normal result: the boundary the RTNE scaling meets.
+    const float first_subnormal = ulpgrad::erfc(from_bits(0x41131CE0u));
+    EXPECT_GT(first_subnormal, 0.0f);
+    EXPECT_LT(bits_of(first_subnormal), kMinNormal);
+    EXPECT_GE(bits_of(ulpgrad::erfc(from_bits(0x41131CDFu))), kMinNormal);
+}
+
+TEST(Erf, SubnormalArgumentsFollowTheLinearTerm) {
+    // For |x| below 2^-24, erf(x) = x*2/sqrt(pi) to the last bit, and 2/sqrt(pi) is
+    // 1.128, so the smallest subnormal maps to one ULP and 3 ULPs map to three.
+    // This is the host contract; the golden reference and the device parity cover
+    // the same points under the flags the suites run with. Under -ftz=true every
+    // fp32 operation, product or fma, flushes a subnormal argument and the answer
+    // is zero -- the same as for sigmoid, silu and tanh.
+    expect_bits(ulpgrad::erf(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::erf(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::erf(from_bits(0x00000003u)), 0x00000003u);
+    expect_bits(ulpgrad::erf(from_bits(0x00000003u | 0x80000000u)),
+                0x00000003u | 0x80000000u);
+    // erfc of a subnormal is 1.0 exactly: the argument's contribution is 1e-45.
+    expect_bits(ulpgrad::erfc(from_bits(kMinSubnormal)), kOne);
+    expect_bits(ulpgrad::erfc(from_bits(kMinSubnormal | 0x80000000u)), kOne);
 }
