@@ -15,11 +15,12 @@
 on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
 a sentence in a README.
 
-> **Status: v0.1.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in
-> `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, and
-> `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, with the declared bounds in
-> `ulpgrad/tables.h` and the table in [`docs/error-tables.md`](docs/error-tables.md), both generated
-> from one measurement against a committed golden reference. `erf` is not in this release.
+> **Status: v0.3.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in
+> `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`,
+> `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, and the tanh-approximation GELU
+> in `ulpgrad/gelu.h`, with the declared bounds in `ulpgrad/tables.h` and the table in
+> [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
+> committed golden reference. `erf` is not in this release, so the exact (`erf`) GELU is not either.
 
 ## When to use it
 
@@ -36,10 +37,11 @@ idea what it costs you" and "adopt an entire math library for two functions": a 
 bound you can state in a review, that CI refuses to let drift, and that survives the compiler flags CUDA
 turns on by default — which is where `libdevice`'s own `expf` does not.
 
-The two activations sit next to `exp` rather than in a header of their own because they are thin:
-`silu` is `x*sigmoid(x)`, and `softmax` needs no function at all — per element it is
-`exp2((x - max) * log2 e)`, built from `exp2` with the max subtraction left to the caller and the one
-multiply by `log2 e` as the only extra rounding.
+`silu` sits next to `sigmoid` because it is thin (`x*sigmoid(x)`); `gelu_tanh` has a header of its
+own because it is not: the tanh approximation's argument needs a hi+lo pair to stay inside its bound.
+`softmax` needs no function at all — per element it is `exp2((x - max) * log2 e)`, built from `exp2`
+with the max subtraction left to the caller and the one multiply by `log2 e` as the only extra
+rounding.
 
 ## Prerequisites
 
@@ -62,6 +64,7 @@ ctest --test-dir build --output-on-failure
 
 ```cpp
 #include <ulpgrad/exp.h>
+#include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -76,6 +79,7 @@ float l = ulpgrad::log1p(x);    // the one to use for log(1 + x): 1e-30 comes ba
 float t = ulpgrad::tanh(x);     // polynomial below 0.5, one exp2 and one division above it
 float s = ulpgrad::sigmoid(x);  // 1/(1+e^-x): two branches, so the negative tail never overflows
 float u = ulpgrad::silu(x);     // x*sigmoid(x), the tail scaled once so its subnormal stays tight
+float g = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
 ```
 
 ## Integration
@@ -116,8 +120,9 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
+| `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
 | `ulpgrad/log.h` | `log`, `log2`, `log1p` — one reduction, one atanh series, two fits | done |
 | `ulpgrad/rsqrt.h` | `rsqrt` (bit-trick estimate + three Newton steps, no SFU) | done |
 | `ulpgrad/tanh.h` | `tanh` — odd polynomial below 0.5, `(u-1)/(u+1)` above | done |
@@ -140,6 +145,7 @@ reference in `data/reference/`. `ulpgrad::exp_max_ulp`, `ulpgrad::exp2_max_ulp` 
 | `exp` | 9,331 | **1** | 94.81 % | 1 |
 | `exp2` | 7,917 | **1** | 94.16 % | 1 |
 | `expm1` | 10,646 | **1** | 92.21 % | 1 |
+| `gelu_tanh` | 9,157 | **4** | 78.70 % | 4 |
 | `log` | 7,969 | **1** | 94.47 % | 1 |
 | `log1p` | 7,005 | **1** | 92.93 % | 1 |
 | `log2` | 7,969 | **1** | 93.84 % | 1 |
@@ -187,6 +193,20 @@ stay exact instead of cancelling. Measured: 1 ULP in every bucket, 92.21 % exact
 `exp2`, and `tanh` keeps `(1-t^2)/2` of the exponential's 1 ULP — 0.39 at that point — on top of
 its own division rounding. The polynomial branch measures 1 ULP on its own. A 1 ULP `tanh` needs a
 compensated exponential, not a better polynomial.
+
+`gelu_tanh` declares 4 ULP, and the bucket table says where it is spent. The approximation is
+`x*sigma(t)` with `t = 2*sqrt(2/pi)*(x + 0.044715*x^3)`, and in the negative tail
+`dg/g = (1-sigma)*dt = dt`: the **absolute** error of `t` becomes the relative error of the result.
+One float32 `t` therefore costs `|t|*2^-24` per rounding — 228 ULP at `t ~ -88`, measured over
+every float32 of `[-16, -0.5)` — which is why the header carries `t` as `t_hi + t_lo` and folds `t_lo` into
+the exponential's factor with one fma. That removes the argument error: the folded tail, every
+float32 from the cut down, measures 2 ULP. What is left is the exponential. Above the cut
+`x/(1+e^-t)` transmits the 1 ULP of `exp_times` with weight `1-sigma = 1`, so that side reaches
+3 ULP, and 4 in the three patterns just above the cut (1,065 of the 41.9 million floats on the
+negative side are above 2). Those patterns are in the golden sample. Getting below that needs a
+compensated exponential, exactly as a 1 ULP `tanh` does. Every free product is an `ULPGRAD_FMA`
+with a zero addend: without that, nvcc contracts one of them into a residual sum and the
+compensation dies on the device while the host keeps it.
 
 That is the measurement a consumer runs. The larger sample below is the M0 spike that justified the
 design, on 1,009,863 points against the same kind of reference, on the host and on an RTX 2060 SUPER
@@ -265,10 +285,10 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **9 host suites, 79 cases**, runnable without a GPU in well under a second.
+- **10 host suites, 87 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the ten golden files** — 80,637 points, 10 functions,
-  806,370 comparisons. *Parity*: the device result equals the host result bit for bit, so a differing
+  questions separately on **every point of the eleven golden files** — 89,797 points, 11 functions,
+  987,767 comparisons. *Parity*: the device result equals the host result bit for bit, so a differing
   bit fails the build. *Bound*: the device result stays within the number declared in `tables.h`,
   measured against the same mpmath reference the host suite uses. NaN patterns are compared bit for
   bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it anywhere, and the
@@ -309,10 +329,15 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   of removing one. `silu` is `x·sigmoid(x)`; its deep negative tail applies `|x|` before the power of
   two, so the subnormal result is rounded once — that is the difference between the 2 declared and the
   ~50 a naive `x·exp(x)` measures.
+- **`gelu_tanh` is the tanh approximation, not the exact GELU.** Its bound is against
+  `x*sigma(2z)`, the formula the ML stacks call `approximate='tanh'`; the exact
+  `0.5*x*(1 + erf(x/sqrt(2)))` differs from it by the approximation's own error, which is orders of
+  magnitude larger than the 4 ULP. Exact GELU needs `erf`, i.e. the next milestone.
 - **Nothing is exhaustive.** The sample is stratified, not complete; the only exhaustive parts are the
-  `rsqrt` mantissa sweep, the subnormal-output sweep and the reasoning about the `2^-126` boundary. A
-  different GPU, a different CUDA version or a different compiler may move the numbers, and the
-  harness exists so that finding out costs one command instead of an argument.
+  `rsqrt` mantissa sweep, the subnormal-output sweep, the reasoning about the `2^-126` boundary, and
+  the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst points — those patterns are
+  in the golden sample, and the bound is still measured on the sample, never on the sweep. A different GPU, a different CUDA version or a different compiler may move the numbers, and
+  the harness exists so that finding out costs one command instead of an argument.
 
 ## Repository structure
 
@@ -321,6 +346,7 @@ ulpgrad/
 ├── include/ulpgrad/
 │   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FORCE_INLINE
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
+│   ├── gelu.h                # gelu_tanh, the tanh approximation
 │   ├── log.h                 # log, log2, log1p
 │   ├── rsqrt.h               # rsqrt
 │   ├── sigmoid.h             # sigmoid
@@ -350,6 +376,7 @@ ulpgrad/
 │   ├── test_log.cpp
 │   ├── test_rsqrt.cpp
 │   ├── test_tanh.cpp
+│   ├── test_gelu.cpp
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp
 │   ├── test_table_freshness.cpp

@@ -143,6 +143,21 @@ def ref_log1p(x):
     return mpmath.log1p(mpmath.mpf(x))
 
 
+def ref_gelu_tanh(x):
+    """x*sigmoid(2z), z = sqrt(2/pi)*(x + 0.044715*x^3): -0 at -inf, the sign of a zero kept.
+
+    This is the formula the approximation is defined by, evaluated exactly; it is
+    identical to 0.5*x*(1 + tanh(z)) in exact arithmetic, not in float32.
+    """
+    if x == float('-inf'):
+        return -0.0
+    if x == 0.0:
+        return x
+    xm = mpmath.mpf(x)
+    t = 2 * mpmath.sqrt(2 / mpmath.pi) * (xm + mpmath.mpf('0.044715') * xm ** 3)
+    return xm / (1 + mpmath.exp(-t))
+
+
 def ref_sigmoid(x):
     """1/(1+e^-x): 0 at -inf, 1 at +inf.
 
@@ -543,6 +558,74 @@ def sigmoid_borders():
     return dedupe(out)
 
 
+def gelu_tanh_underflow_bits():
+    """Smallest pattern whose correctly rounded gelu_tanh is a negative zero."""
+    def rounds_to_negative_zero(bits):
+        return reference_one(bits, ref_gelu_tanh) == 0x80000000
+
+    return bisect_bits(0xC1200000, 0xC1400000, rounds_to_negative_zero)  # -10.0 .. -12.0
+
+
+def gelu_tanh_borders():
+    """The branch cut, the output's underflow edge, and every guard."""
+    out = []
+    out.extend(around(0x00000000, 8))
+    out.extend(around(0x80000000, 8))
+    # t = 2z crosses -17 here; the two branches meet on this float and only here.
+    cut = int(np.float32(-5.01462030).view(np.uint32))
+    out.extend(around(cut, 12))
+    # The worst pattern of every negative |x| bucket, found by sweeping all 2^23
+    # floats of each binade against a binary64 reference: the main branch spends
+    # the exponential's own ULP with weight 1, and these are where it shows.
+    for worst in (0xBF2CBA8C, 0xBFA80376, 0xC00BE5D1, 0xC09FD6A3, 0xC100002C):
+        out.extend(around(worst, 4))
+    # The output is subnormal over a short window, and this is where it ends.
+    out.extend(around(gelu_tanh_underflow_bits(), 12))
+    for value in (-10.1, -10.3, -10.5, -10.7, -10.9, -11.2, -11.6, -12.0):
+        out.extend(around(int(np.float32(value).view(np.uint32)), 4))
+    # Saturation: sigma(2z) is 1 to the last bit long before |x| = 88.
+    for value in (1.0, 2.0, 4.0, 5.02, 8.0, 10.77, 17.0, 88.0, 89.0, 100.0):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 4))
+        out.extend(around(base | 0x80000000, 4))
+    # x*x overflows at 2^64, t at |x| ~ 1.685e13, and then the answer is a sign.
+    for value in (1.0e6, 1.0e12, 1.6e13, 1.684e13, 1.685e13, 1.7e13, 1.8446744e19, 1.0e30,
+                  1.0e38, 3.4e38):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 4))
+        out.extend(around(base | 0x80000000, 4))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def gelu_tanh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-8.0, 8.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-38), np.log(88.0), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    # Past 88 the answer is x or a negative zero; an empty bucket there is a claim
+    # nobody checked, so this stratum walks the whole saturated range.
+    saturated = (signs[:300] * np.exp(rng.uniform(np.log(88.0), np.log(1e38), 300)))
+    # The negative tail is where t's own rounding is amplified by |t|; without it
+    # the sample measures the easy half of the function.
+    tail = rng.uniform(-12.0, -4.0, 1500).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('saturated', saturated.astype(np.float32).view(np.uint32)),
+        ('tail', tail.view(np.uint32)),
+        ('borders', gelu_tanh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
 def sigmoid_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     """Shared by `sigmoid` and `silu`: same domain, different reference."""
     rng = np.random.default_rng(seed)
@@ -563,6 +646,7 @@ FUNCTIONS = {
     'exp': (ref_exp, exp_sample),
     'exp2': (ref_exp2, exp2_sample),
     'expm1': (ref_expm1, expm1_sample),
+    'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample),
     'log': (ref_log, log_sample),
     'log1p': (ref_log1p, log1p_sample),
     'log2': (ref_log2, log_sample),

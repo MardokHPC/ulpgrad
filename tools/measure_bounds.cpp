@@ -21,6 +21,7 @@
 // generator promised.
 
 #include "ulpgrad/exp.h"
+#include "ulpgrad/gelu.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
@@ -53,6 +54,7 @@ constexpr struct {
     {"exp", [](float x) { return ulpgrad::exp(x); }},
     {"exp2", [](float x) { return ulpgrad::exp2(x); }},
     {"expm1", [](float x) { return ulpgrad::expm1(x); }},
+    {"gelu_tanh", [](float x) { return ulpgrad::gelu_tanh(x); }},
     {"log", [](float x) { return ulpgrad::log(x); }},
     {"log1p", [](float x) { return ulpgrad::log1p(x); }},
     {"log2", [](float x) { return ulpgrad::log2(x); }},

@@ -1,4 +1,5 @@
 #include <ulpgrad/exp.h>
+#include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -35,6 +36,7 @@ static_assert(noexcept(ulpgrad::log1p(1.0f)), "log1p cannot fail, so it cannot t
 static_assert(noexcept(ulpgrad::tanh(1.0f)), "tanh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::sigmoid(1.0f)), "sigmoid cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::silu(1.0f)), "silu cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::gelu_tanh(1.0f)), "gelu_tanh cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -76,6 +78,7 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::tanh(from_bits(bits)), bits);
         expect_bits(ulpgrad::sigmoid(from_bits(bits)), bits);
         expect_bits(ulpgrad::silu(from_bits(bits)), bits);
+        expect_bits(ulpgrad::gelu_tanh(from_bits(bits)), bits);
     }
 }
 
@@ -405,4 +408,38 @@ TEST(Silu, DeepNegativeTailRoundsToNegativeZero) {
     // the sign still has to be the argument's.
     expect_bits(ulpgrad::silu(-200.0f), kNegZero);
     expect_bits(ulpgrad::silu(from_bits(kLargestFinite | 0x80000000u)), kNegZero);
+}
+
+// ----------------------------------------------------------------------------- //
+// Gelu tanh-approximation
+// ----------------------------------------------------------------------------- //
+
+TEST(Gelu, ZerosKeepTheirSignAndInfinitiesFollowTheLimit) {
+    // gelu(+-0) is +-0: t is +-0, sigma(0) = 0.5 and the sign rides on the x of
+    // x/(1 + e^-t). At +inf the sigmoid is 1, at -inf the limit is a negative zero
+    // rather than -inf*0, which is the one NaN this formula can produce.
+    expect_bits(ulpgrad::gelu_tanh(0.0f), kPosZero);
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kNegInf)), kNegZero);
+}
+
+TEST(Gelu, LargestFiniteArgumentSaturatesOnBothSides) {
+    // |x| = FLT_MAX overflows both x*x and A*x, so t is +-inf before any guard the
+    // function could check; the positive side is x and the negative side is a
+    // negative zero, and neither is allowed to surface as a NaN.
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kLargestFinite)), kLargestFinite);
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kLargestFinite | 0x80000000u)), kNegZero);
+}
+
+TEST(Gelu, SubnormalArgumentsAreHalvedAndKeepTheirSign) {
+    // t is a subnormal times a constant here, sigma(t) is 0.5 to the last bit, and
+    // x/2 of the smallest subnormal is exactly the tie at 2^-150: it rounds to zero
+    // to even, with the sign of the argument.
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kMinSubnormal)), kPosZero);
+    expect_bits(ulpgrad::gelu_tanh(from_bits(kMinSubnormal | 0x80000000u)), kNegZero);
+    // One step up the grid the answer is a whole quantum in each direction.
+    const float positive = from_bits(0x00000003u);  // 3 * 2^-149, x/2 = 1.5 * 2^-149
+    EXPECT_EQ(bits_of(ulpgrad::gelu_tanh(positive)), 0x00000002u);
+    EXPECT_EQ(bits_of(ulpgrad::gelu_tanh(-positive)), 0x80000002u);
 }

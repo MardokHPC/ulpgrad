@@ -36,6 +36,7 @@
 //   ./exp_smoke ../../data/reference
 
 #include <ulpgrad/exp.h>
+#include <ulpgrad/gelu.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -54,7 +55,7 @@ namespace {
 // One output slot per function. The order of `kFunctions` is the order of the
 // kernel's assignments, and `kFunctionCount` is what keeps the two in step: a
 // slot without a name would make the report blame the wrong function.
-constexpr int kFunctionCount = 10;
+constexpr int kFunctionCount = 11;
 
 using Evaluate = float (*)(float);
 
@@ -71,6 +72,7 @@ constexpr Function kFunctions[kFunctionCount] = {
     {"exp", [](float x) { return ulpgrad::exp(x); }, ulpgrad::exp_max_ulp},
     {"exp2", [](float x) { return ulpgrad::exp2(x); }, ulpgrad::exp2_max_ulp},
     {"expm1", [](float x) { return ulpgrad::expm1(x); }, ulpgrad::expm1_max_ulp},
+    {"gelu_tanh", [](float x) { return ulpgrad::gelu_tanh(x); }, ulpgrad::gelu_tanh_max_ulp},
     {"log", [](float x) { return ulpgrad::log(x); }, ulpgrad::log_max_ulp},
     {"log2", [](float x) { return ulpgrad::log2(x); }, ulpgrad::log2_max_ulp},
     {"log1p", [](float x) { return ulpgrad::log1p(x); }, ulpgrad::log1p_max_ulp},
@@ -90,13 +92,14 @@ __global__ void apply(const float* x, float* y, int n) {
         y[0 * n + i] = ulpgrad::exp(x[i]);
         y[1 * n + i] = ulpgrad::exp2(x[i]);
         y[2 * n + i] = ulpgrad::expm1(x[i]);
-        y[3 * n + i] = ulpgrad::log(x[i]);
-        y[4 * n + i] = ulpgrad::log2(x[i]);
-        y[5 * n + i] = ulpgrad::log1p(x[i]);
-        y[6 * n + i] = ulpgrad::rsqrt(x[i]);
-        y[7 * n + i] = ulpgrad::sigmoid(x[i]);
-        y[8 * n + i] = ulpgrad::silu(x[i]);
-        y[9 * n + i] = ulpgrad::tanh(x[i]);
+        y[3 * n + i] = ulpgrad::gelu_tanh(x[i]);
+        y[4 * n + i] = ulpgrad::log(x[i]);
+        y[5 * n + i] = ulpgrad::log2(x[i]);
+        y[6 * n + i] = ulpgrad::log1p(x[i]);
+        y[7 * n + i] = ulpgrad::rsqrt(x[i]);
+        y[8 * n + i] = ulpgrad::sigmoid(x[i]);
+        y[9 * n + i] = ulpgrad::silu(x[i]);
+        y[10 * n + i] = ulpgrad::tanh(x[i]);
     }
 }
 

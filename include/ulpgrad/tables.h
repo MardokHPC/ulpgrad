@@ -59,6 +59,22 @@ constexpr ErrorBound expm1_error_bounds[] = {
 
 constexpr int expm1_error_bounds_count = 8;
 
+// Declared bound for gelu_tanh, 9,157 points, 78.70% exactly rounded.
+constexpr int gelu_tanh_max_ulp = 4;
+
+constexpr ErrorBound gelu_tanh_error_bounds[] = {
+    {"[0, 1)", 2, 3678LL},  // 84.80% exactly rounded
+    {"[1, 2)", 3, 474LL},  // 58.65% exactly rounded
+    {"[2, 4)", 3, 918LL},  // 61.98% exactly rounded
+    {"[4, 8)", 4, 2612LL},  // 74.16% exactly rounded
+    {"[8, 16)", 2, 875LL},  // 80.46% exactly rounded
+    {"[16, 32)", 0, 41LL},  // 100.00% exactly rounded
+    {"[32, 64)", 0, 11LL},  // 100.00% exactly rounded
+    {"[64, inf)", 0, 548LL},  // 100.00% exactly rounded
+};
+
+constexpr int gelu_tanh_error_bounds_count = 8;
+
 // Declared bound for log, 7,969 points, 94.47% exactly rounded.
 constexpr int log_max_ulp = 1;
 

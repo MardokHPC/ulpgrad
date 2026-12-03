@@ -49,6 +49,7 @@ SUITES = [
     'tests/test_log.cpp',
     'tests/test_rsqrt.cpp',
     'tests/test_tanh.cpp',
+    'tests/test_gelu.cpp',
     'tests/test_special_cases.cpp',
     'tests/test_table_freshness.cpp',
 ]

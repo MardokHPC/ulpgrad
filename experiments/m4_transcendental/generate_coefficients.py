@@ -19,6 +19,13 @@ function, not of the 40-digit polynomial.
     exact exponent-field move, that sweep covers every normal float32 and every
     subnormal one: the bound is a complete enumeration, not a sample.
 
+``gelu``
+    Not a fit: the two constants of the tanh approximation, ``A = 2*sqrt(2/pi)``
+    and ``B = 0.044715``, rendered from 40 digits as exact ``hi + lo`` pairs.
+    The golden reference is the formula with the exact constants, and the tail
+    amplifies an absolute error of ``t`` into the same relative error of the
+    result, so one float32 per constant is a hundred ULP there.
+
 Writes ``include/ulpgrad/detail/coefficients.h``. Run from the repository root::
 
     python experiments/m4_transcendental/generate_coefficients.py
@@ -757,6 +764,58 @@ def emit_tanh(lines, meta):
     lines.append('')
 
 
+def fit_gelu(verbose=True):
+    """A and B as exact hi+lo float pairs, derived from the formula at 40 digits."""
+    a = 2 * mpmath.sqrt(2 / mpmath.pi)
+    b = mpmath.mpf('0.044715')
+    a_hi = F32(float(a))
+    b_hi = F32(float(b))
+    a_lo = F32(float(a - mpmath.mpf(float(a_hi))))
+    b_lo = F32(float(b - mpmath.mpf(float(b_hi))))
+    meta = {
+        'a_hi': a_hi,
+        'a_lo': a_lo,
+        'b_hi': b_hi,
+        'b_lo': b_lo,
+        'residual_a': float(a - mpmath.mpf(float(a_hi)) - mpmath.mpf(float(a_lo))),
+        'residual_b': float(b - mpmath.mpf(float(b_hi)) - mpmath.mpf(float(b_lo))),
+    }
+    if verbose:
+        print('gelu: A = %s -> %r + %r, B = %s -> %r + %r, residuals %.1e / %.1e'
+              % (mpmath.nstr(a, 18), float(a_hi), float(a_lo), mpmath.nstr(b, 18),
+                 float(b_hi), float(b_lo), meta['residual_a'], meta['residual_b']))
+    return meta
+
+
+def emit_gelu(lines, meta):
+    lines.append('/// gelu_tanh: the two constants of the tanh approximation,')
+    lines.append('/// t = 2*sqrt(2/pi)*x*(1 + 0.044715*x^2), as exact hi+lo pairs.')
+    lines.append('///')
+    lines.append('/// Nothing is fitted here. The golden reference is the formula with the')
+    lines.append('/// exact constants, and one float32 each would leave an absolute error of')
+    lines.append('/// |t|*2^-24 in the argument. The negative tail turns that into the same')
+    lines.append('/// relative error of the result (dg/g = (1-sigma)*dt, and 1-sigma is 1),')
+    lines.append('/// which measures over a hundred ULP at |t| ~ 88. The pair keeps t to')
+    lines.append('/// 2^-40 relative; the hi+lo residual of A is %.0e and of B is %.0e.'
+                 % (meta['residual_a'], meta['residual_b']))
+    lines.append('///')
+    lines.append('/// Both are the correctly rounded high word plus the float32 residual of')
+    lines.append('/// the 40-digit value, so a reader can check them against the formula.')
+    lines.append('namespace gelu_coeffs {')
+    lines.append('')
+    lines.append('constexpr float a_hi = %s;  // 0x%08X, 2*sqrt(2/pi)'
+                 % (float_literal(meta['a_hi']), hex_of(meta['a_hi'])))
+    lines.append('constexpr float a_lo = %s;  // 0x%08X, A - a_hi'
+                 % (float_literal(meta['a_lo']), hex_of(meta['a_lo'])))
+    lines.append('constexpr float b_hi = %s;  // 0x%08X, 0.044715'
+                 % (float_literal(meta['b_hi']), hex_of(meta['b_hi'])))
+    lines.append('constexpr float b_lo = %s;  // 0x%08X, B - b_hi'
+                 % (float_literal(meta['b_lo']), hex_of(meta['b_lo'])))
+    lines.append('')
+    lines.append('}  // namespace gelu_coeffs')
+    lines.append('')
+
+
 def emit(path, blocks):
     """Re-emit the file: preserved blocks first, generated ones after them."""
     lines = PROVENANCE_HEADER.split('\n')
@@ -786,8 +845,8 @@ def emit(path, blocks):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=OUT_PATH)
-    parser.add_argument('--sections', default='rsqrt,log,tanh',
-                        help='comma-separated subset of rsqrt, log, tanh')
+    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu',
+                        help='comma-separated subset of rsqrt, log, tanh, gelu')
     args = parser.parse_args(argv)
 
     mpmath.mp.dps = MP_DPS
@@ -812,6 +871,12 @@ def main(argv=None):
         meta = fit_tanh()
         block = []
         emit_tanh(block, meta)
+        generated.append('\n'.join(block))
+
+    if 'gelu' in wanted:
+        meta = fit_gelu()
+        block = []
+        emit_gelu(block, meta)
         generated.append('\n'.join(block))
 
     emit(args.out, preserved + generated)

@@ -8,12 +8,12 @@ the numbers move together, or they do not move at all.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
+| golden reference | `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
 | reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits, direct RNE |
 | the run being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -118,6 +118,36 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 1,066 | 1 | 98.22 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `gelu_tanh`
+
+| metric | value |
+|---|---|
+| points in the golden file | 9,160 |
+| points carrying a ULP distance | 9,157 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP** | **4** |
+| exactly rounded | 78.70 % |
+| worst input | `0xC09FD6A3` |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| `\|x\|` | points | max ULP | exactly rounded |
+|---|---:|---:|---:|
+| [0, 1) | 3,678 | 2 | 84.80 % |
+| [1, 2) | 474 | 3 | 58.65 % |
+| [2, 4) | 918 | 3 | 61.98 % |
+| [4, 8) | 2,612 | 4 | 74.16 % |
+| [8, 16) | 875 | 2 | 80.46 % |
+| [16, 32) | 41 | 0 | 100.00 % |
+| [32, 64) | 11 | 0 | 100.00 % |
+| [64, inf) | 548 | 0 | 100.00 % |
+
+The maximum is 4 ULP in the worst bucket and 4 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.
