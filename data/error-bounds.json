@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generated_by": "tools/measure_bounds.cpp",
-  "date": "Nov 16 2026",
+  "date": "Dec  3 2026",
   "machine": {
     "os": "Windows",
     "arch": "x64",
@@ -53,6 +53,29 @@
         {"range": "[16, 32)", "max_ulp": 1, "points": 1177, "exactly_rounded_pct": 92.44, "worst_input": "0xC19900A4"},
         {"range": "[32, 64)", "max_ulp": 1, "points": 903, "exactly_rounded_pct": 93.13, "worst_input": "0xC241CFA6"},
         {"range": "[64, inf)", "max_ulp": 1, "points": 2142, "exactly_rounded_pct": 93.09, "worst_input": "0x428CF9D4"}
+      ]
+    },
+    {
+      "name": "expm1",
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 10649,
+      "measured_points": 10646,
+      "nan_inputs": 3,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0x37C379A5",
+      "exactly_rounded_pct": 92.21,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 7612, "exactly_rounded_pct": 90.24, "worst_input": "0x37C379A5"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 37, "exactly_rounded_pct": 91.89, "worst_input": "0x3F9A5158"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 58, "exactly_rounded_pct": 91.38, "worst_input": "0x4073DF53"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 117, "exactly_rounded_pct": 99.15, "worst_input": "0x40EF9C79"},
+        {"range": "[8, 16)", "max_ulp": 1, "points": 237, "exactly_rounded_pct": 97.89, "worst_input": "0x41609869"},
+        {"range": "[16, 32)", "max_ulp": 1, "points": 499, "exactly_rounded_pct": 94.59, "worst_input": "0x41886D02"},
+        {"range": "[32, 64)", "max_ulp": 1, "points": 1020, "exactly_rounded_pct": 97.45, "worst_input": "0x4256E330"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 1066, "exactly_rounded_pct": 98.22, "worst_input": "0x42AAB20C"}
       ]
     },
     {

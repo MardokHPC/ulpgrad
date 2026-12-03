@@ -15,12 +15,11 @@
 on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
 a sentence in a README.
 
-> **Status: v0.1.0.** `exp` and `exp2` are in `ulpgrad/exp.h`, `rsqrt` in
+> **Status: v0.1.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in
 > `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, and
 > `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, with the declared bounds in
 > `ulpgrad/tables.h` and the table in [`docs/error-tables.md`](docs/error-tables.md), both generated
-> from one measurement against a committed golden reference. `erf` and `expm1` are not in this
-> release.
+> from one measurement against a committed golden reference. `erf` is not in this release.
 
 ## When to use it
 
@@ -71,6 +70,7 @@ ctest --test-dir build --output-on-failure
 
 float y = ulpgrad::exp(x);      // one function, one bound: 1 ULP flat, host and device
 float z = ulpgrad::exp2(k);     // the binary one: reduction is exact, so the same bound for less work
+float m = ulpgrad::expm1(x);    // e^x - 1 without the cancellation: 1e-30 comes back exact
 float r = ulpgrad::rsqrt(x);    // no division, no SFU: three Newton steps on an even exponent
 float l = ulpgrad::log1p(x);    // the one to use for log(1 + x): 1e-30 comes back exact
 float t = ulpgrad::tanh(x);     // polynomial below 0.5, one exp2 and one division above it
@@ -116,8 +116,8 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
-| `ulpgrad/exp.h` | `exp`, `exp2` | done; `expm1` not shipped |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/log.h` | `log`, `log2`, `log1p` — one reduction, one atanh series, two fits | done |
 | `ulpgrad/rsqrt.h` | `rsqrt` (bit-trick estimate + three Newton steps, no SFU) | done |
 | `ulpgrad/tanh.h` | `tanh` — odd polynomial below 0.5, `(u-1)/(u+1)` above | done |
@@ -139,6 +139,7 @@ reference in `data/reference/`. `ulpgrad::exp_max_ulp`, `ulpgrad::exp2_max_ulp` 
 |---|---|---:|---:|---:|
 | `exp` | 9,331 | **1** | 94.81 % | 1 |
 | `exp2` | 7,917 | **1** | 94.16 % | 1 |
+| `expm1` | 10,646 | **1** | 92.21 % | 1 |
 | `log` | 7,969 | **1** | 94.47 % | 1 |
 | `log1p` | 7,005 | **1** | 92.93 % | 1 |
 | `log2` | 7,969 | **1** | 93.84 % | 1 |
@@ -176,6 +177,10 @@ denominator; its residual is the two-sum leftover of that very addition, so `log
 division. What is left is the division's own half ULP, which a compensated quotient would recover, and
 the rounding at the result's scale. Measured: at most 1 ULP in every bucket, and `log` went from
 93.44 % to 94.47 % exactly rounded, `log2` from 92.50 % to 93.84 %.
+
+`expm1` is 1 ULP because it never forms `e^x` and subtracts one: the result is
+`(2^k - 1) + 2^k·r·Q(r)`, a single fma over the reduction's own tail, so the near-zero arguments
+stay exact instead of cancelling. Measured: 1 ULP in every bucket, 92.21 % exactly rounded.
 
 `tanh` declares 2 ULP, for a different reason, and its worst input in the table names it:
 `x = -0.5068`, one ULP above the branch. Above the threshold `tanh` is built on this library's
@@ -260,10 +265,10 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **8 host suites, 61 cases**, runnable without a GPU in well under a second.
+- **9 host suites, 79 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the seven golden files** — 55,998 points, 7 functions,
-  391,986 comparisons. *Parity*: the device result equals the host result bit for bit, so a differing
+  questions separately on **every point of the ten golden files** — 80,637 points, 10 functions,
+  806,370 comparisons. *Parity*: the device result equals the host result bit for bit, so a differing
   bit fails the build. *Bound*: the device result stays within the number declared in `tables.h`,
   measured against the same mpmath reference the host suite uses. NaN patterns are compared bit for
   bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it anywhere, and the
@@ -315,7 +320,7 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 ulpgrad/
 ├── include/ulpgrad/
 │   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FORCE_INLINE
-│   ├── exp.h                 # exp, exp2, exp_times (detail)
+│   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
 │   ├── log.h                 # log, log2, log1p
 │   ├── rsqrt.h               # rsqrt
 │   ├── sigmoid.h             # sigmoid

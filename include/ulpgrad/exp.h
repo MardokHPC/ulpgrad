@@ -70,6 +70,48 @@ namespace detail {
     return detail::scale_by_pow2(y, static_cast<int>(kf));
 }
 
+// e^x - 1, rounded to nearest; +inf at the overflow threshold, -1 in the tail.
+[[nodiscard]] ULPGRAD_HD inline float expm1(float x) noexcept {
+    const std::uint32_t bits = detail::float_to_bit_pattern(x);
+    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+        return x;  // NaN
+    }
+    if (x >= detail::exp_coeffs::overflow_threshold) {
+        return detail::bit_pattern_to_float(0x7F800000u);  // +inf, and +inf itself
+    }
+    if (x <= detail::exp_coeffs::underflow_threshold) {
+        return -1.0f;  // the whole tail is within half an ULP of -1, and -inf lands here
+    }
+    // |x| < 2^-24: the correctly rounded answer is x, sign of zero included, and
+    // this keeps subnormal arguments out of the polynomial, which FTZ flushes.
+    if ((bits & 0x7FFFFFFFu) < 0x33800000u) {
+        return x;
+    }
+
+    // Cody-Waite: kf*ln2_hi is exact, the second fma recovers the tail of ln2.
+    const float kf = detail::round_to_nearest_even(x * detail::exp_coeffs::inv_ln2);
+    float r = ULPGRAD_FMA(-kf, detail::exp_coeffs::ln2_hi, x);
+    r = ULPGRAD_FMA(-kf, detail::exp_coeffs::ln2_lo, r);
+
+    // exp(r) = 1 + r*Q(r), Q a degree-6 Horner chain.
+    float p = detail::exp_coeffs::c6;
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c5);
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c4);
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c3);
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c2);
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c1);
+    p = ULPGRAD_FMA(p, r, detail::exp_coeffs::c0);
+
+    const int k = static_cast<int>(kf);
+    if (k > 127) {  // 2^k alone overflows, 2^k * e^r does not: fold first
+        return detail::scale_by_pow2(ULPGRAD_FMA(p, r, 1.0f), k) - 1.0f;
+    }
+    // expm1 = (2^k - 1) + 2^k * r * Q(r); Q is positive on the reduction interval,
+    // so it can carry the power of two, and the fma rounds the sum once.
+    const float m1 = detail::scale_by_pow2(1.0f, k) - 1.0f;
+    return ULPGRAD_FMA(r, detail::scale_by_pow2(p, k), m1);
+}
+
 // 2^x, rounded to nearest; +inf at or above 128, +0 at or below -150.
 [[nodiscard]] ULPGRAD_HD inline float exp2(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);

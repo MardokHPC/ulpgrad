@@ -43,6 +43,22 @@ constexpr ErrorBound exp2_error_bounds[] = {
 
 constexpr int exp2_error_bounds_count = 8;
 
+// Declared bound for expm1, 10,646 points, 92.21% exactly rounded.
+constexpr int expm1_max_ulp = 1;
+
+constexpr ErrorBound expm1_error_bounds[] = {
+    {"[0, 1)", 1, 7612LL},  // 90.24% exactly rounded
+    {"[1, 2)", 1, 37LL},  // 91.89% exactly rounded
+    {"[2, 4)", 1, 58LL},  // 91.38% exactly rounded
+    {"[4, 8)", 1, 117LL},  // 99.15% exactly rounded
+    {"[8, 16)", 1, 237LL},  // 97.89% exactly rounded
+    {"[16, 32)", 1, 499LL},  // 94.59% exactly rounded
+    {"[32, 64)", 1, 1020LL},  // 97.45% exactly rounded
+    {"[64, inf)", 1, 1066LL},  // 98.22% exactly rounded
+};
+
+constexpr int expm1_error_bounds_count = 8;
+
 // Declared bound for log, 7,969 points, 94.47% exactly rounded.
 constexpr int log_max_ulp = 1;
 

@@ -84,6 +84,13 @@ def ref_exp2(x):
     return mpmath.power(2, x)
 
 
+def ref_expm1(x):
+    """exp(x) - 1: -1 at -inf, +inf at +inf, and the sign of a zero preserved."""
+    if x == 0.0:
+        return x
+    return mpmath.expm1(mpmath.mpf(x))
+
+
 def ref_rsqrt(x):
     """1/sqrt(x): +-inf at +-0, a NaN for a negative argument.
 
@@ -302,6 +309,51 @@ def exp2_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+def expm1_borders():
+    """Zero, the reduction boundaries, and the -1 saturation edge."""
+    out = []
+    out.extend(around(0x00000000, 8))          # the guard that returns x itself
+    out.extend(around(0x80000000, 8))
+    for value in (0.35, 1.0, 88.0, 104.0):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 6))
+        out.extend(around(base | 0x80000000, 6))
+    ln2 = int(np.float32(math.log(2.0)).view(np.uint32))
+    out.extend(around(ln2, 6))
+    out.extend(around(ln2 | 0x80000000, 6))
+    # Every k*ln2: the reduction's k changes here, and with it the size of the
+    # (2^k - 1) term against the tail.
+    for k in range(-150, 129, 3):
+        base = int(np.float32(k * math.log(2.0)).view(np.uint32))
+        out.extend(around(base, 2))
+    # e^x = 2^-25 is where the result reaches -1: the (2^k - 1) term rounded
+    # before the sum loses half an ULP of 1 exactly here.
+    out.extend(around(int(np.float32(-25.0 * math.log(2.0)).view(np.uint32)), 8))
+    # The overflow threshold, the largest finite value, the smallest subnormal.
+    out.extend(around(0x42B17218, 4))
+    out.extend(around(F32_MAX, 4))
+    out.extend(around(F32_MIN_SUB, 4))
+    return dedupe(out)
+
+
+def expm1_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Dense on both sides of zero, where exp(x) - 1 cancels and expm1 does not."""
+    rng = np.random.default_rng(seed)
+    signs = rng.choice([-1.0, 1.0], uniform_dense).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-30), 0.0, uniform_dense))
+    log_dense = (signs * magnitudes).astype(np.float32)
+    linear = rng.uniform(-1.0, 1.0, uniform_dense).astype(np.float32)
+    wide = uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -104.0, 88.8)
+    return [
+        ('log-uniform', log_dense.view(np.uint32)),
+        ('uniform', linear.view(np.uint32)),
+        ('wide', wide),
+        ('borders', expm1_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
 def structural_positive_sample():
     """254 normal exponents x 4 mantissa quarters: the shape of the reduction.
 
@@ -510,6 +562,7 @@ def sigmoid_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 FUNCTIONS = {
     'exp': (ref_exp, exp_sample),
     'exp2': (ref_exp2, exp2_sample),
+    'expm1': (ref_expm1, expm1_sample),
     'log': (ref_log, log_sample),
     'log1p': (ref_log1p, log1p_sample),
     'log2': (ref_log2, log_sample),

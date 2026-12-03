@@ -27,6 +27,7 @@ constexpr std::uint32_t kQuietNan = 0x7FC00000u;
 // Contracts the callers rely on and the compiler can prove.
 static_assert(noexcept(ulpgrad::exp(0.0f)), "exp cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::exp2(0.0f)), "exp2 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::expm1(0.0f)), "expm1 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::rsqrt(0.0f)), "rsqrt cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::log(1.0f)), "log cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::log2(1.0f)), "log2 cannot fail, so it cannot throw");
@@ -67,6 +68,7 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         SCOPED_TRACE("pattern 0x" + std::to_string(bits));
         expect_bits(ulpgrad::exp(from_bits(bits)), bits);
         expect_bits(ulpgrad::exp2(from_bits(bits)), bits);
+        expect_bits(ulpgrad::expm1(from_bits(bits)), bits);
         expect_bits(ulpgrad::rsqrt(from_bits(bits)), bits);
         expect_bits(ulpgrad::log(from_bits(bits)), bits);
         expect_bits(ulpgrad::log2(from_bits(bits)), bits);
@@ -82,6 +84,14 @@ TEST(SpecialCases, InfinitiesSaturateInTheCorrectDirection) {
     expect_bits(ulpgrad::exp(from_bits(kNegInf)), kPosZero);  // +0, never -0
     expect_bits(ulpgrad::exp2(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::exp2(from_bits(kNegInf)), kPosZero);
+    expect_bits(ulpgrad::expm1(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::expm1(from_bits(kNegInf)), 0xBF800000u);  // -1
+}
+
+TEST(SpecialCases, Expm1ZerosKeepTheirSign) {
+    // expm1 is one of the functions where -0 in and -0 out is the whole contract.
+    expect_bits(ulpgrad::expm1(0.0f), kPosZero);
+    expect_bits(ulpgrad::expm1(from_bits(kNegZero)), kNegZero);
 }
 
 TEST(SpecialCases, BothZerosReturnExactlyOne) {
@@ -96,6 +106,8 @@ TEST(SpecialCases, BothZerosReturnExactlyOne) {
 TEST(SpecialCases, LargestFiniteArgumentOverflows) {
     expect_bits(ulpgrad::exp(from_bits(kLargestFinite)), kPosInf);
     expect_bits(ulpgrad::exp2(from_bits(kLargestFinite)), kPosInf);
+    expect_bits(ulpgrad::expm1(from_bits(kLargestFinite)), kPosInf);
+    expect_bits(ulpgrad::expm1(from_bits(kLargestFinite | 0x80000000u)), 0xBF800000u);
 }
 
 TEST(SpecialCases, OverflowThresholdIsExactOnBothSides) {

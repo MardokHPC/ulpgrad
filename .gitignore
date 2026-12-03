@@ -54,3 +54,20 @@ docs/*.log
 *.user
 *.suo
 *.nuser
+
+# --- QMan: local documents do not ship ---
+MASTERHANDOFF.md
+HANDOFF.md
+*_REVIEW.md
+PLAN_*.md
+# Everything else QMan writes is local too: the protocol, the machine state,
+# the checker and its hook, the chronology folder.
+AGENTS.md
+QMAN.md
+PROGETTO.json
+VERSION
+STATO.md
+storico/
+tools/verifica_memoria.py
+tools/hooks/
+# --- end QMan ---

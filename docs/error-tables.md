@@ -8,7 +8,7 @@ the numbers move together, or they do not move at all.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
+| golden reference | `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
 | reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits, direct RNE |
 | the run being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json` |
@@ -19,7 +19,7 @@ the numbers move together, or they do not move at all.
 
 | item | value |
 |---|---|
-| date | Nov 16 2026 |
+| date | Dec  3 2026 |
 | OS / arch | Windows / x64 |
 | CPU | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
 | compiler | MSVC 35229 |
@@ -86,6 +86,36 @@ The rounding of the reference is done on the significand, never through
 | [16, 32) | 1,177 | 1 | 92.44 % |
 | [32, 64) | 903 | 1 | 93.13 % |
 | [64, inf) | 2,142 | 1 | 93.09 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `expm1`
+
+| metric | value |
+|---|---|
+| points in the golden file | 10,649 |
+| points carrying a ULP distance | 10,646 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP** | **1** |
+| exactly rounded | 92.21 % |
+| worst input | `0x37C379A5` |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| `\|x\|` | points | max ULP | exactly rounded |
+|---|---:|---:|---:|
+| [0, 1) | 7,612 | 1 | 90.24 % |
+| [1, 2) | 37 | 1 | 91.89 % |
+| [2, 4) | 58 | 1 | 91.38 % |
+| [4, 8) | 117 | 1 | 99.15 % |
+| [8, 16) | 237 | 1 | 97.89 % |
+| [16, 32) | 499 | 1 | 94.59 % |
+| [32, 64) | 1,020 | 1 | 97.45 % |
+| [64, inf) | 1,066 | 1 | 98.22 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.

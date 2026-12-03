@@ -52,6 +52,7 @@ constexpr struct {
 } kFunctions[] = {
     {"exp", [](float x) { return ulpgrad::exp(x); }},
     {"exp2", [](float x) { return ulpgrad::exp2(x); }},
+    {"expm1", [](float x) { return ulpgrad::expm1(x); }},
     {"log", [](float x) { return ulpgrad::log(x); }},
     {"log1p", [](float x) { return ulpgrad::log1p(x); }},
     {"log2", [](float x) { return ulpgrad::log2(x); }},
