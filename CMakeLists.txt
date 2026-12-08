@@ -12,6 +12,10 @@ project(ulpgrad
 
 option(ULPGRAD_BUILD_TESTS "Build the host-only GoogleTest suites" OFF)
 option(ULPGRAD_BUILD_BENCH "Build the GPU benchmark (reserved: requires CUDA)" OFF)
+# Opt-in C++20 target: the alpaka math implementation and its example. It needs
+# CMake 3.25+, C++20 and, for the GPU half, CUDA 12.4+; the core below needs none
+# of that and stays C++17 with cmake_minimum_required 3.18.
+option(ULPGRAD_BUILD_ALPAKA "Build the opt-in C++20 alpaka adapter and its example" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -166,6 +170,16 @@ if(ULPGRAD_BUILD_TESTS)
     else()
         message(STATUS "No Python interpreter found: test_release_versions is not registered")
     endif()
+endif()
+
+# The alpaka target: a separate CMake project in examples/alpaka, so its C++20
+# and CUDA requirements never reach the core. It fetches alpaka at a pinned
+# commit; the adapter header itself is header-only and installs with the rest.
+if(ULPGRAD_BUILD_ALPAKA)
+    if(CMAKE_VERSION VERSION_LESS 3.25)
+        message(FATAL_ERROR "ULPGRAD_BUILD_ALPAKA needs CMake 3.25 or newer, alpaka 3 requires it")
+    endif()
+    add_subdirectory(examples/alpaka)
 endif()
 
 # Package config and version file. VERSION comes from project(): one source, so
