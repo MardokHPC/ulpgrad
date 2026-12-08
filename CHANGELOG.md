@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.1] - 2026-12-08
+
+- Release hygiene: no function changed and no measured number moved. `VERSION` ships and is the only
+  owner of the version, read by `CMakeLists.txt` before `project()`, so `PROJECT_VERSION`, the
+  installed package config and the tests cannot disagree with it; `tools/check_release.py`, registered
+  in ctest as `test_release_versions`, fails when the version in VERSION, what CMake resolves, the
+  README `GIT_TAG` and the newest heading here drift apart. `find_package(ulpgrad 0.4 CONFIG REQUIRED)`
+  resolves an installed tree again, which it did not before. `tools/local-ci.bat` runs configure,
+  build and ctest with the toolset it discovers rather than with a path. `CONTRIBUTING.md` lost a
+  machine path and gained the no-LGPL, no-vendored-headers rule. CI moved to
+  `actions/checkout@v5` and `actions/upload-artifact@v5` and states what belongs in the matrix: the
+  full one, GPU included, runs on a release commit.
+
 ## [0.4.0] - 2026-12-03
 
 - `erf` at 2 ULP and `erfc` at 3 ULP, each with its own fits: `erfc` is never computed as `1 - erf`,

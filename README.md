@@ -15,7 +15,7 @@
 on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
 a sentence in a README.
 
-> **Status: v0.4.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in
+> **Status: v0.4.1.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in
 > `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and
 > `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, and `erf` with its complement
 > `erfc` in `ulpgrad/erf.h`, with the declared bounds in `ulpgrad/tables.h` and the table in
@@ -100,7 +100,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.1.0)
+    GIT_TAG v0.4.1)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
@@ -333,6 +333,12 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - **The declared bound is a test.** `tests/test_exp.cpp` reads the committed golden reference and fails
   if the measured maximum exceeds the number in `tables.h`; `tests/test_table_freshness.cpp` fails if
   the header and `data/error-bounds.json` disagree. Editing either by hand breaks the build.
+- **The declared bound is per compiler, and the table will carry the maximum.** `data/error-bounds.json`
+  records the measurement `tables.h` is generated from, and today that is one compiler: MSVC 35229 on
+  Windows x64. A consumer who builds with GCC is therefore not promised a number measured on GCC, and
+  the README says so instead of implying otherwise. The policy is the maximum over every compiler the
+  library is measured with, with each measurement committed next to the canonical one; adding the GCC
+  measurement and re-deriving `tables.h` from that maximum is the next step of the current phase.
 - The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath`, with an
   explicit single rounding to `float32` — not a cast through `double`, which would double round.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
@@ -343,8 +349,10 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - **The bound is measured, not proven.** `1 ULP` holds on 1,009,863 sample points, roughly one point
   every 6e-5 in the reduced argument. A pathological input sitting on a rounding tie could still reach
   2 ULP. Nothing here is an exhaustive verification, and the README will never claim otherwise.
-- **`float` only.** No `double`, no `half`, no vector types. `double` alters the accuracy story and
-  doubles the surface for no benefit to the ML kernels this targets.
+- **`float32` is the product; `float64` is a planned, opt-in appendix.** The `float32` headers never
+  include a `float64` tree, and when that tree exists its bounds will live in a table of their own, so
+  the two claims never share a row. `float64` is a separate line with its own milestones, not a change
+  to this one. No `half`, no vector types.
 - **`erfc` is 3 ULP in the tail, 1 to 2 everywhere else.** The decomposition is measured: two
   roundings build the factor (`P/x` and the `e^{-x^2·lo}` fold) and the exponential spends its own
   ULP, so the tail adds up to three of them. Getting to 2 would need a compensated exponential —

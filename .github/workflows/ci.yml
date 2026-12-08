@@ -11,6 +11,11 @@
 # No caching, by choice. Toolkit caches go stale across CUDA versions often enough that a
 # slower honest job is cheaper than a fast lying one. If caching returns, it comes back with
 # a measured justification.
+#
+# What belongs in the matrix and what does not: the full matrix, GPU included, runs on a
+# release commit. The day-to-day loop is local — configure, build, ctest and the device check
+# on one GPU, one job at a time. A HIP or SYCL job appears only after docs/portability.md
+# exists and says what to compile.
 
 name: CI
 
@@ -43,7 +48,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -73,7 +78,7 @@ jobs:
         run: cmake --install build --prefix build/install
 
       - name: Upload headers artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ulpgrad-headers-${{ matrix.os }}
           path: include/ulpgrad/
@@ -87,7 +92,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 

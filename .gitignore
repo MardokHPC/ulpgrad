@@ -65,9 +65,9 @@ PLAN_*.md
 AGENTS.md
 QMAN.md
 PROGETTO.json
-VERSION
 STATO.md
 storico/
 tools/verifica_memoria.py
 tools/hooks/
+# VERSION is tracked, not listed here: it ships and is the single owner of the version.
 # --- end QMan ---

@@ -1,8 +1,11 @@
 cmake_minimum_required(VERSION 3.18)
 
+# The version has one owner: the VERSION file, which ships and is read here.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" ULPGRAD_VERSION LIMIT_COUNT 1)
+
 project(ulpgrad
     LANGUAGES CXX
-    VERSION 0.1.0
+    VERSION ${ULPGRAD_VERSION}
     DESCRIPTION "Header-only float32 math functions with a measured, CI-verified ULP bound"
     HOMEPAGE_URL "https://github.com/MardokHPC/ulpgrad"
 )
@@ -148,6 +151,21 @@ if(ULPGRAD_BUILD_TESTS)
     ulpgrad_add_test(test_sigmoid_silu tests/test_sigmoid_silu.cpp)
     ulpgrad_add_test(test_special_cases tests/test_special_cases.cpp)
     ulpgrad_add_test(test_table_freshness tests/test_table_freshness.cpp)
+
+    # Release hygiene: the version in VERSION, in what project() reads, in the
+    # README's GIT_TAG and in the newest CHANGELOG heading. Optional on purpose:
+    # without an interpreter the test is not registered at all, so a missing
+    # Python never looks like a pass. 77 is the suite's "could not run it".
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME test_release_versions
+            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check_release.py
+                    ${PROJECT_VERSION}
+        )
+        set_tests_properties(test_release_versions PROPERTIES SKIP_RETURN_CODE 77)
+    else()
+        message(STATUS "No Python interpreter found: test_release_versions is not registered")
+    endif()
 endif()
 
 # Package config and version file. VERSION comes from project(): one source, so

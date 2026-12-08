@@ -5,11 +5,13 @@
 ### Windows (cmd)
 
 ```bat
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+call vcvars64.bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DULPGRAD_BUILD_TESTS=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+`tools/local-ci.bat` runs those three steps in one command and returns their exit code.
 
 ### Linux
 
@@ -36,6 +38,9 @@ These are not negotiable; each one is load-bearing.
   CMake, never in source.
 - **A ULP number is written only after a measurement exists.** If the measurement is worse than the
   plan, the plan gets corrected. Never the sample.
+- **No LGPL code in the repository, no vendored third-party headers.** The licence is MIT and stays
+  MIT. A comparison against VDT, if it happens, lives outside the tree and commits no VDT file; the
+  same rule covers every library that would arrive as a copied header.
 
 ## Pull request checklist
 
