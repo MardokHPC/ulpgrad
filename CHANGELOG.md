@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0] - 2026-12-10
+
+- No new function, and no declared bound moved: the thirteen bounds are the numbers 0.4.1 shipped.
+  The four things below are what had to exist before trig. `erf`'s exactly-rounded percentage is the
+  only number that moved, 77.86 % to 77.80 %, because the subnormal-safe scaling below rounds on the
+  subnormal grid instead of in one hardware step.
+- The harness carries two arguments and two results: the golden format is schema 2 (`# arity` and
+  `# outputs` say how to split a record), one reader in `tools/reference_csv.h` serves the host tools,
+  every host suite and the device suites, and the measurement is one record per (function, output), so
+  a two-output function declares one bound per result. `tools/gen_table.py --self-test` and
+  `tests/test_reference_csv.cpp` exercise that path now, on a two-argument, two-output function in
+  `tests/data/pair.csv`, rather than leaving it to the first trig commit.
+- Bounds under `-ftz=true`: five of the thirteen (`erf`, `gelu_tanh`, `silu`, `tanh`, `sigmoid`) were
+  outside their declared bound once nvcc flushed subnormal operands and results. One recipe —
+  `hoist_to_normal`, `multiply_scaled`, `divide_scaled`, and a bit-level test for zero — fixed all
+  five; `tests/device/run.bat --ftz` compiles the same headers twice, one flag apart, and requires the
+  same bits on the golden sample and on each of the 16,777,216 subnormal arguments, with a mutation
+  control for the table. `docs/ftz.md` has the per-function before/after table.
+- GCC parity, the consumer model: `data/error-bounds-gcc.json` is committed, measured with
+  `-O3 -march=native -ffp-contract=off`, and the declared bound is the maximum across the compilers
+  measured instead of the number of whichever one ran last. Host results agree with nvcc bit for bit
+  on the golden sample; `docs/compiler-parity.md` says what that does and does not prove.
+- Opt-in alpaka 3 adapter: `include/ulpgrad/alpaka/` and `examples/alpaka/` compile and run on the CPU
+  and on CUDA, print the bits of `exp` and `log`, and stay out of the core's C++17, CMake 3.18 and
+  "no CUDA header" requirements. `docs/alpaka.md` records the pinned commit, the flags, the commands
+  and why the adapter does not use `alpaka::math`.
+
 ## [0.4.1] - 2026-12-08
 
 - Release hygiene: no function changed and no measured number moved. `VERSION` ships and is the only
