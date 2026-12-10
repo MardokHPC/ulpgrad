@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "generated_by": "tools/measure_bounds.cpp",
   "date": "Dec 10 2026",
   "machine": {
@@ -11,6 +11,9 @@
   "functions": [
     {
       "name": "erf",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 10959,
@@ -34,6 +37,9 @@
     },
     {
       "name": "erfc",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 12057,
@@ -57,6 +63,9 @@
     },
     {
       "name": "exp",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 9334,
@@ -80,6 +89,9 @@
     },
     {
       "name": "exp2",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 7920,
@@ -103,6 +115,9 @@
     },
     {
       "name": "expm1",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 10649,
@@ -126,6 +141,9 @@
     },
     {
       "name": "gelu_tanh",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 9160,
@@ -149,6 +167,9 @@
     },
     {
       "name": "log",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 8213,
@@ -172,6 +193,9 @@
     },
     {
       "name": "log1p",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 7012,
@@ -195,6 +219,9 @@
     },
     {
       "name": "log2",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 8213,
@@ -218,6 +245,9 @@
     },
     {
       "name": "rsqrt",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 8073,
@@ -241,6 +271,9 @@
     },
     {
       "name": "sigmoid",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 6995,
@@ -264,6 +297,9 @@
     },
     {
       "name": "silu",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 6995,
@@ -287,6 +323,9 @@
     },
     {
       "name": "tanh",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
       "seed": "0x5EED0003",
       "points": 7233,

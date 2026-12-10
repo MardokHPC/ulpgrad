@@ -33,11 +33,12 @@
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
 
+#include "reference_csv.h"
+
 #include <cuda_runtime.h>
 
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -77,71 +78,6 @@ constexpr Function kFunctions[kFunctionCount] = {
     {"silu", [](float x) { return ulpgrad::silu(x); }, ulpgrad::silu_max_ulp},
     {"tanh", [](float x) { return ulpgrad::tanh(x); }, ulpgrad::tanh_max_ulp},
 };
-
-struct Reference {
-    std::vector<std::uint32_t> inputs;
-    std::vector<std::uint32_t> expected;
-};
-
-bool parse_hex(const char* begin, const char* end, std::uint32_t* out) {
-    if (begin == end) {
-        return false;
-    }
-    std::uint32_t value = 0;
-    for (const char* p = begin; p != end; ++p) {
-        const char c = *p;
-        unsigned digit = 0;
-        if (c >= '0' && c <= '9') {
-            digit = static_cast<unsigned>(c - '0');
-        } else if (c >= 'a' && c <= 'f') {
-            digit = static_cast<unsigned>(c - 'a') + 10u;
-        } else if (c >= 'A' && c <= 'F') {
-            digit = static_cast<unsigned>(c - 'A') + 10u;
-        } else {
-            return false;
-        }
-        value = (value << 4) | digit;
-    }
-    *out = value;
-    return true;
-}
-
-bool read_reference(const std::string& path, Reference* reference) {
-    std::ifstream stream(path);
-    if (!stream) {
-        std::fprintf(stderr, "error: cannot open %s\n", path.c_str());
-        return false;
-    }
-    std::string line;
-    while (std::getline(stream, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty() || line[0] == '#') {
-            continue;
-        }
-        const std::size_t comma = line.find(',');
-        if (comma == std::string::npos) {
-            std::fprintf(stderr, "error: %s: malformed record '%s'\n", path.c_str(),
-                         line.c_str());
-            return false;
-        }
-        std::uint32_t in = 0;
-        std::uint32_t out = 0;
-        if (!parse_hex(line.data(), line.data() + comma, &in) ||
-            !parse_hex(line.data() + comma + 1, line.data() + line.size(), &out)) {
-            std::fprintf(stderr, "error: %s: non-hex record '%s'\n", path.c_str(), line.c_str());
-            return false;
-        }
-        reference->inputs.push_back(in);
-        reference->expected.push_back(out);
-    }
-    if (reference->inputs.empty()) {
-        std::fprintf(stderr, "error: %s: no records\n", path.c_str());
-        return false;
-    }
-    return true;
-}
 
 bool is_nan_bits(std::uint32_t bits) {
     return (bits & 0x7F800000u) == 0x7F800000u && (bits & 0x007FFFFFu) != 0u;
@@ -284,19 +220,31 @@ int main(int argc, char** argv) {
 
     // One reference file per function, and the union of their inputs as the
     // sample every function runs on, as in the device check.
-    std::vector<Reference> files(kFunctionCount);
+    std::vector<ulpgrad_reference::File> files(kFunctionCount);
     std::vector<int> offset(kFunctionCount, 0);
     std::vector<int> count(kFunctionCount, 0);
     std::vector<std::uint32_t> union_inputs;
     for (int f = 0; f < kFunctionCount; ++f) {
         const std::string path = directory + "/" + kFunctions[f].name + ".csv";
-        if (!read_reference(path, &files[f])) {
+        std::string error;
+        if (!ulpgrad_reference::read(path, &files[f], &error)) {
+            std::fprintf(stderr, "error: %s\n", error.c_str());
+            return 1;
+        }
+        // This check compares two compilations on one argument at a time: the
+        // sweep is every subnormal argument, and a second argument would need a
+        // grid. A two-output function has no ULP distance to compare here either.
+        if (files[f].arity != 1 || files[f].outputs != 1) {
+            std::fprintf(stderr,
+                         "error: %s declares arity %d and %d outputs, this check compares one "
+                         "argument and one result\n",
+                         path.c_str(), files[f].arity, files[f].outputs);
             return 1;
         }
         offset[f] = static_cast<int>(union_inputs.size());
-        count[f] = static_cast<int>(files[f].inputs.size());
-        for (std::uint32_t bits : files[f].inputs) {
-            union_inputs.push_back(bits);
+        count[f] = static_cast<int>(files[f].rows());
+        for (std::size_t row = 0; row < files[f].rows(); ++row) {
+            union_inputs.push_back(files[f].input(row, 0));
         }
     }
     const int union_size = static_cast<int>(union_inputs.size());
@@ -341,7 +289,7 @@ int main(int argc, char** argv) {
     for (int f = 0; f < kFunctionCount; ++f) {
         for (int i = 0; i < count[f]; ++i) {
             const std::uint32_t in_bits = union_inputs[offset[f] + i];
-            const std::uint32_t expected = files[f].expected[i];
+            const std::uint32_t expected = files[f].output(static_cast<std::size_t>(i), 0);
             const std::uint32_t got =
                 float_to_bit_pattern(on[static_cast<std::size_t>(f) * union_size + offset[f] + i]);
             if (is_nan_bits(in_bits) || is_nan_bits(expected)) {

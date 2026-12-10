@@ -5,7 +5,9 @@ rem
 rem Usage: run.bat [--ftz] [reference-dir]
 rem
 rem   (no flag)      the golden parity and bound check: host against device,
-rem                  bit for bit, on every point of the committed CSV files.
+rem                  bit for bit, on every point of the committed CSV files;
+rem                  then harness_selfcheck, the same driver on a two-argument,
+rem                  two-output function, which is the path atan2 and sincos take.
 rem   --ftz          ftz_check: the same headers compiled -ftz=false and
 rem                  -ftz=true in one process, compared bit for bit on the
 rem                  golden sample and on every float32 subnormal argument.
@@ -34,10 +36,14 @@ if not exist "%NVCC%" (
 call "%VCVARS%" >nul
 if errorlevel 1 exit /b 1
 
+rem tools\ is on the include path because the golden-file reader lives there and
+rem is the same header the host tools use. The -I pairs stay inline: a path with
+rem a space has to keep its quotes, and cmd does not survive them inside a variable.
 set "NVCC_PREPEND_FLAGS=--allow-unsupported-compiler"
+set "NVCC_FLAGS=-arch=sm_75 -std=c++17 -O2"
 if /I "%MODE%"=="ftz" goto ftz
 
-"%NVCC%" -arch=sm_75 -std=c++17 -O2 -I "%~dp0..\..\include" -o exp_smoke.exe exp_smoke.cu
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o exp_smoke.exe exp_smoke.cu
 if errorlevel 1 exit /b 1
 
 exp_smoke.exe "%REFERENCE%"
@@ -47,17 +53,27 @@ if "%RC%"=="77" (
   popd
   endlocal & exit /b 0
 )
+if not "%RC%"=="0" (
+  popd
+  endlocal & exit /b %RC%
+)
+
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o harness_selfcheck.exe harness_selfcheck.cu
+if errorlevel 1 exit /b 1
+
+harness_selfcheck.exe "%~dp0..\..\tests\data"
+set "RC=%errorlevel%"
 popd
 endlocal & exit /b %RC%
 
 :ftz
 rem Two device translation units, one flag apart, plus the host main. The flags
 rem are explicit on both sides so only -ftz can differ.
-"%NVCC%" -arch=sm_75 -std=c++17 -O2 -ftz=false -I "%~dp0..\..\include" -c ftz_off.cu -o ftz_off.obj
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -ftz=false -c ftz_off.cu -o ftz_off.obj
 if errorlevel 1 exit /b 1
-"%NVCC%" -arch=sm_75 -std=c++17 -O2 -ftz=true -I "%~dp0..\..\include" -c ftz_on.cu -o ftz_on.obj
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -ftz=true -c ftz_on.cu -o ftz_on.obj
 if errorlevel 1 exit /b 1
-"%NVCC%" -arch=sm_75 -std=c++17 -O2 -I "%~dp0..\..\include" -c ftz_check.cu -o ftz_check.obj
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -c ftz_check.cu -o ftz_check.obj
 if errorlevel 1 exit /b 1
 "%NVCC%" -arch=sm_75 ftz_off.obj ftz_on.obj ftz_check.obj -o ftz_check.exe
 if errorlevel 1 exit /b 1

@@ -4,7 +4,9 @@
 #   tests/device/run.sh [--ftz] [reference-dir]
 #
 #   (no flag)  exp_smoke: host against device, bit for bit, on every point of
-#              the committed golden files, plus the declared bound on the device.
+#              the committed golden files, plus the declared bound on the device;
+#              then harness_selfcheck: the same driver on a two-argument,
+#              two-output function, which is the path `atan2` and `sincos` take.
 #   --ftz      ftz_check: the same headers compiled -ftz=false and -ftz=true in
 #              one process, compared bit for bit on the golden sample and on
 #              every float32 subnormal argument, with the bound checked under
@@ -29,7 +31,9 @@ if [[ "${1:-}" == "--ftz" ]]; then
 fi
 reference="${1:-$repo/data/reference}"
 
-nvcc_base=(-arch=sm_75 -std=c++17 -O2 "-I${repo}/include")
+# tools/ is on the include path because the golden-file reader lives there and is
+# the same header the host tools use.
+nvcc_base=(-arch=sm_75 -std=c++17 -O2 "-I${repo}/include" "-I${repo}/tools")
 host_flags="-O3 -march=native -ffp-contract=off"
 
 if [[ "$mode" == "plain" ]]; then
@@ -37,6 +41,11 @@ if [[ "$mode" == "plain" ]]; then
         "$here/exp_smoke.cu"
     rc=0
     "$out/exp_smoke" "$reference" || rc=$?
+    if [[ "$rc" -ne 77 ]]; then
+        nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" \
+            -o "$out/harness_selfcheck" "$here/harness_selfcheck.cu"
+        "$out/harness_selfcheck" "$repo/tests/data" || rc=$?
+    fi
 else
     # Two device translation units, one flag apart, plus the host main.
     nvcc "${nvcc_base[@]}" -ftz=false --compiler-options "$host_flags" -c \

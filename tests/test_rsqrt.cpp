@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "reference_csv.h"
+
 namespace {
 
 // Same |x| split as tools/measure_bounds.cpp: bucket i covers [2^(i-1), 2^i),
@@ -43,18 +45,6 @@ struct Point {
     std::uint32_t expected;
 };
 
-// Hex field parser that cannot throw and rejects trailing garbage: the golden
-// file is committed data, and a typo in it has to be reported, not crash.
-bool parse_hex(const std::string& text, std::uint32_t* value) {
-    char* end = nullptr;
-    const unsigned long parsed = std::strtoul(text.c_str(), &end, 16);
-    if (end == text.c_str() || *end != '\0' || parsed > 0xFFFFFFFFul) {
-        return false;
-    }
-    *value = static_cast<std::uint32_t>(parsed);
-    return true;
-}
-
 struct Stats {
     unsigned max_ulp = 0;
     std::uint32_t worst_input = 0;
@@ -66,32 +56,23 @@ struct Stats {
     long long bucket_points[kBucketCount] = {};
 };
 
-// Reads a golden file. A missing or malformed file sets `error` and returns an
-// empty vector: the caller turns that into a failure, never into a skip.
+// Reads a golden file through tools/reference_csv.h, the one reader of the format.
+// These suites compare one argument against one result, so a file that declares
+// anything else is refused here instead of being read as if it were single-valued.
 std::vector<Point> read_golden(const std::string& path, std::string* error) {
+    ulpgrad_reference::File file;
     std::vector<Point> points;
-    std::ifstream stream(path);
-    if (!stream) {
-        *error = "cannot open the golden reference " + path;
+    if (!ulpgrad_reference::read(path, &file, error)) {
         return points;
     }
-    std::string line;
-    while (std::getline(stream, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty() || line[0] == '#') {
-            continue;
-        }
-        const std::size_t comma = line.find(',');
-        std::uint32_t input = 0;
-        std::uint32_t expected = 0;
-        if (comma == std::string::npos || !parse_hex(line.substr(0, comma), &input) ||
-            !parse_hex(line.substr(comma + 1), &expected)) {
-            *error = "malformed record '" + line + "' in " + path;
-            return std::vector<Point>();
-        }
-        points.push_back(Point{input, expected});
+    if (file.arity != 1 || file.outputs != 1) {
+        *error = path + " declares arity " + std::to_string(file.arity) + " and " +
+                 std::to_string(file.outputs) + " outputs, this suite compares one of each";
+        return points;
+    }
+    points.reserve(file.rows());
+    for (std::size_t row = 0; row < file.rows(); ++row) {
+        points.push_back(Point{file.input(row, 0), file.output(row, 0)});
     }
     return points;
 }

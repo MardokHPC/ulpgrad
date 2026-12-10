@@ -29,6 +29,7 @@ struct ParsedBound {
 
 struct ParsedFunction {
     std::string name;
+    int output = 0;
     int max_ulp = 0;
     std::vector<ParsedBound> buckets;
 };
@@ -87,7 +88,16 @@ std::vector<ParsedFunction> read_json(const std::string& path, std::string* erro
         if (functions.empty()) {
             continue;  // metadata before the first function
         }
-        if (line.find("\"range\"") != std::string::npos) {
+        // `"outputs": 1` does not match: the key here ends with a quote after
+        // `output`, so a one-output record and its output count stay distinct.
+        if (line.find("\"output\": ") != std::string::npos) {
+            const long long output = integer_after(line, "\"output\": ");
+            if (output < 0) {
+                *error = "malformed output index in " + path + ": '" + line + "'";
+                return functions;
+            }
+            functions.back().output = static_cast<int>(output);
+        } else if (line.find("\"range\"") != std::string::npos) {
             const std::string range = string_after(line, "\"range\": \"");
             const long long max_ulp = integer_after(line, "\"max_ulp\": ");
             const long long points = integer_after(line, "\"points\": ");
@@ -129,12 +139,13 @@ std::vector<ParsedFunction> load(const std::string& path, std::string* error) {
     return read_json(path, error);
 }
 
-// Look up by name, never by position: the JSON grows by one record per shipped
-// function, and an index-based test would silently start checking the wrong one
-// the day a new block is inserted above it.
-const ParsedFunction* find(const std::vector<ParsedFunction>& functions, const char* name) {
+// Look up by name and output, never by position: the JSON grows by one record per
+// shipped function and output, and an index-based test would silently start
+// checking the wrong one the day a new block is inserted above it.
+const ParsedFunction* find(const std::vector<ParsedFunction>& functions, const char* name,
+                           int output = 0) {
     for (const ParsedFunction& function : functions) {
-        if (function.name == name) {
+        if (function.name == name && function.output == output) {
             return &function;
         }
     }
@@ -163,9 +174,10 @@ bool merge_into(std::vector<ParsedFunction>* base, const std::vector<ParsedFunct
         return false;
     }
     for (ParsedFunction& into : *base) {
-        const ParsedFunction* from = find(other, into.name.c_str());
+        const ParsedFunction* from = find(other, into.name.c_str(), into.output);
         if (from == nullptr) {
-            *error = std::string(other_name) + " has no " + into.name + " entry";
+            *error = std::string(other_name) + " has no " + into.name + " output " +
+                     std::to_string(into.output) + " entry";
             return false;
         }
         if (into.buckets.size() != from->buckets.size()) {
@@ -348,6 +360,46 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
         EXPECT_GT(function->buckets.size(), 0u) << name << " has no buckets";
+    }
+}
+
+TEST(TableFreshness, MeasurementFilesDeclareSchemaTwo) {
+    // The declared table is generated from these files; a schema-1 file read by a
+    // schema-2 generator would silently lose the output index and fold a second
+    // result into the first (M6).
+    const std::string directory = ULPGRAD_TEST_DATA_DIR;
+    for (const char* name : kMeasurements) {
+        const std::string path = directory + "/" + name;
+        std::ifstream stream(path);
+        ASSERT_TRUE(stream.good()) << "cannot open " << path;
+        std::string line;
+        bool found = false;
+        while (std::getline(stream, line)) {
+            if (line.find("\"schema\": ") == std::string::npos) {
+                continue;
+            }
+            EXPECT_EQ(integer_after(line, "\"schema\": "), 2) << path;
+            found = true;
+            break;
+        }
+        EXPECT_TRUE(found) << path << " has no schema line";
+    }
+}
+
+TEST(TableFreshness, EveryRecordNamesOneOutputOfOneFunction) {
+    // One record per (function, output): a duplicate would make the declared
+    // maximum cover the same result twice and lose the other one.
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    for (std::size_t i = 0; i < functions.size(); ++i) {
+        EXPECT_GE(functions[i].output, 0) << functions[i].name << ": no output index";
+        for (std::size_t j = 0; j < i; ++j) {
+            const bool duplicate = functions[j].name == functions[i].name &&
+                                   functions[j].output == functions[i].output;
+            EXPECT_FALSE(duplicate) << functions[i].name << " output " << functions[i].output
+                                    << " appears twice in data/error-bounds.json";
+        }
     }
 }
 

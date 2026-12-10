@@ -7,18 +7,28 @@
 // number the code can read: either they come from the same measurement, or
 // tests/test_table_freshness.cpp fails.
 //
-// The buckets are powers of two of |x|, the same split experiments/m0_gpu used,
-// because that is the split that shows whether the error grows with the
-// argument -- the property the library claims. A bucket with no points is
-// reported with max_ulp 0 and points 0 rather than omitted: a hole in the
-// sample is a number too.
+// The measurement does not assume one argument and one result. Each entry in
+// kFunctions says how many arguments it takes and how many results it writes, the
+// golden file must agree, and the JSON carries one record per (function, output),
+// because a bound is a claim about one number. `sincos` is therefore two rows with
+// the same name and no change here; the entry that measures it is the only new
+// line. `arity` and `outputs` are also what lets `atan2` and `hypot` read two
+// columns of the same file.
+//
+// The reading of the golden format lives in tools/reference_csv.h and the ULP
+// arithmetic in tools/measurement.h, both shared with the device suites and with
+// tests/test_reference_csv.cpp: a second parser of one schema diverges, and the
+// one that diverges is always the one nobody runs.
 //
 // Usage:
 //   ulpgrad_measure_bounds [--data-dir data] [--out data/error-bounds.json]
 //
-// Exit code is 0 only when every reference file was read, every NaN input came
-// back bit-identical, and every NaN *result* matched the pattern the reference
-// generator promised.
+// Exit code is 0 only when every reference file was read, its declared arity and
+// output count matched the table below, every NaN input came back bit-identical,
+// and every NaN *result* matched the pattern the reference generator promised.
+
+#include "measurement.h"
+#include "reference_csv.h"
 
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
@@ -28,9 +38,7 @@
 #include "ulpgrad/sigmoid.h"
 #include "ulpgrad/silu.h"
 #include "ulpgrad/tanh.h"
-#include "ulpgrad/detail/bits.h"
 
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -41,242 +49,56 @@
 
 namespace {
 
-constexpr int kBucketCount = 8;
-
 // The functions under measurement, in the order they appear in the JSON.
 //
 // One entry per shipped function: the name is the CSV stem and the key in the
 // generated table, so adding a function to the library means adding a line here
-// and nothing else. Capture-less lambdas convert to the function pointer.
+// and nothing else. Capture-less lambdas convert to the function pointer; the
+// `arity` and `outputs` fields are checked against the golden file, never trusted.
 constexpr struct {
     const char* name;
-    float (*evaluate)(float);
+    int arity;
+    int outputs;
+    void (*evaluate)(const float* arguments, float* results);
 } kFunctions[] = {
-    {"erf", [](float x) { return ulpgrad::erf(x); }},
-    {"erfc", [](float x) { return ulpgrad::erfc(x); }},
-    {"exp", [](float x) { return ulpgrad::exp(x); }},
-    {"exp2", [](float x) { return ulpgrad::exp2(x); }},
-    {"expm1", [](float x) { return ulpgrad::expm1(x); }},
-    {"gelu_tanh", [](float x) { return ulpgrad::gelu_tanh(x); }},
-    {"log", [](float x) { return ulpgrad::log(x); }},
-    {"log1p", [](float x) { return ulpgrad::log1p(x); }},
-    {"log2", [](float x) { return ulpgrad::log2(x); }},
-    {"rsqrt", [](float x) { return ulpgrad::rsqrt(x); }},
-    {"sigmoid", [](float x) { return ulpgrad::sigmoid(x); }},
-    {"silu", [](float x) { return ulpgrad::silu(x); }},
-    {"tanh", [](float x) { return ulpgrad::tanh(x); }},
+    {"erf", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erf(in[0]); }},
+    {"erfc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erfc(in[0]); }},
+    {"exp", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp(in[0]); }},
+    {"exp2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp2(in[0]); }},
+    {"expm1", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::expm1(in[0]); }},
+    {"gelu_tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::gelu_tanh(in[0]); }},
+    {"log", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log(in[0]); }},
+    {"log1p", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log1p(in[0]); }},
+    {"log2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log2(in[0]); }},
+    {"rsqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::rsqrt(in[0]); }},
+    {"sigmoid", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sigmoid(in[0]); }},
+    {"silu", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::silu(in[0]); }},
+    {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);
-
-// Upper bounds of the |x| buckets; the last bucket is open. Matches the split
-// in docs/error-tables.md and in the generated tables.h.
-constexpr struct {
-    const char* range;
-    float upper;  // exclusive; the last entry is unused
-} kBucketTable[kBucketCount] = {
-    {"[0, 1)", 1.0f},
-    {"[1, 2)", 2.0f},
-    {"[2, 4)", 4.0f},
-    {"[4, 8)", 8.0f},
-    {"[8, 16)", 16.0f},
-    {"[16, 32)", 32.0f},
-    {"[32, 64)", 64.0f},
-    {"[64, inf)", 0.0f},  // open: everything from 64 up
-};
-
-struct Bucket {
-    unsigned max_ulp = 0;
-    long long points = 0;
-    long long exact = 0;
-    std::uint32_t worst_input = 0;
-};
-
-struct Measurement {
-    std::string name;
-    std::string reference;
-    std::string seed;
-    long long points = 0;
-    long long measured = 0;      // points that carry a ULP distance (NaN excluded)
-    long long nan_inputs = 0;    // NaN arguments, checked on the payload
-    long long nan_outputs = 0;   // NaN results for a real argument, e.g. log(-1)
-    long long nan_mismatches = 0;
-    unsigned max_ulp = 0;
-    long long exact = 0;
-    std::uint32_t worst_input = 0;
-    Bucket buckets[kBucketCount];
-};
-
-int bucket_of(float x) {
-    const std::uint32_t magnitude = ulpgrad::detail::float_to_bit_pattern(x) & 0x7FFFFFFFu;
-    const std::uint32_t field = magnitude >> 23;
-    if (field == 0xFFu) {
-        return kBucketCount - 1;  // infinity: the last bucket is open-ended
-    }
-    const int exponent = static_cast<int>(field) - 127;
-    if (exponent < 0) {
-        return 0;  // subnormal magnitudes and [2^-126, 1) share the first bucket
-    }
-    const int index = exponent + 1;
-    return index < kBucketCount ? index : kBucketCount - 1;
-}
-
-bool is_nan_bits(std::uint32_t bits) {
-    return (bits & 0x7F800000u) == 0x7F800000u && (bits & 0x007FFFFFu) != 0u;
-}
-
-// One parsed reference file: the header fields plus (input, expected) pairs.
-struct ReferenceFile {
-    Measurement meta;
-    std::vector<std::uint32_t> inputs;
-    std::vector<std::uint32_t> expected;
-};
-
-bool parse_hex(const char* begin, const char* end, std::uint32_t* out) {
-    if (begin == end) {
-        return false;
-    }
-    std::uint32_t value = 0;
-    for (const char* p = begin; p != end; ++p) {
-        const char c = *p;
-        unsigned digit = 0;
-        if (c >= '0' && c <= '9') {
-            digit = static_cast<unsigned>(c - '0');
-        } else if (c >= 'a' && c <= 'f') {
-            digit = static_cast<unsigned>(c - 'a') + 10u;
-        } else if (c >= 'A' && c <= 'F') {
-            digit = static_cast<unsigned>(c - 'A') + 10u;
-        } else {
-            return false;
-        }
-        value = (value << 4) | digit;
-    }
-    *out = value;
-    return true;
-}
-
-bool read_reference(const std::string& path, ReferenceFile* file) {
-    std::ifstream stream(path);
-    if (!stream) {
-        std::fprintf(stderr, "error: cannot open %s\n", path.c_str());
-        return false;
-    }
-
-    std::string line;
-    while (std::getline(stream, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty()) {
-            continue;
-        }
-        if (line[0] == '#') {
-            const std::string body = line.substr(1);
-            const std::size_t colon = body.find(':');
-            if (colon == std::string::npos) {
-                continue;
-            }
-            std::string key = body.substr(0, colon);
-            std::string value = body.substr(colon + 1);
-            while (!key.empty() && key.front() == ' ') {
-                key.erase(key.begin());
-            }
-            while (!key.empty() && key.back() == ' ') {
-                key.pop_back();
-            }
-            while (!value.empty() && value.front() == ' ') {
-                value.erase(value.begin());
-            }
-            if (key == "function") {
-                file->meta.name = value;
-            } else if (key == "reference") {
-                file->meta.reference = value;
-            } else if (key == "seed") {
-                file->meta.seed = value;
-            }
-            continue;
-        }
-        const std::size_t comma = line.find(',');
-        if (comma == std::string::npos) {
-            std::fprintf(stderr, "error: %s: malformed record '%s'\n", path.c_str(), line.c_str());
-            return false;
-        }
-        std::uint32_t in = 0;
-        std::uint32_t out = 0;
-        if (!parse_hex(line.data(), line.data() + comma, &in) ||
-            !parse_hex(line.data() + comma + 1, line.data() + line.size(), &out)) {
-            std::fprintf(stderr, "error: %s: non-hex record '%s'\n", path.c_str(), line.c_str());
-            return false;
-        }
-        file->inputs.push_back(in);
-        file->expected.push_back(out);
-    }
-
-    if (file->meta.name.empty() || file->inputs.empty()) {
-        std::fprintf(stderr, "error: %s: no function name or no records\n", path.c_str());
-        return false;
-    }
-    return true;
-}
-
-// ULP statistics of one function, computed from its golden file.
-template <typename Function>
-void measure(const ReferenceFile& file, Function function, Measurement* out) {
-    *out = file.meta;
-    out->points = static_cast<long long>(file.inputs.size());
-
-    for (std::size_t i = 0; i < file.inputs.size(); ++i) {
-        const std::uint32_t in_bits = file.inputs[i];
-        const std::uint32_t expected_bits = file.expected[i];
-        const float x = ulpgrad::detail::bit_pattern_to_float(in_bits);
-        const float got = function(x);
-        const std::uint32_t got_bits = ulpgrad::detail::float_to_bit_pattern(got);
-
-        // A NaN pattern has no position on the real line, so the ULP metric
-        // cannot say anything about it: both ends of such a comparison are
-        // checked bit for bit instead. That covers a NaN argument (whose payload
-        // the headers promise to return unchanged) and a NaN *result* for a real
-        // argument, which is a signed-zero or a domain contract in disguise.
-        if (is_nan_bits(in_bits) || is_nan_bits(expected_bits)) {
-            if (is_nan_bits(in_bits)) {
-                ++out->nan_inputs;
-            } else {
-                ++out->nan_outputs;
-            }
-            if (got_bits != expected_bits) {
-                ++out->nan_mismatches;
-            }
-            continue;
-        }
-
-        const float expected = ulpgrad::detail::bit_pattern_to_float(expected_bits);
-        const unsigned distance = ulpgrad::detail::ulp_distance(got, expected);
-        ++out->measured;
-        if (distance == 0u) {
-            ++out->exact;
-        }
-        if (distance > out->max_ulp) {
-            out->max_ulp = distance;
-            out->worst_input = in_bits;
-        }
-
-        Bucket& bucket = out->buckets[bucket_of(x)];
-        ++bucket.points;
-        if (distance == 0u) {
-            ++bucket.exact;
-        }
-        if (distance > bucket.max_ulp) {
-            bucket.max_ulp = distance;
-            bucket.worst_input = in_bits;
-        }
-    }
-}
 
 double percentage(long long part, long long whole) {
     if (whole == 0) {
         return 0.0;
     }
     return 100.0 * static_cast<double>(part) / static_cast<double>(whole);
+}
+
+// The arguments of the worst point, as one string: "0x3F800000" for one argument,
+// "0x3F800000 0xBF800000" for two. The patterns are the only description of a
+// point that survives the round trip.
+std::string worst_text(const std::uint32_t* inputs, int arity) {
+    std::string text;
+    char pattern[16];
+    for (int a = 0; a < arity; ++a) {
+        std::snprintf(pattern, sizeof pattern, "0x%08X", inputs[a]);
+        if (a != 0) {
+            text += ' ';
+        }
+        text += pattern;
+    }
+    return text;
 }
 
 // The identity every measurement carries into data/error-bounds*.json. The MSVC
@@ -358,10 +180,11 @@ const char* architecture() {
 #endif
 }
 
-void emit_json(FILE* out, const std::vector<Measurement>& measurements) {
+void emit_json(std::FILE* out, const std::vector<ulpgrad_reference::File>& files,
+               const std::vector<ulpgrad_measure::Result>& results) {
     const std::string cpu = cpu_name();
     std::fprintf(out, "{\n");
-    std::fprintf(out, "  \"schema\": 1,\n");
+    std::fprintf(out, "  \"schema\": 2,\n");
     std::fprintf(out, "  \"generated_by\": \"tools/measure_bounds.cpp\",\n");
     std::fprintf(out, "  \"date\": \"%s\",\n", __DATE__);
     std::fprintf(out, "  \"machine\": {\n");
@@ -371,52 +194,76 @@ void emit_json(FILE* out, const std::vector<Measurement>& measurements) {
     std::fprintf(out, "    \"compiler\": \"%s\"\n", compiler_description().c_str());
     std::fprintf(out, "  },\n");
     std::fprintf(out, "  \"functions\": [\n");
-    for (std::size_t f = 0; f < measurements.size(); ++f) {
-        const Measurement& m = measurements[f];
-        std::fprintf(out, "    {\n");
-        std::fprintf(out, "      \"name\": \"%s\",\n", m.name.c_str());
-        std::fprintf(out, "      \"reference\": \"%s\",\n", m.reference.c_str());
-        std::fprintf(out, "      \"seed\": \"%s\",\n", m.seed.c_str());
-        std::fprintf(out, "      \"points\": %lld,\n", m.points);
-        std::fprintf(out, "      \"measured_points\": %lld,\n", m.measured);
-        std::fprintf(out, "      \"nan_inputs\": %lld,\n", m.nan_inputs);
-        std::fprintf(out, "      \"nan_outputs\": %lld,\n", m.nan_outputs);
-        std::fprintf(out, "      \"nan_mismatches\": %lld,\n", m.nan_mismatches);
-        std::fprintf(out, "      \"max_ulp\": %u,\n", m.max_ulp);
-        std::fprintf(out, "      \"worst_input\": \"0x%08X\",\n", m.worst_input);
-        std::fprintf(out, "      \"exactly_rounded_pct\": %.2f,\n",
-                     percentage(m.exact, m.measured));
-        std::fprintf(out, "      \"buckets\": [\n");
-        for (int b = 0; b < kBucketCount; ++b) {
-            const Bucket& bucket = m.buckets[b];
-            std::fprintf(out,
-                         "        {\"range\": \"%s\", \"max_ulp\": %u, \"points\": %lld, "
-                         "\"exactly_rounded_pct\": %.2f, \"worst_input\": \"0x%08X\"}%s\n",
-                         kBucketTable[b].range, bucket.max_ulp, bucket.points,
-                         percentage(bucket.exact, bucket.points), bucket.worst_input,
-                         (b + 1 < kBucketCount) ? "," : "");
+    std::size_t emitted = 0;
+    std::size_t total = 0;
+    for (int f = 0; f < kFunctionCount; ++f) {
+        total += static_cast<std::size_t>(kFunctions[f].outputs);
+    }
+    for (int f = 0; f < kFunctionCount; ++f) {
+        const ulpgrad_reference::File& file = files[f];
+        const ulpgrad_measure::Result& result = results[f];
+        for (int o = 0; o < kFunctions[f].outputs; ++o) {
+            const ulpgrad_measure::OutputResult& stats = result.output[o];
+            std::fprintf(out, "    {\n");
+            std::fprintf(out, "      \"name\": \"%s\",\n", kFunctions[f].name);
+            std::fprintf(out, "      \"output\": %d,\n", o);
+            std::fprintf(out, "      \"arity\": %d,\n", file.arity);
+            std::fprintf(out, "      \"outputs\": %d,\n", file.outputs);
+            std::fprintf(out, "      \"reference\": \"%s\",\n", file.reference.c_str());
+            std::fprintf(out, "      \"seed\": \"%s\",\n", file.seed.c_str());
+            std::fprintf(out, "      \"points\": %lld,\n", result.points);
+            std::fprintf(out, "      \"measured_points\": %lld,\n", stats.measured);
+            std::fprintf(out, "      \"nan_inputs\": %lld,\n", result.nan_arguments);
+            std::fprintf(out, "      \"nan_outputs\": %lld,\n", stats.nan_results);
+            std::fprintf(out, "      \"nan_mismatches\": %lld,\n", stats.nan_mismatches);
+            std::fprintf(out, "      \"max_ulp\": %u,\n", stats.max_ulp);
+            std::fprintf(out, "      \"worst_input\": \"%s\",\n",
+                         worst_text(stats.worst_inputs, file.arity).c_str());
+            std::fprintf(out, "      \"exactly_rounded_pct\": %.2f,\n",
+                         percentage(stats.exact, stats.measured));
+            std::fprintf(out, "      \"buckets\": [\n");
+            for (int b = 0; b < ulpgrad_measure::kBucketCount; ++b) {
+                const ulpgrad_measure::Bucket& bucket = stats.buckets[b];
+                std::fprintf(out,
+                             "        {\"range\": \"%s\", \"max_ulp\": %u, \"points\": %lld, "
+                             "\"exactly_rounded_pct\": %.2f, \"worst_input\": \"%s\"}%s\n",
+                             ulpgrad_measure::kBucketRange[b], bucket.max_ulp, bucket.points,
+                             percentage(bucket.exact, bucket.points),
+                             worst_text(bucket.worst_inputs, file.arity).c_str(),
+                             (b + 1 < ulpgrad_measure::kBucketCount) ? "," : "");
+            }
+            std::fprintf(out, "      ]\n");
+            ++emitted;
+            std::fprintf(out, "    }%s\n", (emitted < total) ? "," : "");
         }
-        std::fprintf(out, "      ]\n");
-        std::fprintf(out, "    }%s\n", (f + 1 < measurements.size()) ? "," : "");
     }
     std::fprintf(out, "  ]\n");
     std::fprintf(out, "}\n");
 }
 
-void print_summary(const Measurement& m) {
-    std::printf("%-6s %6lld points (%lld measured, %lld NaN in, %lld NaN out)  max %u ulp  "
-                "exactly rounded %.2f%%  worst 0x%08X\n",
-                m.name.c_str(), m.points, m.measured, m.nan_inputs, m.nan_outputs, m.max_ulp,
-                percentage(m.exact, m.measured), m.worst_input);
-    for (int b = 0; b < kBucketCount; ++b) {
-        const Bucket& bucket = m.buckets[b];
-        std::printf("        |x| %-9s %6lld points  max %u ulp  exactly rounded %.2f%%\n",
-                    kBucketTable[b].range, bucket.points, bucket.max_ulp,
-                    percentage(bucket.exact, bucket.points));
-    }
-    if (m.nan_mismatches != 0) {
-        std::printf("        %lld NaN results did not match the reference pattern\n",
-                    m.nan_mismatches);
+void print_summary(const char* name, int outputs, const ulpgrad_reference::File& file,
+                   const ulpgrad_measure::Result& result) {
+    for (int o = 0; o < outputs; ++o) {
+        const ulpgrad_measure::OutputResult& stats = result.output[o];
+        std::string label = name;
+        if (outputs > 1) {
+            label += "[" + std::to_string(o) + "]";
+        }
+        std::printf("%-6s %6lld points (%lld measured, %lld NaN in, %lld NaN out)  max %u ulp  "
+                    "exactly rounded %.2f%%  worst %s\n",
+                    label.c_str(), result.points, stats.measured, result.nan_arguments,
+                    stats.nan_results, stats.max_ulp, percentage(stats.exact, stats.measured),
+                    worst_text(stats.worst_inputs, file.arity).c_str());
+        for (int b = 0; b < ulpgrad_measure::kBucketCount; ++b) {
+            const ulpgrad_measure::Bucket& bucket = stats.buckets[b];
+            std::printf("        |x| %-9s %6lld points  max %u ulp  exactly rounded %.2f%%\n",
+                        ulpgrad_measure::kBucketRange[b], bucket.points, bucket.max_ulp,
+                        percentage(bucket.exact, bucket.points));
+        }
+        if (stats.nan_mismatches != 0) {
+            std::printf("        %lld NaN results did not match the reference pattern\n",
+                        stats.nan_mismatches);
+        }
     }
 }
 
@@ -436,40 +283,53 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::vector<ReferenceFile> files(kFunctionCount);
+    std::vector<ulpgrad_reference::File> files(kFunctionCount);
     for (int i = 0; i < kFunctionCount; ++i) {
         const std::string path = data_dir + "/reference/" + kFunctions[i].name + ".csv";
-        if (!read_reference(path, &files[i])) {
+        std::string error;
+        if (!ulpgrad_reference::read(path, &files[i], &error)) {
+            std::fprintf(stderr, "error: %s\n", error.c_str());
             return 1;
         }
-        if (files[i].meta.name != kFunctions[i].name) {
+        // The table above and the golden file describe the same function or the
+        // measurement is of something else: a second column read as the result of
+        // a one-argument function is a bound on nothing.
+        if (files[i].function != kFunctions[i].name) {
             std::fprintf(stderr, "error: %s names %s, expected %s\n", path.c_str(),
-                         files[i].meta.name.c_str(), kFunctions[i].name);
+                         files[i].function.c_str(), kFunctions[i].name);
+            return 1;
+        }
+        if (files[i].arity != kFunctions[i].arity || files[i].outputs != kFunctions[i].outputs) {
+            std::fprintf(stderr, "error: %s declares arity %d and %d outputs, the table says %d and %d\n",
+                         path.c_str(), files[i].arity, files[i].outputs, kFunctions[i].arity,
+                         kFunctions[i].outputs);
             return 1;
         }
     }
 
-    std::vector<Measurement> measurements(kFunctionCount);
+    std::vector<ulpgrad_measure::Result> results(kFunctionCount);
     for (int i = 0; i < kFunctionCount; ++i) {
-        measure(files[i], kFunctions[i].evaluate, &measurements[i]);
+        ulpgrad_measure::measure(files[i], kFunctions[i].evaluate, &results[i]);
     }
 
-    for (const Measurement& m : measurements) {
-        print_summary(m);
+    for (int i = 0; i < kFunctionCount; ++i) {
+        print_summary(kFunctions[i].name, kFunctions[i].outputs, files[i], results[i]);
     }
 
-    FILE* out = std::fopen(out_path.c_str(), "wb");
+    std::FILE* out = std::fopen(out_path.c_str(), "wb");
     if (out == nullptr) {
         std::fprintf(stderr, "error: cannot write %s\n", out_path.c_str());
         return 1;
     }
-    emit_json(out, measurements);
+    emit_json(out, files, results);
     std::fclose(out);
     std::printf("wrote %s\n", out_path.c_str());
 
     long long mismatches = 0;
-    for (const Measurement& m : measurements) {
-        mismatches += m.nan_mismatches;
+    for (int i = 0; i < kFunctionCount; ++i) {
+        for (int o = 0; o < kFunctions[i].outputs; ++o) {
+            mismatches += results[i].output[o].nan_mismatches;
+        }
     }
     if (mismatches != 0) {
         std::fprintf(stderr, "error: %lld NaN results did not round-trip\n", mismatches);

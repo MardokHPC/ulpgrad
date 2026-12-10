@@ -123,6 +123,11 @@ if(ULPGRAD_BUILD_TESTS)
     function(ulpgrad_add_test name source)
         add_executable(${name} ${source} ${PROJECT_SOURCE_DIR}/tests/test_main.cpp)
         target_link_libraries(${name} PRIVATE ulpgrad::ulpgrad ulpgrad_gtest)
+        # tools/ is on the include path for every suite: the golden-file reader
+        # (tools/reference_csv.h) and the measurement core live there, next to the
+        # tool that writes the numbers, and a second copy of either is what this
+        # include path exists to prevent.
+        target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tools)
         # The golden reference files live next to the source, not next to the
         # build tree: a test that reads them must fail when they are missing,
         # and a path baked in at configure time keeps the binary independent of
@@ -155,6 +160,10 @@ if(ULPGRAD_BUILD_TESTS)
     ulpgrad_add_test(test_sigmoid_silu tests/test_sigmoid_silu.cpp)
     ulpgrad_add_test(test_special_cases tests/test_special_cases.cpp)
     ulpgrad_add_test(test_table_freshness tests/test_table_freshness.cpp)
+    # The golden format reader and the measurement core are shared with the device
+    # suites through the include path above; this suite is where the two-argument,
+    # two-output path they only reach in M7 is actually exercised.
+    ulpgrad_add_test(test_reference_csv tests/test_reference_csv.cpp)
 
     # Release hygiene: the version in VERSION, in what project() reads, in the
     # README's GIT_TAG and in the newest CHANGELOG heading. Optional on purpose:
@@ -167,6 +176,14 @@ if(ULPGRAD_BUILD_TESTS)
                     ${PROJECT_VERSION}
         )
         set_tests_properties(test_release_versions PROPERTIES SKIP_RETURN_CODE 77)
+        # The multi-output branch of the table generator is dead code until
+        # `sincos` exists, so it is exercised here: a two-output measurement in a
+        # temporary directory must produce one constant per result and never one
+        # bound for both.
+        add_test(NAME test_gen_table_selfcheck
+            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/gen_table.py --self-test
+        )
+        set_tests_properties(test_gen_table_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
     else()
         message(STATUS "No Python interpreter found: test_release_versions is not registered")
     endif()
