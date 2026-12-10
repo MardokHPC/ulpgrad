@@ -17,10 +17,11 @@ a sentence in a README.
 
 > **Status: v0.5.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in
 > `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and
-> `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, and `erf` with its complement
-> `erfc` in `ulpgrad/erf.h`, with the declared bounds in `ulpgrad/tables.h` and the table in
-> [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
-> committed golden reference.
+> `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf` with its complement
+> `erfc` in `ulpgrad/erf.h`, `sin`, `cos` and `sincos` in `ulpgrad/trig.h`, and `atan2`, `asin`
+> and `acos` in `ulpgrad/inverse_trig.h`, with the declared bounds in `ulpgrad/tables.h` and the
+> table in [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement
+> against a committed golden reference.
 
 ## When to use it
 
@@ -161,10 +162,11 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, the FTZ hoist/multiply/divide, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, `acos_max_ulp`, `asin_max_ulp`, `atan2_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
+| `ulpgrad/inverse_trig.h` | `atan2`, `asin`, `acos` — one atan core, a half-angle reduction above 0.5, constants as hi+lo | done |
 | `ulpgrad/log.h` | `log`, `log2`, `log1p` — one reduction, one atanh series, two fits | done |
 | `ulpgrad/rsqrt.h` | `rsqrt` (bit-trick estimate + three Newton steps, no SFU) | done |
 | `ulpgrad/tanh.h` | `tanh` — odd polynomial below 0.5, `(u-1)/(u+1)` above | done |
@@ -197,16 +199,21 @@ API for each function; check them against your toolkit's table, they are not mea
 | `sin` | 1 | 2 | better |
 | `cos` | 1 | 2 | better |
 | `sincos` | 1 / 1 | 2 | better |
+| `asin` | 2 | 2 | equal |
+| `acos` | 1 | 2 | better |
+| `atan2` | 2 | 2 | equal |
 | `log` | 1 | 1 | equal |
 | `log2` | 1 | 1 | equal |
 | `log1p` | 1 | 1 | equal |
 | `tanh` | 2 | 2 | equal |
 
-Seven better, five equal, none worse. And every function keeps its bound under `-ftz=true`: the same
-headers compiled with the flag and without agree **bit for bit** on all 141,397 golden points and on
-**every float32 subnormal argument** — 16,777,216 points — on both measured pairs, GCC 15.2.0 with
-nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on Windows. The per-function table from before
-the fix, the one recipe behind it and the two mutation controls are in [`docs/ftz.md`](docs/ftz.md).
+Eight better, seven equal, none worse. And every function keeps its bound under `-ftz=true`: the same
+headers compiled with the flag and without agree **bit for bit** on all 173,051 golden points and on
+**every float32 subnormal argument** — 16,777,216 points per one-argument function — plus
+201,326,592 `atan2` pairs that put every subnormal in either position, on both measured pairs,
+GCC 15.2.0 with nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on Windows. The per-function
+table from before the fix, the one recipe behind it and the two mutation controls are in
+[`docs/ftz.md`](docs/ftz.md).
 For scale, the documented figure for `libdevice expf` under `-ftz=true` is not a number at all:
 8,388,582 ULP measured on the M0 sample, because FTZ flushes the subnormal results.
 
@@ -300,6 +307,31 @@ and of the golden format: one reduction, both polynomials, and its two outputs a
 guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
 subnormal where the polynomials see it.
 
+`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and `atan2` is the first row whose argument is a pair.
+`atan2(y, x)` is the angle of the point `(x, y)`: the ratio `min(|y|,|x|) / max(|y|,|x|)` is formed
+once, through the same FTZ hoist as the rest of the library (`ratio_in_unit`), and `atan` of it is
+`t·P(t²)` only below `tan(pi/8)`; above it the identity `atan(t) = pi/4 + atan((t-1)/(t+1))` folds
+the argument back under the split, which is what keeps the polynomial short and its coefficient
+renderings off the last point. The quadrant is decided before any arithmetic, on the bit patterns:
+`-ftz=true` flushes the operand of a float compare, so `|y| <= |x|` on two subnormal magnitudes would
+compare `0 <= 0`. The signed zeros are values, not limits — `atan2(-0, -0)` is `-pi`, `atan2(-0, +0)`
+is `-0` — and they are a table in `tests/test_inverse_trig.cpp`, not a comment. `pi`, `pi/2` and
+`pi/4` are carried as `hi + lo` pairs: an angle near an axis is the constant minus a small
+correction, and one float32 of `pi` puts its own half ULP into every such result.
+
+`asin` and `acos` split at `0.5`: below it the polynomial runs on `|x| <= 0.5`, above it
+`s = sqrt((1-|x|)/2)` brings the argument back into that interval and the answer is `pi/2 - 2·asin(s)`
+for `asin`, `2·asin(s)` or `pi - 2·asin(s)` for `acos`. This is the form that keeps the *relative*
+error bounded where the derivative is unbounded: the subtraction `1-|x|` is exact by Sterbenz, the
+square root is correctly rounded, and the factor of two is exact; `acos` never uses `pi/2 - asin`
+near 1, where that subtraction would cancel. The golden sample walks `1 - 2^-k` for every `k`, and
+the values just outside `[-1, 1]`, where the contract is the canonical quiet NaN.
+
+The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
+`-0.53761470` (2 ULP, just above the split), `atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
+just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add up (2 ULP). No bucket
+grows with the argument.
+
 That is the measurement a consumer runs. The larger sample below is the M0 spike that justified the
 design, on 1,009,863 points against the same kind of reference, on the host and on an RTX 2060 SUPER
 (sm_75). Method, per-bucket breakdown and reproduction commands:
@@ -391,20 +423,23 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **13 host suites, 136 cases**, runnable without a GPU in well under a second.
+- **14 host suites, 152 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the sixteen golden files** — 141,397 points, 16
-  functions, 2,403,749 comparisons. *Parity*: the device result equals the host result bit for bit,
+  questions separately on **every point of the nineteen golden files** — 173,051 points, 19
+  functions, 3,079,385 comparisons. *Parity*: the device result equals the host result bit for bit,
   so a differing bit fails the build. *Bound*: the device result stays within the number declared in
   `tables.h`, measured against the same mpmath reference the host suite uses. NaN patterns are
-  compared bit for bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it
-  anywhere, and the reference directory is a command-line argument rather than a compiled-in path.
+  compared bit for bit, never on the ULP metric. `atan2` runs on its two columns; the kernel is told
+  the file's arity, so it never reads a column that was not uploaded. It exits 77 without a GPU, so
+  CI compiles it anywhere, and the reference directory is a command-line argument rather than a
+  compiled-in path.
 - **A device check for FTZ** (`tests/device/ftz_check.cu`): the same headers compiled `-ftz=false`
   and `-ftz=true` in one process, compared bit for bit on the golden sample and on every float32
-  subnormal argument, with the declared bound checked under `-ftz=true`. Run it with
-  `tests\device\run.bat --ftz` or `bash tests/device/run.sh --ftz`; it exits 1 on a single differing
-  bit, 77 without a GPU. Two fixes reverted in a scratch copy fail this check while the plain one
-  still passes, which is the mutation control in [`docs/ftz.md`](docs/ftz.md).
+  subnormal argument, with the declared bound checked under `-ftz=true`; `atan2` gets a two-argument
+  block of its own, every subnormal against six companions in both positions — 201,326,592 pairs.
+  Run it with `tests\device\run.bat --ftz` or `bash tests/device/run.sh --ftz`; it exits 1 on a
+  single differing bit, 77 without a GPU. Two fixes reverted in a scratch copy fail this check while
+  the plain one still passes, which is the mutation control in [`docs/ftz.md`](docs/ftz.md).
 - Warnings are fatal everywhere: `-Wall -Wextra -Wpedantic -Werror` for GCC/Clang, `/W4 /WX` for MSVC.
 - CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), and compiles the
   device check on Ubuntu.
@@ -419,8 +454,9 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   point, which is a measurement and not the mechanism: adding a compiler means committing its
   measurement next to these two and re-deriving the table from the maximum.
 - The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath` (70 for
-  `sin`, `cos` and `sincos`, whose full-range reduction needs more), with an explicit single rounding
-  to `float32` — not a cast through `double`, which would double round.
+  `sin`, `cos`, `sincos`, `atan2`, `asin` and `acos`: angles near an axis are a constant minus a small
+  correction, and 40 digits leave the reference's own rounding visible), with an explicit single
+  rounding to `float32` — not a cast through `double`, which would double round.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
   `experiments/m0_gpu/run.bat`, `experiments/m3_fit/`, `tools/gen_table.py`.
 
@@ -463,9 +499,17 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   The design argument is that the compensated Cody-Waite carries `r` to about `2^-48` and the
   Payne-Hanek stage knows `x·2/pi` to `2^-96` over the whole exponent range; the measurement is 9,528
   points chosen to hunt the failure — the float32 nearest `n·(pi/2)` in every binade, both sides of
-  `2^-13` and `2^24` — plus the device parity on every point of all sixteen golden files. It is not
+  `2^-13` and `2^24` — plus the device parity on every point of all nineteen golden files. It is not
   an enumeration of `2^32`, and the honest status is the one the library claims: a measured bound, not
   a proof.
+- **`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and the samples are stratified, not complete.**
+  `atan2`'s ratio is one correctly rounded division, so its half ULP is already in the answer before
+  `atan` adds its own rounding; `asin`'s half-angle reduction carries the square root's half ULP and
+  the polynomial's, which is where the 2 comes from. `acos` stays at 1 because its 0.5 split and the
+  complementary `pi - 2·asin(s)` never subtract two nearly equal numbers. The golden samples walk the
+  quadrants, every `1 - 2^-k`, the values just outside the domain, and the cartesian product of the
+  special patterns, but they are samples: a different set could find a 3 ULP point and the table would
+  move, which is exactly what the measurement is for.
 - **Nothing is exhaustive.** The sample is stratified, not complete; the only exhaustive parts are the
   `rsqrt` mantissa sweep, the subnormal-input sweep behind the FTZ claim, the reasoning about the
   `2^-126` boundary, and the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst
@@ -484,6 +528,7 @@ ulpgrad/
 │   ├── erf.h                 # erf, erfc, one fit per range
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
 │   ├── gelu.h                # gelu_tanh, the tanh approximation
+│   ├── inverse_trig.h        # atan2, asin, acos
 │   ├── log.h                 # log, log2, log1p
 │   ├── rsqrt.h               # rsqrt
 │   ├── sigmoid.h             # sigmoid
@@ -525,6 +570,7 @@ ulpgrad/
 │   ├── test_rsqrt.cpp
 │   ├── test_tanh.cpp
 │   ├── test_trig.cpp
+│   ├── test_inverse_trig.cpp
 │   ├── test_gelu.cpp
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp

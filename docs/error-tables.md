@@ -10,12 +10,12 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for `sin`/`cos`/`sincos`: 40 does not reach 2^128), direct RNE |
+| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig and inverse-trig files: an angle near an axis or a reduction at 2^128 does not fit in 40), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -36,6 +36,108 @@ subnormal boundary and across the infinities. A NaN pattern has no position
 on that order, so every comparison that involves one is done bit for bit
 instead: the NaN an argument carries, and the NaN a domain contract returns
 for a real argument, such as `log(-1)`.
+
+## `acos`
+
+| metric | value |
+|---|---|
+| points in the golden file | 10,033 |
+| points carrying a ULP distance | 9,942 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 88 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 91.13 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xBE0E9D45` |
+| GCC 15.2.0 | 1 | `0xBE0E9D45` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 9,844 | 1 | 1 | 1 | 91.04 % |
+| [1, 2) | 98 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 0 | 0 | 0 | 0 | 0.00 % |
+| [4, 8) | 0 | 0 | 0 | 0 | 0.00 % |
+| [8, 16) | 0 | 0 | 0 | 0 | 0.00 % |
+| [16, 32) | 0 | 0 | 0 | 0 | 0.00 % |
+| [32, 64) | 0 | 0 | 0 | 0 | 0.00 % |
+| [64, inf) | 0 | 0 | 0 | 0 | 0.00 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `asin`
+
+| metric | value |
+|---|---|
+| points in the golden file | 10,033 |
+| points carrying a ULP distance | 9,942 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 88 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 88.92 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBF09A11E` |
+| GCC 15.2.0 | 2 | `0xBF09A11E` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 9,844 | 2 | 2 | 2 | 88.81 % |
+| [1, 2) | 98 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 0 | 0 | 0 | 0 | 0.00 % |
+| [4, 8) | 0 | 0 | 0 | 0 | 0.00 % |
+| [8, 16) | 0 | 0 | 0 | 0 | 0.00 % |
+| [16, 32) | 0 | 0 | 0 | 0 | 0.00 % |
+| [32, 64) | 0 | 0 | 0 | 0 | 0.00 % |
+| [64, inf) | 0 | 0 | 0 | 0 | 0.00 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `atan2`
+
+| metric | value |
+|---|---|
+| points in the golden file | 11,588 |
+| points carrying a ULP distance | 11,537 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 93.27 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x5908BB79 0x59984B8A` |
+| GCC 15.2.0 | 2 | `0x5908BB79 0x59984B8A` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 5,871 | 2 | 2 | 2 | 92.68 % |
+| [1, 2) | 790 | 1 | 1 | 1 | 96.46 % |
+| [2, 4) | 68 | 1 | 1 | 1 | 97.06 % |
+| [4, 8) | 34 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 55 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 58 | 1 | 1 | 1 | 91.38 % |
+| [32, 64) | 48 | 1 | 1 | 1 | 85.42 % |
+| [64, inf) | 4,613 | 2 | 2 | 2 | 93.41 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
 
 ## `cos`
 

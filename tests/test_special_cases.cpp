@@ -1,6 +1,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -43,6 +44,9 @@ static_assert(noexcept(ulpgrad::silu(1.0f)), "silu cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::gelu_tanh(1.0f)), "gelu_tanh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::sin(1.0f)), "sin cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::cos(1.0f)), "cos cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::asin(1.0f)), "asin cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::acos(1.0f)), "acos cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::atan2(1.0f, 1.0f)), "atan2 cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -94,6 +98,10 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         ulpgrad::sincos(from_bits(bits), &sine, &cosine);
         expect_bits(sine, bits);
         expect_bits(cosine, bits);
+        expect_bits(ulpgrad::asin(from_bits(bits)), bits);
+        expect_bits(ulpgrad::acos(from_bits(bits)), bits);
+        expect_bits(ulpgrad::atan2(from_bits(bits), 1.0f), bits);
+        expect_bits(ulpgrad::atan2(1.0f, from_bits(bits)), bits);
     }
 }
 
@@ -587,4 +595,53 @@ TEST(Trig, TheLargestFiniteArgumentIsFinite) {
         EXPECT_LE(std::fabs(sine), 1.0f);
         EXPECT_LE(std::fabs(cosine), 1.0f);
     }
+}
+
+// ----------------------------------------------------------------------------- //
+// atan2, asin, acos
+// ----------------------------------------------------------------------------- //
+
+TEST(Atan2, ZerosAndInfinitiesFollowTheLimits) {
+    // The signed zeros are part of the answer, not a rounding of it.
+    expect_bits(ulpgrad::atan2(0.0f, 0.0f), kPosZero);
+    expect_bits(ulpgrad::atan2(from_bits(kNegZero), 0.0f), kNegZero);
+    expect_bits(ulpgrad::atan2(0.0f, from_bits(kNegZero)), 0x40490FDBu);   // +pi
+    expect_bits(ulpgrad::atan2(from_bits(kNegZero), from_bits(kNegZero)), 0xC0490FDBu);  // -pi
+    expect_bits(ulpgrad::atan2(0.0f, -2.0f), 0x40490FDBu);
+    expect_bits(ulpgrad::atan2(from_bits(kNegZero), -2.0f), 0xC0490FDBu);
+    expect_bits(ulpgrad::atan2(1.0f, 0.0f), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan2(-1.0f, from_bits(kNegZero)), 0xBFC90FDBu);
+    // The infinities: pi/4 and 3pi/4 on the diagonal, pi/2 and 0/pi on the axes.
+    expect_bits(ulpgrad::atan2(from_bits(kPosInf), from_bits(kPosInf)), 0x3F490FDBu);
+    expect_bits(ulpgrad::atan2(from_bits(kPosInf), from_bits(kNegInf)), 0x4016CBE4u);
+    expect_bits(ulpgrad::atan2(from_bits(kNegInf), from_bits(kNegInf)), 0xC016CBE4u);
+    expect_bits(ulpgrad::atan2(from_bits(kNegInf), from_bits(kPosInf)), 0xBF490FDBu);
+    expect_bits(ulpgrad::atan2(from_bits(kPosInf), 2.0f), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan2(2.0f, from_bits(kPosInf)), kPosZero);
+}
+
+TEST(InverseTrig, OutsideTheDomainIsTheCanonicalNan) {
+    // A result that does not exist is written into the bits, not left to the
+    // target's invalid-operation pattern.
+    for (const std::uint32_t bits : {0x3F800001u, 0xBF800001u, kPosInf, kNegInf,
+                                     kLargestFinite, kLargestFinite | 0x80000000u}) {
+        expect_bits(ulpgrad::asin(from_bits(bits)), kQuietNan);
+        expect_bits(ulpgrad::acos(from_bits(bits)), kQuietNan);
+    }
+}
+
+TEST(InverseTrig, SubnormalArgumentsAreNotFlushed) {
+    // Below 2^-13 asin is the argument itself and acos is pi/2; the guard works
+    // on the bits, so neither value goes through an fp32 operation that
+    // -ftz=true could flush.
+    expect_bits(ulpgrad::asin(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::asin(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::acos(from_bits(kMinSubnormal)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::acos(from_bits(kMinSubnormal | 0x80000000u)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan2(from_bits(kMinSubnormal), 1.0f), kMinSubnormal);
+    expect_bits(ulpgrad::atan2(from_bits(kMinSubnormal | 0x80000000u), 1.0f),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::atan2(1.0f, from_bits(kMinSubnormal)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan2(1.0f, from_bits(kMinSubnormal | 0x80000000u)), 0x3FC90FDBu);
 }

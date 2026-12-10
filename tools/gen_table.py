@@ -88,6 +88,7 @@ SUITES = [
     'tests/test_rsqrt.cpp',
     'tests/test_tanh.cpp',
     'tests/test_trig.cpp',
+    'tests/test_inverse_trig.cpp',
     'tests/test_gelu.cpp',
     'tests/test_special_cases.cpp',
     'tests/test_table_freshness.cpp',
@@ -276,7 +277,8 @@ def emit_markdown(data, docs, path):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 '
-                 'digits (70 for `sin`/`cos`/`sincos`: 40 does not reach 2^128), direct RNE |')
+                 'digits (70 for the trig and inverse-trig files: an angle near an axis or a '
+                 'reduction at 2^128 does not fit in 40), direct RNE |')
     lines.append('| the runs being measured | `tools/measure_bounds.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |')
     lines.append('| declared numbers | `include/ulpgrad/tables.h`, this file |')

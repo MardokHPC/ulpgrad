@@ -19,11 +19,8 @@ struct reduced_argument {
     float lo;
 };
 
-// A sign flip that no -ftz=true can flush: the bit pattern does not go through
-// an fp32 negation, which the hardware applies with the flush on.
-[[nodiscard]] ULPGRAD_HD inline float negate(float x) noexcept {
-    return bit_pattern_to_float(float_to_bit_pattern(x) ^ 0x80000000u);
-}
+// A sign flip that no -ftz=true can flush lives in detail::negate, next to the
+// other bit-level helpers; trig.h used to carry its own copy.
 
 // 2^exponent for the normal range, exact by construction.
 [[nodiscard]] ULPGRAD_HD inline float power_of_two(int exponent) noexcept {

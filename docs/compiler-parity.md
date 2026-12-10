@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7 section at the end carries the same two pairs to sixteen functions and
-141,397 points.
+M7 and M8 sections at the end carry the same two pairs to nineteen functions and
+173,051 points.
 
 | host | device | result |
 |---|---|---|
@@ -187,9 +187,30 @@ adjacent to an addend:
 | `trig.h:176` | `(float)word * power_of_two(scale + 24)` | exact: the second factor is a power of two, an exponent-field move, and there is no addend |
 | `trig.h:177` | `(float)word * power_of_two(scale)` | same |
 
+## M8: atan2, asin and acos
+
+The sample is nineteen golden files and 173,051 points since M8, and the same two
+pairs were run on it. `atan2` is the first two-argument row, so its kernel reads
+two uploaded columns:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 173,051 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 173,051 points |
+
+Twenty outputs over nineteen functions make 3,079,385 bit comparisons per pair
+(the two-output `sincos` counts twice, and `atan2` runs on its two columns), and
+the two committed measurements are identical per record again — `max_ulp`, every
+bucket, every `worst_input`, `exactly_rounded_pct` — with `acos` at 1 ULP,
+`asin` and `atan2` at 2. The audit gains no free product in `inverse_trig.h`:
+every polynomial product is a pinned `ULPGRAD_FMA(a, b, 0)`, and the two
+remaining multiplications are exact by construction — `(1-|x|)·0.5` after a
+Sterbenz subtraction, and `a + a`, a doubling. The square root is the correctly
+rounded one of the toolchain (`sqrtf` on the device, `std::sqrt` on the host).
+
 ## What this does not prove
 
-- **The sample, not the domain.** 141,397 points are a sample of `float32`, not
+- **The sample, not the domain.** 173,051 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself.
 - **One CPU.** `-march=native` on an i7-8700K means FMA3 present and AVX-512

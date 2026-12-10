@@ -366,5 +366,71 @@ constexpr float cos_4 = -2.71519781e-07f;  // 0xB491C565
 
 }  // namespace trig_coeffs
 
+/// atan2, asin and acos: the first two-argument golden file, and the
+/// only header where the constant is part of the answer. `atan` is the
+/// core of `atan2` and is not shipped alone: the ratio min(|y|, |x|) /
+/// max(|y|, |x|) is in [0, 1], and above tan(pi/8) the identity
+/// atan(t) = pi/4 + atan((t-1)/(t+1)) brings the argument back below it,
+/// so the polynomial is fitted on |u| <= 0.42 rather than on the whole
+/// unit interval. That reduction is what keeps the sum of coefficient
+/// renderings off the last point; fitting [0, 1] directly costs a degree
+/// and measures 3 ULP in the model.
+///
+/// `asin` is split at 0.5, where the derivative still behaves: above it
+/// s = sqrt((1-|x|)/2) brings the polynomial back to [0, 0.5] and the
+/// answer is pi/2 - 2*asin(s). Near 1 the derivative is unbounded, and
+/// this is the form that keeps the *relative* error bounded: the sqrt is
+/// correctly rounded, and the factor of two is exact. `acos` uses the
+/// same s with the complement of the angle, never `pi/2 - asin` near 1,
+/// where that subtraction would cancel.
+///
+/// The constants are hi + lo pairs of floats: an angle near an axis is
+/// the constant minus a correction, and one float32 of pi would put its
+/// own half ULP into every such result. The low word is the float32
+/// residual of the 40-digit value.
+///
+/// Modelled over the assembled pipelines: atan 2 ULP on 4001 points of
+/// [0, 1] (82.33 % exactly rounded), asin 2 ULP (86.13 % exactly
+/// rounded, 2 ULP near 1), acos 1 ULP (90.23 % exactly rounded,
+/// 1 ULP near 1), atan2 1 ULP on 1500 pairs (98.20 % exactly rounded).
+/// The declared bounds are the golden measurement, not these models.
+namespace inverse_trig_coeffs {
+
+// pi/2 = hi + lo, pi = hi + lo, pi/4 = hi + lo
+constexpr float pi_over_two_hi = 1.57079637f;  // 0x3FC90FDB
+constexpr float pi_over_two_lo = -4.37113883e-08f;  // 0xB33BBD2E
+constexpr float pi_hi = 3.14159274f;  // 0x40490FDB
+constexpr float pi_lo = -8.74227766e-08f;  // 0xB3BBBD2E
+constexpr float pi_over_four_hi = 0.785398185f;  // 0x3F490FDB
+constexpr float pi_over_four_lo = -2.18556941e-08f;  // 0xB2BBBD2E
+
+// The same constants rounded once, where only the final value is used.
+constexpr float pi = 3.14159274f;  // 0x40490FDB
+constexpr float pi_over_four = 0.785398185f;  // 0x3F490FDB
+constexpr float three_pi_over_four = 2.3561945f;  // 0x4016CBE4
+
+// atan(t) = pi/4 + atan((t-1)/(t+1)) above tan(pi/8)
+constexpr float atan_split = 0.414213568f;  // 0x3ED413CD, tan(pi/8)
+constexpr std::uint32_t atan_split_bits = 0x3ED413CDu;
+
+// atan(x) = x * P(x^2) on |x| <= 0.42, degree 6
+constexpr float atan_0 = 1.0f;  // 0x3F800000
+constexpr float atan_1 = -0.333333313f;  // 0xBEAAAAAA
+constexpr float atan_2 = 0.199998707f;  // 0x3E4CCC76
+constexpr float atan_3 = -0.142812327f;  // 0xBE123D65
+constexpr float atan_4 = 0.110360272f;  // 0x3DE20491
+constexpr float atan_5 = -0.0843077451f;  // 0xBDACA98A
+constexpr float atan_6 = 0.0465362556f;  // 0x3D3E9CCD
+
+// asin(x) = x + x*z*S(z) on |x| <= 0.5, degree 5
+constexpr float asin_0 = 0.166666657f;  // 0x3E2AAAAA
+constexpr float asin_1 = 0.0750009865f;  // 0x3D999A1E
+constexpr float asin_2 = 0.0445981063f;  // 0x3D36AC81
+constexpr float asin_3 = 0.0311153214f;  // 0x3CFEE58F
+constexpr float asin_4 = 0.0170816518f;  // 0x3C8BEED2
+constexpr float asin_5 = 0.0337997191f;  // 0x3D0A7193
+
+}  // namespace inverse_trig_coeffs
+
 }  // namespace detail
 }  // namespace ulpgrad

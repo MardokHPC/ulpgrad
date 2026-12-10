@@ -33,6 +33,7 @@
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
 #include "ulpgrad/gelu.h"
+#include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
@@ -62,6 +63,9 @@ constexpr struct {
     int outputs;
     void (*evaluate)(const float* arguments, float* results);
 } kFunctions[] = {
+    {"acos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); }},
+    {"asin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asin(in[0]); }},
+    {"atan2", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); }},
     {"cos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cos(in[0]); }},
     {"erf", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erf(in[0]); }},
     {"erfc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erfc(in[0]); }},

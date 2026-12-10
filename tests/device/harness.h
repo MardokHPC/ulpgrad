@@ -60,8 +60,10 @@ struct Slot {
 };
 
 // Uploads `arity` columns of `n` floats and runs the kernel that writes
-// `slot_count * kMaxOutputs` columns of `n` floats.
-using Launch = void (*)(const float* x, float* y, int n);
+// `slot_count * kMaxOutputs` columns of `n` floats. The kernel is told how many
+// arguments the file carries so a two-argument slot does not read a second
+// column that was never uploaded.
+using Launch = void (*)(const float* x, float* y, int n, int arity);
 
 // What one output of one slot accumulated, split by the question it answers.
 struct OutputTally {
@@ -165,7 +167,7 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
             cudaFree(device_y);
             return false;
         }
-        launch(device_x, device_y, n);
+        launch(device_x, device_y, n, arity);
         if (cudaDeviceSynchronize() != cudaSuccess) {
             std::fprintf(stderr, "error: kernel failed: %s\n", cudaGetErrorString(cudaGetLastError()));
             cudaFree(device_x);

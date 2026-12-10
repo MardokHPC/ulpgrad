@@ -258,10 +258,10 @@ Read from the pinned commit, not from memory, and each statement has its file an
 
 ### Which functions the adapter covers
 
-`Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf` — six of ulpgrad's sixteen, because those are the
-functors alpaka has. `exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh`, `sin`, `cos`
-and `sincos` have no `alpaka::math` counterpart at this commit; a kernel calls `ulpgrad::expm1` and
-the rest directly, which is what point 1 above is about.
+`Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf` — six of ulpgrad's nineteen, because those are the
+functors alpaka has. `exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh`, `sin`, `cos`,
+`sincos`, `atan2`, `asin` and `acos` have no `alpaka::math` counterpart at this commit; a kernel
+calls `ulpgrad::expm1` and the rest directly, which is what point 1 above is about.
 
 ## Dependencies and cost of the FetchContent
 

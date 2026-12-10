@@ -194,9 +194,29 @@ without arithmetic, and the reduced argument and its residual are normal whereve
 the polynomials see them. The table above is the M5 measurement of the thirteen
 functions and is kept as the record of that session.
 
+## M8: atan2, asin and acos
+
+The check covers nineteen functions and twenty outputs since M8. `acos` and
+`asin` join the union sample; `atan2` gets a block of its own, because the union
+carries one argument. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`): 0
+mismatching points between `-ftz=false` and `-ftz=true` on the union of the
+eighteen one-argument golden files — 161,463 points — and 0 on the 16,777,216
+subnormal arguments of the sweep; `atan2` adds 11,588 golden pairs and
+201,326,592 companion pairs (every subnormal in either position, six companions
+each) with 0 mismatches; 0 host/device differences; every `max_ulp` within the
+declared bound under the flag — `acos` 1, `asin` 2, `atan2` 2. The FTZ-sensitive
+point is the ratio: `y/x` (or `x/y`) is subnormal when one argument is far below
+the other, so it is formed with `divide_scaled` after `hoist_to_normal` on both
+magnitudes, which rounds the subnormal grid once. The branch on `|y|` vs `|x|`
+is an integer compare on the bit patterns, because a float compare flushes a
+subnormal operand; the signed-zero and infinity table runs before any arithmetic.
+`asin` and `acos` guard on the bit pattern below `2^-13` in the same way. The
+table above is the M5 record of the thirteen functions and the M7 section is the
+trig record.
+
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 141,397 points; the sweep
+- **The sample, not the domain.** The golden sample is 173,051 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -215,7 +235,7 @@ functions and is kept as the record of that session.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 16 golden files + the subnormal sweep
+bash tests/device/run.sh --ftz            # 19 golden files + the subnormal sweeps
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

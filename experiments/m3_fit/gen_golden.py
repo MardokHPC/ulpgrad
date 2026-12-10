@@ -289,17 +289,19 @@ def reference_one(xbits, func):
     return gr.round_to_f32_bits(value)
 
 
-def reference_row(xbits, func, outputs):
-    """One record: `outputs` result patterns for one input pattern.
+def reference_row(arguments, func, outputs):
+    """One record: `outputs` result patterns for one point.
 
-    The same contract as reference_one, applied to every result of a function
-    that returns more than one: `sincos` is two columns, and the payload rule
-    and the signed-zero rule are per column, not per point.
+    `arguments` is one bit pattern per argument. The same contract as
+    reference_one, applied to a point that may carry more than one argument: a
+    NaN argument is returned verbatim and the *first* one wins (the library's
+    rule for atan2), and the signed-zero rule is per result, not per point.
     """
-    bits = int(xbits)
-    if gr.is_nan_bits(bits):
-        return [bits] * outputs                # the payload reaches every output
-    values = func(gr.bits_to_float(bits))
+    bits = [int(value) for value in arguments]
+    for value in bits:
+        if gr.is_nan_bits(value):
+            return [value] * outputs            # the payload reaches the result
+    values = func(*[gr.bits_to_float(value) for value in bits])
     if outputs == 1:
         values = (values,)
     row = []
@@ -961,23 +963,227 @@ def trig_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# atan2, asin, acos
+#
+# The first golden file with two argument columns. atan2 is written as (y, x),
+# the C order: the angle of the point (x, y). The sample walks the quadrants and
+# the extremes of the ratio min/max -- |x| large against |y| is the atan
+# argument near zero, and the other way round is the angle near pi/2 -- plus the
+# four axes, the diagonal, and the cartesian product of the special patterns.
+#
+# asin and acos share one sample, as sin and cos do. The half-angle reduction
+# turns near +-1 into the square root of a small argument, so the points
+# 1 - 2^-k for every k are where the derivative would explode if the polynomial
+# ran directly; they are in the sample, not in a comment. The values just outside
+# [-1, 1] are in the sample too: the domain contract is a NaN, and the
+# measurement checks it bit for bit.
+#
+# The reference is mpmath at 70 digits, like the trig files: an angle near an
+# axis is a constant minus a small correction, and 40 digits would leave the
+# reference's own rounding visible in the ULP count.
+# --------------------------------------------------------------------------- #
+
+INVERSE_TRIG_DPS = 70
+
+
+def _negative(value):
+    return math.copysign(1.0, value) < 0.0
+
+
+def ref_asin(x):
+    """asin: the sign of a zero preserved, a NaN outside [-1, 1]."""
+    if x == 0.0:
+        return x
+    if x > 1.0 or x < -1.0:
+        return mpmath.nan
+    return mpmath.asin(mpmath.mpf(x))
+
+
+def ref_acos(x):
+    """acos: 0 at 1, pi at -1, a NaN outside the domain."""
+    if x > 1.0 or x < -1.0:
+        return mpmath.nan
+    return mpmath.acos(mpmath.mpf(x))
+
+
+def ref_atan2(y, x):
+    """atan2(y, x) with the signed zeros and the infinities mpmath folds.
+
+    The boundaries are values, not limits: atan2(+-0, -x) is exactly +-pi and
+    atan2(+-y, -inf) is too, so they are returned as Python floats and the
+    driver takes the pattern verbatim, sign of zero included.
+    """
+    if y == 0.0:
+        if _negative(x):
+            return -math.pi if _negative(y) else math.pi
+        return y
+    if x == 0.0:
+        return -math.pi / 2.0 if _negative(y) else math.pi / 2.0
+    if math.isinf(y):
+        if math.isinf(x):
+            if _negative(x):
+                return -3.0 * math.pi / 4.0 if _negative(y) else 3.0 * math.pi / 4.0
+            return -math.pi / 4.0 if _negative(y) else math.pi / 4.0
+        return -math.pi / 2.0 if _negative(y) else math.pi / 2.0
+    if math.isinf(x):
+        if _negative(x):
+            return -math.pi if _negative(y) else math.pi
+        return -0.0 if _negative(y) else 0.0
+    return mpmath.atan2(mpmath.mpf(y), mpmath.mpf(x))
+
+
+def inverse_trig_borders():
+    """+-1, the 0.5 split, every 1 - 2^-k, and the values just outside."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x3F800000, 40))       # asin(1) = pi/2, the last real result
+    out.extend(around(0xBF800000, 40))
+    out.extend(around(0x3F000000, 24))       # the polynomial split
+    out.extend(around(0xBF000000, 24))
+    for k in range(1, 27):
+        base = int(np.float32(1.0 - 2.0 ** -k).view(np.uint32))
+        out.extend(around(base, 6))
+        out.extend(around(base | 0x80000000, 6))
+    out.extend(around(0x3F7FFFFF, 8))        # the last pattern below 1
+    out.extend(around(0x3F800001, 8))        # the first above it: the NaN edge
+    out.extend(around(0xBF7FFFFF, 8))
+    out.extend(around(0xBF800001, 8))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def inverse_trig_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by asin and acos: same domain, same edge, different reference."""
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-1.0, 1.0, uniform_dense).astype(np.float32)
+    # 1 - u with u log-uniform: the half-angle argument, where the derivative
+    # of asin and acos unbounded.
+    count = uniform_wide // 2
+    near_one = (1.0 - np.exp(rng.uniform(np.log(2.0 ** -26), np.log(0.5), count)))
+    near_one = np.concatenate([near_one, -near_one]).astype(np.float32)
+    # the split at 0.5 and the small-argument guard at 2^-13
+    near_half = rng.uniform(0.4, 0.6, count).astype(np.float32)
+    near_half = np.concatenate([near_half, -near_half])
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('near-one', near_one.view(np.uint32)),
+        ('near-half', near_half.view(np.uint32)),
+        ('borders', inverse_trig_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def atan2_borders():
+    """The diagonal, the axes and tan(pi/8) at every binade."""
+    pairs = []
+    values = [1.0, 0.5, 2.0, 3.0, 0.4142135679721832, 0.2679491924311227,
+              1.4142135623730951]
+    for exponent in range(-140, 128, 4):
+        values.append(float(np.float32(2.0 ** exponent)))
+    for value in values:
+        base = np.float32(value)
+        above = np.nextafter(base, np.float32(np.inf), dtype=np.float32)
+        below = np.nextafter(base, np.float32(-np.inf), dtype=np.float32)
+        for magnitude in (base, above, below):
+            for sy in (1.0, -1.0):
+                for sx in (1.0, -1.0):
+                    pairs.append((np.float32(sy) * magnitude, np.float32(sx) * magnitude))
+        # |y| one ULP either side of |x|: the branch on the diagonal
+        for sy in (1.0, -1.0):
+            pairs.append((np.float32(sy) * above, base))
+            pairs.append((np.float32(sy) * below, base))
+            pairs.append((base, np.float32(sy) * above))
+            pairs.append((base, np.float32(sy) * below))
+    # tan(pi/8) is where atan switches polynomial: y = split*x lands on it
+    split = np.float32(0.4142135679721832)
+    for sy in (1.0, -1.0):
+        for sx in (1.0, -1.0):
+            pairs.append((np.float32(sy) * split, np.float32(sx)))
+            pairs.append((np.float32(sy), np.float32(sx) * split))
+    return pairs
+
+
+def atan2_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two argument columns: y first, then x, both exact float32 patterns."""
+    rng = np.random.default_rng(seed)
+
+    # Uniform direction, log-uniform radius: every quadrant and every magnitude.
+    angles = rng.uniform(-math.pi, math.pi, uniform_dense)
+    radii = np.exp(rng.uniform(np.log(1e-30), np.log(1e30), uniform_dense))
+    uniform_y = (radii * np.sin(angles)).astype(np.float32)
+    uniform_x = (radii * np.cos(angles)).astype(np.float32)
+    uniform_pairs = np.stack([uniform_y, uniform_x], axis=1).view(np.uint32)
+
+    # The ratio the atan polynomial sees, log-uniform from below 2^-126 to 1 in
+    # both orientations: from its linear range up to the tan(pi/8) split.
+    ratio = np.exp(rng.uniform(np.log(2.0 ** -140), 0.0, uniform_wide))
+    magnitude = np.exp(rng.uniform(np.log(1e-38), np.log(1e38), uniform_wide))
+    small = (magnitude * ratio).astype(np.float32)
+    large = magnitude.astype(np.float32)
+    signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), (uniform_wide, 2))
+    ratio_pairs = np.stack([small * signs[:, 0], large * signs[:, 1]], axis=1).view(np.uint32)
+    swapped_pairs = np.stack([large * signs[:, 0], small * signs[:, 1]], axis=1).view(np.uint32)
+
+    # Subnormal arguments in both positions: the FTZ direction of atan2.
+    count = subnormal_points
+    y_sub = subnormal_bits(count, seed ^ 0x51ED270B).view(np.float32)
+    x_normal = uniform_bits(count, seed ^ 0x2A1B3C4D, 0.5, 2.0).view(np.float32)
+    normal_signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), count)
+    y_sub_pairs = np.stack([y_sub * normal_signs, x_normal * normal_signs],
+                           axis=1).view(np.uint32)
+    x_sub_pairs = np.stack([x_normal * normal_signs, y_sub * normal_signs],
+                           axis=1).view(np.uint32)
+    other_sub = subnormal_bits(count, seed ^ 0x77AA55CC).view(np.float32)
+    both_signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), (count, 2))
+    both_pairs = np.stack([other_sub * both_signs[:, 0], y_sub * both_signs[:, 1]],
+                          axis=1).view(np.uint32)
+
+    # The cartesian product of the special patterns: every sign of zero and
+    # infinity against every other, NaN in both positions.
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1)
+
+    return [
+        ('uniform', uniform_pairs),
+        ('ratio', ratio_pairs),
+        ('ratio-swapped', swapped_pairs),
+        ('subnormal-y', y_sub_pairs),
+        ('subnormal-x', x_sub_pairs),
+        ('subnormal-both', both_pairs),
+        ('borders', np.array(atan2_borders(), dtype=np.float32).view(np.uint32)),
+        ('specials', special_pairs),
+    ]
+
+
 FUNCTIONS = {
-    'erf': (ref_erf, erf_sample, 1, 40),
-    'erfc': (ref_erfc, erfc_sample, 1, 40),
-    'exp': (ref_exp, exp_sample, 1, 40),
-    'exp2': (ref_exp2, exp2_sample, 1, 40),
-    'expm1': (ref_expm1, expm1_sample, 1, 40),
-    'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 40),
-    'log': (ref_log, log_sample, 1, 40),
-    'log1p': (ref_log1p, log1p_sample, 1, 40),
-    'log2': (ref_log2, log_sample, 1, 40),
-    'rsqrt': (ref_rsqrt, rsqrt_sample, 1, 40),
-    'sigmoid': (ref_sigmoid, sigmoid_sample, 1, 40),
-    'silu': (ref_silu, sigmoid_sample, 1, 40),
-    'tanh': (ref_tanh, tanh_sample, 1, 40),
-    'cos': (ref_cos, trig_sample, 1, TRIG_DPS),
-    'sin': (ref_sin, trig_sample, 1, TRIG_DPS),
-    'sincos': (ref_sincos, trig_sample, 2, TRIG_DPS),
+    'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
+    'asin': (ref_asin, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
+    'atan2': (ref_atan2, atan2_sample, 2, 1, INVERSE_TRIG_DPS),
+    'erf': (ref_erf, erf_sample, 1, 1, 40),
+    'erfc': (ref_erfc, erfc_sample, 1, 1, 40),
+    'exp': (ref_exp, exp_sample, 1, 1, 40),
+    'exp2': (ref_exp2, exp2_sample, 1, 1, 40),
+    'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
+    'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
+    'log': (ref_log, log_sample, 1, 1, 40),
+    'log1p': (ref_log1p, log1p_sample, 1, 1, 40),
+    'log2': (ref_log2, log_sample, 1, 1, 40),
+    'rsqrt': (ref_rsqrt, rsqrt_sample, 1, 1, 40),
+    'sigmoid': (ref_sigmoid, sigmoid_sample, 1, 1, 40),
+    'silu': (ref_silu, sigmoid_sample, 1, 1, 40),
+    'tanh': (ref_tanh, tanh_sample, 1, 1, 40),
+    'cos': (ref_cos, trig_sample, 1, 1, TRIG_DPS),
+    'sin': (ref_sin, trig_sample, 1, 1, TRIG_DPS),
+    'sincos': (ref_sincos, trig_sample, 1, 2, TRIG_DPS),
 }
 
 
@@ -1043,7 +1249,7 @@ def main(argv=None):
     os.makedirs(args.out_dir, exist_ok=True)
     names = sorted(FUNCTIONS) if args.function == 'all' else [args.function]
     for name in names:
-        func, build, outputs, minimum_dps = FUNCTIONS[name]
+        func, build, arity, outputs, minimum_dps = FUNCTIONS[name]
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
         reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
@@ -1051,17 +1257,22 @@ def main(argv=None):
         categories = build(args.seed, args.dense_points, args.wide_points,
                            args.subnormal_points)
         xbits = np.concatenate([block for _, block in categories]).astype(np.uint32)
-        ref = np.empty((xbits.size, outputs), dtype=np.uint32)
+        if xbits.ndim == 1:
+            xbits = xbits.reshape(-1, 1)
+        if xbits.shape[1] != arity:
+            raise SystemExit('%s: the sample carries %d arguments, the table says %d'
+                             % (name, xbits.shape[1], arity))
+        ref = np.empty((xbits.shape[0], outputs), dtype=np.uint32)
         start = time.perf_counter()
-        for i in range(xbits.size):
+        for i in range(xbits.shape[0]):
             ref[i, :] = reference_row(xbits[i], func, outputs)
         elapsed = time.perf_counter() - start
 
         path = os.path.join(args.out_dir, name + '.csv')
         write_csv(path, name, xbits, ref, args.seed, reference_note)
         print('%-5s %6d points  %.1f s  categories: %s'
-              % (name, xbits.size, elapsed,
-                 ', '.join('%s=%d' % (label, block.size) for label, block in categories)))
+              % (name, xbits.shape[0], elapsed,
+                 ', '.join('%s=%d' % (label, block.shape[0]) for label, block in categories)))
         print('      wrote %s (%d bytes)' % (path, os.path.getsize(path)))
     return 0
 

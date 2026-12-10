@@ -12,6 +12,60 @@ struct ErrorBound {
     long long points;
 };
 
+// Declared bound for acos, 9,942 points, 91.13% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int acos_max_ulp = 1;
+
+constexpr ErrorBound acos_error_bounds[] = {
+    {"[0, 1)", 1, 9844LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 0, 98LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int acos_error_bounds_count = 8;
+
+// Declared bound for asin, 9,942 points, 88.92% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int asin_max_ulp = 2;
+
+constexpr ErrorBound asin_error_bounds[] = {
+    {"[0, 1)", 2, 9844LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 0, 98LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int asin_error_bounds_count = 8;
+
+// Declared bound for atan2, 11,537 points, 93.27% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int atan2_max_ulp = 2;
+
+constexpr ErrorBound atan2_error_bounds[] = {
+    {"[0, 1)", 2, 5871LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 790LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 68LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 0, 34LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 55LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 1, 58LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 48LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 2, 4613LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int atan2_error_bounds_count = 8;
+
 // Declared bound for cos, 9,523 points, 88.64% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp

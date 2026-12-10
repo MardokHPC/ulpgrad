@@ -1,4 +1,4 @@
-// The 16 shipped functions on the device, measured against the golden reference.
+// The 19 shipped functions on the device, measured against the golden reference.
 //
 // The driver -- one golden file per function, host against device bit for bit, the
 // device against the mpmath reference, the declared bound read from the generated
@@ -11,10 +11,9 @@
 // once reported a parity failure that belonged to the harness, not to the library.
 //
 // Slot layout: argument `a` of point `i` is `x[a * n + i]`, result `o` of slot `s`
-// is `y[(s * kMaxOutputs + o) * n + i]`. Every slot here takes one argument and
-// writes one result, which is why the second input column is never read; a
-// two-argument slot reads `x[1 * n + i]` and a two-output slot writes
-// `y[(s * kMaxOutputs + 1) * n + i]`, and the driver already carries both.
+// is `y[(s * kMaxOutputs + o) * n + i]`. The kernel is told the file's arity, so
+// the two-argument `atan2` line only runs on the atan2 file: the other files
+// upload one column, and reading the second one anyway would read past it.
 //
 // Exit codes: 0 pass, 1 failure, 77 skipped because there is no device.
 //
@@ -28,6 +27,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -80,37 +80,54 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::sin_max_ulp, 0}},
     {"sincos", 1, 2, [](const float* in, float* out) { ulpgrad::sincos(in[0], &out[0], &out[1]); },
      {ulpgrad::sincos_out0_max_ulp, ulpgrad::sincos_out1_max_ulp}},
+    {"acos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); },
+     {ulpgrad::acos_max_ulp, 0}},
+    {"asin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asin(in[0]); },
+     {ulpgrad::asin_max_ulp, 0}},
+    {"atan2", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); },
+     {ulpgrad::atan2_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
 
-__global__ void apply(const float* x, float* y, int n) {
+// `arity` is the number of input columns the file being run carries: a slot that
+// needs two arguments cannot be evaluated on a one-argument file, and reading the
+// second column anyway would read past the upload.
+__global__ void apply(const float* x, float* y, int n, int arity) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
-        y[(0 * kSlotOutputs + 0) * n + i] = ulpgrad::erf(x[i]);
-        y[(1 * kSlotOutputs + 0) * n + i] = ulpgrad::erfc(x[i]);
-        y[(2 * kSlotOutputs + 0) * n + i] = ulpgrad::exp(x[i]);
-        y[(3 * kSlotOutputs + 0) * n + i] = ulpgrad::exp2(x[i]);
-        y[(4 * kSlotOutputs + 0) * n + i] = ulpgrad::expm1(x[i]);
-        y[(5 * kSlotOutputs + 0) * n + i] = ulpgrad::gelu_tanh(x[i]);
-        y[(6 * kSlotOutputs + 0) * n + i] = ulpgrad::log(x[i]);
-        y[(7 * kSlotOutputs + 0) * n + i] = ulpgrad::log2(x[i]);
-        y[(8 * kSlotOutputs + 0) * n + i] = ulpgrad::log1p(x[i]);
-        y[(9 * kSlotOutputs + 0) * n + i] = ulpgrad::rsqrt(x[i]);
-        y[(10 * kSlotOutputs + 0) * n + i] = ulpgrad::sigmoid(x[i]);
-        y[(11 * kSlotOutputs + 0) * n + i] = ulpgrad::silu(x[i]);
-        y[(12 * kSlotOutputs + 0) * n + i] = ulpgrad::tanh(x[i]);
-        y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::cos(x[i]);
-        y[(14 * kSlotOutputs + 0) * n + i] = ulpgrad::sin(x[i]);
-        float sine = 0.0f;
-        float cosine = 0.0f;
-        ulpgrad::sincos(x[i], &sine, &cosine);
-        y[(15 * kSlotOutputs + 0) * n + i] = sine;
-        y[(15 * kSlotOutputs + 1) * n + i] = cosine;
+        if (arity == 1) {
+            y[(0 * kSlotOutputs + 0) * n + i] = ulpgrad::erf(x[i]);
+            y[(1 * kSlotOutputs + 0) * n + i] = ulpgrad::erfc(x[i]);
+            y[(2 * kSlotOutputs + 0) * n + i] = ulpgrad::exp(x[i]);
+            y[(3 * kSlotOutputs + 0) * n + i] = ulpgrad::exp2(x[i]);
+            y[(4 * kSlotOutputs + 0) * n + i] = ulpgrad::expm1(x[i]);
+            y[(5 * kSlotOutputs + 0) * n + i] = ulpgrad::gelu_tanh(x[i]);
+            y[(6 * kSlotOutputs + 0) * n + i] = ulpgrad::log(x[i]);
+            y[(7 * kSlotOutputs + 0) * n + i] = ulpgrad::log2(x[i]);
+            y[(8 * kSlotOutputs + 0) * n + i] = ulpgrad::log1p(x[i]);
+            y[(9 * kSlotOutputs + 0) * n + i] = ulpgrad::rsqrt(x[i]);
+            y[(10 * kSlotOutputs + 0) * n + i] = ulpgrad::sigmoid(x[i]);
+            y[(11 * kSlotOutputs + 0) * n + i] = ulpgrad::silu(x[i]);
+            y[(12 * kSlotOutputs + 0) * n + i] = ulpgrad::tanh(x[i]);
+            y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::cos(x[i]);
+            y[(14 * kSlotOutputs + 0) * n + i] = ulpgrad::sin(x[i]);
+            float sine = 0.0f;
+            float cosine = 0.0f;
+            ulpgrad::sincos(x[i], &sine, &cosine);
+            y[(15 * kSlotOutputs + 0) * n + i] = sine;
+            y[(15 * kSlotOutputs + 1) * n + i] = cosine;
+            y[(16 * kSlotOutputs + 0) * n + i] = ulpgrad::acos(x[i]);
+            y[(17 * kSlotOutputs + 0) * n + i] = ulpgrad::asin(x[i]);
+        } else {
+            y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
+        }
     }
 }
 
-void launch(const float* x, float* y, int n) { apply<<<(n + 255) / 256, 256>>>(x, y, n); }
+void launch(const float* x, float* y, int n, int arity) {
+    apply<<<(n + 255) / 256, 256>>>(x, y, n, arity);
+}
 
 }  // namespace
 

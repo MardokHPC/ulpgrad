@@ -39,6 +39,23 @@ namespace detail {
 #endif
 }
 
+// Square root: sqrtf on the device, std::sqrt on the host. Both are correctly
+// rounded under IEEE-754 and under nvcc's default -prec-sqrt=true, which is the
+// contract the inverse-trig reduction relies on.
+[[nodiscard]] ULPGRAD_HD inline float square_root(float x) noexcept {
+#ifdef __CUDA_ARCH__
+    return sqrtf(x);
+#else
+    return std::sqrt(x);
+#endif
+}
+
+// A sign flip that no -ftz=true can flush: the bit pattern does not go through
+// an fp32 negation, which the hardware applies with the flush on.
+[[nodiscard]] ULPGRAD_HD inline float negate(float x) noexcept {
+    return bit_pattern_to_float(float_to_bit_pattern(x) ^ 0x80000000u);
+}
+
 // Position of the leading one in a non-zero magnitude field, in [1, 23].
 [[nodiscard]] ULPGRAD_HD constexpr int significant_bits(std::uint32_t magnitude) noexcept {
     int bits = 1;

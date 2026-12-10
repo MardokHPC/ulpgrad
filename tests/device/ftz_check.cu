@@ -12,12 +12,13 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 16 functions run on the union of the
-// golden inputs, exactly as exp_smoke.cu does; the bound is checked only against
-// the file that belongs to the function, once per output, because `sincos` is a
-// claim about two numbers and one combined row would hide half of it. Then every
-// subnormal argument is tried, both signs, because the golden sample holds
-// hundreds, not all 16.7 million.
+// columns are counts, not a partition. The 18 one-argument functions run on the
+// union of the golden inputs, exactly as exp_smoke.cu does; atan2 runs on its own
+// two-argument block below, because the union sample carries one argument. The
+// bound is checked only against the file that belongs to the function, once per
+// output, because `sincos` is a claim about two numbers and one combined row
+// would hide half of it. Then every subnormal argument is tried, both signs,
+// because the golden sample holds hundreds, not all 16.7 million.
 //
 // Exit code 0 only when the two variants agree on every point and every function
 // and output stays inside its declared bound under -ftz=true; 1 otherwise; 77
@@ -29,6 +30,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -48,6 +50,8 @@
 
 void run_ftz_off(const float* x, float* y, int n);
 void run_ftz_on(const float* x, float* y, int n);
+void run_ftz_off_atan2(const float* y_in, const float* x_in, float* out, int n);
+void run_ftz_on_atan2(const float* y_in, const float* x_in, float* out, int n);
 
 namespace {
 
@@ -55,7 +59,7 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 16;
+constexpr int kFunctionCount = 18;
 constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
@@ -90,6 +94,10 @@ constexpr Function kFunctions[kFunctionCount] = {
     {"sin", 1, [](float x, float* out) { out[0] = ulpgrad::sin(x); }, {ulpgrad::sin_max_ulp, 0}},
     {"sincos", 2, [](float x, float* out) { ulpgrad::sincos(x, &out[0], &out[1]); },
      {ulpgrad::sincos_out0_max_ulp, ulpgrad::sincos_out1_max_ulp}},
+    {"acos", 1, [](float x, float* out) { out[0] = ulpgrad::acos(x); },
+     {ulpgrad::acos_max_ulp, 0}},
+    {"asin", 1, [](float x, float* out) { out[0] = ulpgrad::asin(x); },
+     {ulpgrad::asin_max_ulp, 0}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
@@ -225,6 +233,255 @@ std::string label_of(const Function& function, int output) {
         label += "[" + std::to_string(output) + "]";
     }
     return label;
+}
+
+// atan2 takes two arguments, so it runs on its own pair of columns: one upload
+// with both, one launch per -ftz variant, one output column.
+bool run_atan2_both(const std::vector<std::uint32_t>& ys, const std::vector<std::uint32_t>& xs,
+                    std::vector<float>* off, std::vector<float>* on) {
+    const int n = static_cast<int>(ys.size());
+    std::vector<float> floats_y(ys.size());
+    std::vector<float> floats_x(xs.size());
+    for (std::size_t i = 0; i < ys.size(); ++i) {
+        floats_y[i] = bit_pattern_to_float(ys[i]);
+        floats_x[i] = bit_pattern_to_float(xs[i]);
+    }
+    const std::size_t bytes = floats_y.size() * sizeof(float);
+    float* device_y = nullptr;
+    float* device_x = nullptr;
+    float* device_off = nullptr;
+    float* device_on = nullptr;
+    if (cudaMalloc(&device_y, bytes) != cudaSuccess || cudaMalloc(&device_x, bytes) != cudaSuccess ||
+        cudaMalloc(&device_off, bytes) != cudaSuccess || cudaMalloc(&device_on, bytes) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMalloc failed (atan2)\n");
+        cudaFree(device_y);
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    if (cudaMemcpy(device_y, floats_y.data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess ||
+        cudaMemcpy(device_x, floats_x.data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to device failed (atan2)\n");
+        cudaFree(device_y);
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    run_ftz_off_atan2(device_y, device_x, device_off, n);
+    const cudaError_t off_error = cudaDeviceSynchronize();
+    run_ftz_on_atan2(device_y, device_x, device_on, n);
+    const cudaError_t on_error = cudaDeviceSynchronize();
+    if (off_error != cudaSuccess || on_error != cudaSuccess) {
+        std::fprintf(stderr, "kernel failed (atan2): %s\n",
+                     cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+        cudaFree(device_y);
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    off->resize(ys.size());
+    on->resize(ys.size());
+    if (cudaMemcpy(off->data(), device_off, bytes, cudaMemcpyDeviceToHost) != cudaSuccess ||
+        cudaMemcpy(on->data(), device_on, bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to host failed (atan2)\n");
+        cudaFree(device_y);
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    cudaFree(device_y);
+    cudaFree(device_x);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    return true;
+}
+
+struct PairStats {
+    long long points = 0;
+    long long mismatches = 0;
+    long long host_mismatches = 0;
+    unsigned max_delta = 0;
+    std::uint32_t worst_y = 0;
+    std::uint32_t worst_x = 0;
+    std::uint32_t worst_off = 0;
+    std::uint32_t worst_on = 0;
+};
+
+void account_atan2(PairStats* stats, std::uint32_t y_bits, std::uint32_t x_bits,
+                   std::uint32_t off_bits, std::uint32_t on_bits) {
+    ++stats->points;
+    if (off_bits == on_bits) {
+        return;
+    }
+    ++stats->mismatches;
+    if (!is_nan_bits(off_bits) && !is_nan_bits(on_bits)) {
+        const unsigned delta = ulp_distance(bit_pattern_to_float(off_bits),
+                                            bit_pattern_to_float(on_bits));
+        if (delta > stats->max_delta) {
+            stats->max_delta = delta;
+            stats->worst_y = y_bits;
+            stats->worst_x = x_bits;
+            stats->worst_off = off_bits;
+            stats->worst_on = on_bits;
+        }
+    }
+}
+
+// The two-argument half of the check. The golden pairs are the whole file; the
+// sweep is every float32 subnormal argument paired with a handful of companions
+// in both positions, because a subnormal operand of the division and a subnormal
+// quotient are the two directions -ftz=true can hit.
+bool check_atan2(const std::string& directory) {
+    ulpgrad_reference::File file;
+    std::string error;
+    const std::string path = directory + "/atan2.csv";
+    if (!ulpgrad_reference::read(path, &file, &error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return false;
+    }
+    if (file.arity != 2 || file.outputs != 1) {
+        std::fprintf(stderr, "error: %s declares arity %d and %d outputs, atan2 is 2 and 1\n",
+                     path.c_str(), file.arity, file.outputs);
+        return false;
+    }
+
+    const int n = static_cast<int>(file.rows());
+    std::vector<std::uint32_t> ys(file.rows());
+    std::vector<std::uint32_t> xs(file.rows());
+    for (std::size_t row = 0; row < file.rows(); ++row) {
+        ys[row] = file.input(row, 0);
+        xs[row] = file.input(row, 1);
+    }
+    std::vector<float> off;
+    std::vector<float> on;
+    if (!run_atan2_both(ys, xs, &off, &on)) {
+        return false;
+    }
+
+    PairStats golden;
+    long long bound_failures = 0;
+    unsigned bound_ulp = 0;
+    std::uint32_t bound_worst_y = 0;
+    std::uint32_t bound_worst_x = 0;
+    for (int row = 0; row < n; ++row) {
+        const std::uint32_t off_bits = float_to_bit_pattern(off[static_cast<std::size_t>(row)]);
+        const std::uint32_t on_bits = float_to_bit_pattern(on[static_cast<std::size_t>(row)]);
+        account_atan2(&golden, ys[row], xs[row], off_bits, on_bits);
+        const float host = ulpgrad::atan2(bit_pattern_to_float(ys[row]),
+                                          bit_pattern_to_float(xs[row]));
+        if (float_to_bit_pattern(host) != on_bits) {
+            ++golden.host_mismatches;
+        }
+        const std::uint32_t expected = file.output(static_cast<std::size_t>(row), 0);
+        const bool argument_is_nan = is_nan_bits(ys[row]) || is_nan_bits(xs[row]);
+        if (argument_is_nan || is_nan_bits(expected)) {
+            if (on_bits != expected) {
+                ++bound_failures;
+            }
+            continue;
+        }
+        const unsigned distance = ulp_distance(bit_pattern_to_float(on_bits),
+                                               bit_pattern_to_float(expected));
+        if (distance > bound_ulp) {
+            bound_ulp = distance;
+            bound_worst_y = ys[row];
+            bound_worst_x = xs[row];
+        }
+        if (distance > static_cast<unsigned>(ulpgrad::atan2_max_ulp)) {
+            ++bound_failures;
+        }
+    }
+
+    std::printf("\n== atan2: golden pairs (%d points) and the subnormal companion sweep\n", n);
+    std::printf("%-10s %9s %9s %9s %6s %8s %8s  worst y=0x%08X x=0x%08X\n", "function",
+                "points", "off!=on", "host!=on", "bound", "max_ulp", "fails", bound_worst_y,
+                bound_worst_x);
+    std::printf("%-10s %9lld %9lld %9lld %6s %8u %8lld  y=0x%08X x=0x%08X\n", "atan2",
+                golden.points, golden.mismatches, golden.host_mismatches,
+                bound_failures == 0 ? "ok" : "FAIL", bound_ulp, bound_failures, bound_worst_y,
+                bound_worst_x);
+    if (golden.mismatches != 0) {
+        std::printf("    example y=0x%08X x=0x%08X off=0x%08X on=0x%08X delta=%u\n",
+                    golden.worst_y, golden.worst_x, golden.worst_off, golden.worst_on,
+                    golden.max_delta);
+    }
+
+    // Every float32 subnormal, both signs, then the same patterns in the other
+    // position: a subnormal y/x quotient, a subnormal x/y quotient, and a
+    // subnormal argument to the branch comparison, which is on the bits.
+    const std::uint32_t companions[] = {0x3F800000u, 0xBF800000u, 0x7F7FFFFFu,
+                                        0xFF7FFFFFu, 0x00000001u, 0x80000001u};
+    constexpr int kChunk = 1 << 21;
+    const std::size_t kPositive = 0x007FFFFFu;
+    const std::size_t kSubnormalCount = 2 * kPositive + 2;
+    PairStats sweep;
+    std::size_t index = 0;
+    int chunks = 0;
+    std::vector<std::uint32_t> chunk;
+    std::vector<std::uint32_t> partner;
+    chunk.reserve(kChunk);
+    partner.reserve(kChunk);
+    while (index < kSubnormalCount) {
+        chunk.clear();
+        while (index < kSubnormalCount && static_cast<int>(chunk.size()) < kChunk) {
+            const std::size_t k = index++;
+            if (k < kPositive) {
+                chunk.push_back(static_cast<std::uint32_t>(k + 1));
+            } else if (k < 2 * kPositive) {
+                chunk.push_back(0x80000000u | static_cast<std::uint32_t>(k - kPositive + 1));
+            } else if (k == 2 * kPositive) {
+                chunk.push_back(0x00000000u);
+            } else {
+                chunk.push_back(0x80000000u);
+            }
+        }
+        const int count = static_cast<int>(chunk.size());
+        partner.assign(static_cast<std::size_t>(count), 0u);
+        for (const std::uint32_t companion : companions) {
+            for (std::uint32_t& value : partner) {
+                value = companion;
+            }
+            if (!run_atan2_both(chunk, partner, &off, &on)) {
+                return false;
+            }
+            for (int i = 0; i < count; ++i) {
+                account_atan2(&sweep, chunk[static_cast<std::size_t>(i)],
+                              partner[static_cast<std::size_t>(i)],
+                              float_to_bit_pattern(off[static_cast<std::size_t>(i)]),
+                              float_to_bit_pattern(on[static_cast<std::size_t>(i)]));
+            }
+            if (!run_atan2_both(partner, chunk, &off, &on)) {
+                return false;
+            }
+            for (int i = 0; i < count; ++i) {
+                account_atan2(&sweep, partner[static_cast<std::size_t>(i)],
+                              chunk[static_cast<std::size_t>(i)],
+                              float_to_bit_pattern(off[static_cast<std::size_t>(i)]),
+                              float_to_bit_pattern(on[static_cast<std::size_t>(i)]));
+            }
+        }
+        ++chunks;
+    }
+    std::printf("%-10s %9lld %9lld %9s %9s %8u  worst y=0x%08X x=0x%08X\n", "atan2 sweep",
+                sweep.points, sweep.mismatches, "", "", sweep.max_delta, sweep.worst_y,
+                sweep.worst_x);
+    if (sweep.mismatches != 0) {
+        std::printf("    example y=0x%08X x=0x%08X off=0x%08X on=0x%08X delta=%u\n",
+                    sweep.worst_y, sweep.worst_x, sweep.worst_off, sweep.worst_on,
+                    sweep.max_delta);
+    }
+    std::printf("%s: atan2 golden %lld mismatches, sweep %lld mismatches, %lld bound failures\n",
+                (golden.mismatches == 0 && golden.host_mismatches == 0 && sweep.mismatches == 0 &&
+                 bound_failures == 0)
+                    ? "PASS"
+                    : "FAIL",
+                golden.mismatches, sweep.mismatches, bound_failures);
+    return golden.mismatches == 0 && golden.host_mismatches == 0 && sweep.mismatches == 0 &&
+           bound_failures == 0;
 }
 
 }  // namespace
@@ -446,11 +703,14 @@ int main(int argc, char** argv) {
     std::printf("sweep: %d mismatching points between -ftz=false and -ftz=true, %d chunks\n",
                 sweep_mismatch, chunks);
 
+    const bool atan2_ok = check_atan2(directory);
+
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
-                "%d points outside the bound\n",
-                total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures);
+                "%d points outside the bound, atan2 %s\n",
+                total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
+                atan2_ok ? "ok" : "FAIL");
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
-                      total_bound_failures == 0;
+                      total_bound_failures == 0 && atan2_ok;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

@@ -32,6 +32,15 @@ function, not of the 40-digit polynomial.
     that are rendered, not fitted: ``pi/2`` in three float32 terms, ``2/pi`` in
     two, and the binary expansion of ``2/pi`` the Payne-Hanek stage multiplies.
 
+``atan2``, ``asin``, ``acos``
+    ``atan`` is the core of ``atan2`` and is not shipped alone. The polynomial is
+    fitted on the *reduced* argument ``|u| <= tan(pi/8)``, because above that the
+    identity ``atan(t) = pi/4 + atan((t-1)/(t+1))`` brings every ratio back
+    inside; ``asin`` is split at 0.5 and reduces the upper half with
+    ``s = sqrt((1-|x|)/2)``. The constants ``pi/2``, ``pi`` and ``pi/4`` are
+    rendered as ``hi + lo`` pairs, since an angle near an axis is that constant
+    minus a small correction.
+
 Writes ``include/ulpgrad/detail/coefficients.h``. Run from the repository root::
 
     python experiments/m4_transcendental/generate_coefficients.py
@@ -1286,6 +1295,389 @@ def emit_trig(lines, meta):
 
 
 # --------------------------------------------------------------------------- #
+# atan2, asin, acos
+#
+# atan is the core of atan2 and is not shipped alone. The ratio t = min/max is
+# in [0, 1], and the polynomial is only evaluated on |u| <= tan(pi/8) = 0.4142:
+# above that threshold atan(t) = pi/4 + atan((t-1)/(t+1)), so the fitted interval
+# is z = u^2 in [0, 0.1764] and the coefficients stay small. Fitting atan(x)/x
+# over the whole [0, 1] costs a degree and, worse, a sum of ten rendering errors
+# on the last point; the reduction is what keeps the bound at 2 ULP.
+#
+# asin is split at 0.5 for the same reason the derivative demands: below it the
+# polynomial sees |x| <= 0.5; above it s = sqrt((1-|x|)/2) brings the argument
+# back to [0, 0.5] and the answer is pi/2 - 2*asin(s). acos is the same reduction
+# with the complement of the angle, never `pi/2 - asin` near 1, where that
+# subtraction cancels.
+#
+# The constants pi/2, pi and pi/4 are carried as hi + lo pairs: the angle near an
+# axis is the constant minus a small correction, and one float32 of pi would put
+# its own half ULP into every one of those results. The low word is the float32
+# residual of the 40-digit value.
+# --------------------------------------------------------------------------- #
+
+INVERSE_TRIG_ATAN_DEGREE = 6
+INVERSE_TRIG_ASIN_DEGREE = 5
+# |u| <= tan(pi/8) = 0.41421356 in the reduced branch; the margin covers the
+# rounding of u = (t-1)/(t+1) at the boundary.
+INVERSE_TRIG_ATAN_R_MAX = 0.42
+INVERSE_TRIG_ASIN_R_MAX = 0.5
+
+
+def atan_tail(z):
+    """P(z) = atan(sqrt(z))/sqrt(z) with P(0) = 1."""
+    if z == 0:
+        return mpmath.mpf(1)
+    x = mpmath.sqrt(z)
+    return mpmath.atan(x) / x
+
+
+def asin_tail(z):
+    """S(z) = (asin(sqrt(z))/sqrt(z) - 1)/z with S(0) = 1/6."""
+    if z == 0:
+        return mpmath.mpf(1) / 6
+    x = mpmath.sqrt(z)
+    return (mpmath.asin(x) / x - 1) / z
+
+
+def split_constant(value):
+    """value = hi + lo as two float32 words, hi correctly rounded."""
+    hi = F32(float(value))
+    lo = F32(float(value - mpmath.mpf(float(hi))))
+    return hi, lo
+
+
+def inverse_trig_constants():
+    pi = mpmath.pi
+    two_hi, two_lo = split_constant(pi / 2)
+    pi_hi, pi_lo = split_constant(pi)
+    four_hi, four_lo = split_constant(pi / 4)
+    split = F32(float(mpmath.tan(pi / 8)))
+    return {
+        'pi_over_two': (two_hi, two_lo),
+        'pi': (pi_hi, pi_lo),
+        'pi_over_four': (four_hi, four_lo),
+        'pi_over_four_float': F32(pi / 4),
+        'three_pi_over_four': F32(3 * pi / 4),
+        'atan_split': split,
+        'atan_split_bits': gr.float_to_bits(float(split)),
+    }
+
+
+def atan_poly_pipeline(x, coefficients):
+    """The polynomial pair of detail::atan_poly, x in [-0.42, 0.42]."""
+    x = np.asarray(x, dtype=np.float32)
+    z = fma(x, x, F32(0.0))
+    return fma(x, horner(coefficients, z), F32(0.0))
+
+
+def atan_pipeline(x, coefficients, constants):
+    """detail::atan_unit: atan on [0, 1], reduced above tan(pi/8)."""
+    x = np.asarray(x, dtype=np.float32)
+    out = np.empty_like(x)
+    split = constants['atan_split']
+    lower = x <= split
+    out[lower] = atan_poly_pipeline(x[lower], coefficients)
+    upper = ~lower
+    u = F32((x[upper] - F32(1.0)) / (x[upper] + F32(1.0)))
+    hi, lo = constants['pi_over_four']
+    value = atan_poly_pipeline(u, coefficients)
+    total = F32(hi + value)
+    residual = F32(F32(hi - total) + value)     # exact two-sum residual
+    out[upper] = F32(total + F32(residual + lo))
+    return out
+
+
+def asin_small_pipeline(x, coefficients):
+    """asin(x) for x in [0, 0.5]: x + (x*z)*S(z)."""
+    x = np.asarray(x, dtype=np.float32)
+    z = fma(x, x, F32(0.0))
+    return fma(F32(x * z), horner(coefficients, z), x)
+
+
+def asin_pipeline(x, coefficients, constants):
+    """asin on [0, 1], split at 0.5."""
+    x = np.asarray(x, dtype=np.float32)
+    out = np.empty_like(x)
+    lower = x <= F32(0.5)
+    out[lower] = asin_small_pipeline(x[lower], coefficients)
+    upper = ~lower
+    t = F32((F32(1.0) - x[upper]) * F32(0.5))     # exact: Sterbenz, then a power of two
+    s = np.sqrt(t).astype(np.float32)
+    value = F32(F32(asin_small_pipeline(s, coefficients)) * F32(2.0))
+    hi, lo = constants['pi_over_two']
+    difference = F32(hi - value)
+    residual = F32(F32(hi - difference) - value)  # exact two-sum residual
+    out[upper] = F32(difference + F32(residual + lo))
+    return out
+
+
+def acos_pipeline(x, coefficients, constants):
+    """acos on [-1, 1], the same reduction with the complement of the angle."""
+    x = np.asarray(x, dtype=np.float32)
+    out = np.empty_like(x)
+    ax = np.abs(x)
+    negative = x < F32(0.0)
+    small = ax <= F32(0.5)
+    hi, lo = constants['pi_over_two']
+
+    value = asin_small_pipeline(ax[small], coefficients)
+    total = np.where(negative[small], F32(hi + value), F32(hi - value))
+    residual = np.where(negative[small], F32(F32(hi - total) + value),
+                        F32(F32(hi - total) - value))
+    out[small] = F32(total + F32(residual + lo))
+
+    big = ~small
+    t = F32((F32(1.0) - ax[big]) * F32(0.5))
+    s = np.sqrt(t).astype(np.float32)
+    twice = F32(F32(asin_small_pipeline(s, coefficients)) * F32(2.0))
+    pi_hi, pi_lo = constants['pi']
+    difference = F32(pi_hi - twice)
+    residual = F32(F32(pi_hi - difference) - twice)
+    complement = F32(difference + F32(residual + pi_lo))
+    out[big] = np.where(negative[big], complement, twice)
+    return out
+
+
+def atan2_pipeline(y, x, coefficients, constants):
+    """ulpgrad::atan2 on finite, non-zero arguments: the four quadrants."""
+    y = np.asarray(y, dtype=np.float64)
+    x = np.asarray(x, dtype=np.float64)
+    ay = np.abs(y).astype(np.float32)
+    ax = np.abs(x).astype(np.float32)
+    lower = ay <= ax
+    ratio = np.empty(ay.shape, dtype=np.float32)
+    with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
+        ratio[lower] = (ay[lower].astype(np.float64) /
+                        ax[lower].astype(np.float64)).astype(np.float32)
+        ratio[~lower] = (ax[~lower].astype(np.float64) /
+                         ay[~lower].astype(np.float64)).astype(np.float32)
+    angle = atan_pipeline(ratio, coefficients, constants)
+    positive_x = x >= 0.0
+    result = np.empty(ay.shape, dtype=np.float32)
+
+    pi_hi, pi_lo = constants['pi']
+    two_hi, two_lo = constants['pi_over_two']
+    for i in range(ay.size):
+        if lower[i]:
+            if positive_x[i]:
+                result[i] = angle[i]
+            else:
+                difference = F32(pi_hi - angle[i])
+                residual = F32(F32(pi_hi - difference) - angle[i])
+                result[i] = F32(difference + F32(residual + pi_lo))
+        else:
+            hi, lo = (two_hi, two_lo)
+            if positive_x[i]:
+                difference = F32(hi - angle[i])
+                residual = F32(F32(hi - difference) - angle[i])
+                result[i] = F32(difference + F32(residual + lo))
+            else:
+                total = F32(hi + angle[i])
+                residual = F32(F32(hi - total) + angle[i])
+                result[i] = F32(total + F32(residual + lo))
+    result = np.where(y < 0.0, -result, result)
+    return result
+
+
+def reference_atan(value):
+    return mpmath.atan(mpmath.mpf(value))
+
+
+def reference_asin(value):
+    return mpmath.asin(mpmath.mpf(value))
+
+
+def reference_acos(value):
+    return mpmath.acos(mpmath.mpf(value))
+
+
+def inverse_trig_model_grid(count=4001):
+    """Every bucket of the domains, the branch edges and the two ends."""
+    grid = np.linspace(-1.0, 1.0, count).astype(np.float32)
+    near_one = (1.0 - np.exp(np.linspace(np.log(2.0 ** -28), np.log(0.5), 2000))).astype(np.float32)
+    return grid, near_one
+
+
+def atan2_model_grid(seed=0x8A8, count=1500):
+    """Finite pairs across the exponent range, both signs, all four quadrants."""
+    rng = np.random.default_rng(seed)
+    signs_y = rng.choice([-1.0, 1.0], count)
+    signs_x = rng.choice([-1.0, 1.0], count)
+    ys = signs_y * np.exp(rng.uniform(np.log(1e-38), np.log(1e38), count))
+    xs = signs_x * np.exp(rng.uniform(np.log(1e-38), np.log(1e38), count))
+    return ys.astype(np.float32), xs.astype(np.float32)
+
+
+def fit_inverse_trig(verbose=True):
+    """Fit the two polynomials and model the three assembled pipelines."""
+    atan_fit = remez_fit(atan_tail, INVERSE_TRIG_ATAN_DEGREE, mpmath.mpf(0),
+                         mpmath.mpf(INVERSE_TRIG_ATAN_R_MAX) ** 2, 'atan')
+    asin_fit = remez_fit(asin_tail, INVERSE_TRIG_ASIN_DEGREE, mpmath.mpf(0),
+                         mpmath.mpf(INVERSE_TRIG_ASIN_R_MAX) ** 2, 'asin')
+    atan_coefficients = atan_fit['coefficients']
+    asin_coefficients = asin_fit['coefficients']
+    constants = inverse_trig_constants()
+
+    grid, near_one = inverse_trig_model_grid()
+    positive = np.linspace(0.0, 1.0, 4001).astype(np.float32)
+    atan_reference = reference_bits(positive, reference_atan)
+    atan_peak, at_atan, total, exact_atan = score(
+        atan_pipeline(positive, atan_coefficients, constants), atan_reference)
+
+    asin_reference = reference_bits(positive, reference_asin)
+    asin_peak, at_asin, total_asin, exact_asin = score(
+        asin_pipeline(positive, asin_coefficients, constants), asin_reference)
+    asin_near_reference = reference_bits(near_one, reference_asin)
+    near_peak, _, _, _ = score(
+        asin_pipeline(near_one, asin_coefficients, constants), asin_near_reference)
+
+    acos_reference = reference_bits(grid, reference_acos)
+    acos_peak, at_acos, total_acos, exact_acos = score(
+        acos_pipeline(grid, asin_coefficients, constants), acos_reference)
+    acos_near_reference = reference_bits(near_one, reference_acos)
+    near_acos_peak, _, _, _ = score(
+        acos_pipeline(near_one, asin_coefficients, constants), acos_near_reference)
+
+    ys, xs = atan2_model_grid()
+    atan2_peak, at_atan2, total_atan2, exact_atan2 = score(
+        atan2_pipeline(ys, xs, atan_coefficients, constants),
+        reference_bits_pairs(ys, xs))
+
+    if verbose:
+        hi2, lo2 = constants['pi_over_two']
+        hip, lop = constants['pi']
+        hi4, lo4 = constants['pi_over_four']
+        print('inverse trig: pi/2 = %r + %r, pi = %r + %r, pi/4 = %r + %r, split %r (0x%08X)'
+              % (float(hi2), float(lo2), float(hip), float(lop), float(hi4), float(lo4),
+                 float(constants['atan_split']), constants['atan_split_bits']))
+        print('atan: model on %d points of [0, 1]: max %d ULP (%d at max), %.2f %% exact'
+              % (total, atan_peak, at_atan, 100.0 * exact_atan / total))
+        print('asin: model on %d points of [0, 1]: max %d ULP (%d at max), %.2f %% exact; '
+              'near 1: %d ULP'
+              % (total_asin, asin_peak, at_asin, 100.0 * exact_asin / total_asin, near_peak))
+        print('acos: model on %d points of [-1, 1]: max %d ULP (%d at max), %.2f %% exact; '
+              'near 1: %d ULP'
+              % (total_acos, acos_peak, at_acos, 100.0 * exact_acos / total_acos,
+                 near_acos_peak))
+        print('atan2: model on %d pairs: max %d ULP (%d at max), %.2f %% exact'
+              % (total_atan2, atan2_peak, at_atan2, 100.0 * exact_atan2 / total_atan2))
+
+    return {
+        'atan': atan_coefficients,
+        'asin': asin_coefficients,
+        'atan_fit': atan_fit,
+        'asin_fit': asin_fit,
+        'constants': constants,
+        'model_atan': (atan_peak, at_atan, total, 100.0 * exact_atan / total),
+        'model_asin': (asin_peak, at_asin, total_asin, 100.0 * exact_asin / total_asin),
+        'model_acos': (acos_peak, at_acos, total_acos, 100.0 * exact_acos / total_acos),
+        'model_atan2': (atan2_peak, at_atan2, total_atan2, 100.0 * exact_atan2 / total_atan2),
+        'model_asin_near_one': near_peak,
+        'model_acos_near_one': near_acos_peak,
+    }
+
+
+def reference_bits_pairs(ys, xs):
+    """Correctly rounded atan2 for finite pairs, as bit patterns."""
+    out = np.empty(len(ys), dtype=np.uint32)
+    for i, (y, x) in enumerate(zip(ys, xs)):
+        value = mpmath.atan2(mpmath.mpf(float(y)), mpmath.mpf(float(x)))
+        out[i] = F32_QNAN if mpmath.isnan(value) else gr.round_to_f32_bits(value)
+    return out
+
+
+def emit_inverse_trig(lines, meta):
+    atan_peak, at_atan, atan_total, atan_exact = meta['model_atan']
+    asin_peak, at_asin, asin_total, asin_exact = meta['model_asin']
+    acos_peak, at_acos, acos_total, acos_exact = meta['model_acos']
+    atan2_peak, at_atan2, atan2_total, atan2_exact = meta['model_atan2']
+    hi2, lo2 = meta['constants']['pi_over_two']
+    hip, lop = meta['constants']['pi']
+    hi4, lo4 = meta['constants']['pi_over_four']
+    lines.append('/// atan2, asin and acos: the first two-argument golden file, and the')
+    lines.append('/// only header where the constant is part of the answer. `atan` is the')
+    lines.append('/// core of `atan2` and is not shipped alone: the ratio min(|y|, |x|) /')
+    lines.append('/// max(|y|, |x|) is in [0, 1], and above tan(pi/8) the identity')
+    lines.append('/// atan(t) = pi/4 + atan((t-1)/(t+1)) brings the argument back below it,')
+    lines.append('/// so the polynomial is fitted on |u| <= %g rather than on the whole' %
+                 INVERSE_TRIG_ATAN_R_MAX)
+    lines.append('/// unit interval. That reduction is what keeps the sum of coefficient')
+    lines.append('/// renderings off the last point; fitting [0, 1] directly costs a degree')
+    lines.append('/// and measures 3 ULP in the model.')
+    lines.append('///')
+    lines.append('/// `asin` is split at 0.5, where the derivative still behaves: above it')
+    lines.append('/// s = sqrt((1-|x|)/2) brings the polynomial back to [0, 0.5] and the')
+    lines.append('/// answer is pi/2 - 2*asin(s). Near 1 the derivative is unbounded, and')
+    lines.append('/// this is the form that keeps the *relative* error bounded: the sqrt is')
+    lines.append('/// correctly rounded, and the factor of two is exact. `acos` uses the')
+    lines.append('/// same s with the complement of the angle, never `pi/2 - asin` near 1,')
+    lines.append('/// where that subtraction would cancel.')
+    lines.append('///')
+    lines.append('/// The constants are hi + lo pairs of floats: an angle near an axis is')
+    lines.append('/// the constant minus a correction, and one float32 of pi would put its')
+    lines.append('/// own half ULP into every such result. The low word is the float32')
+    lines.append('/// residual of the 40-digit value.')
+    lines.append('///')
+    lines.append('/// Modelled over the assembled pipelines: atan %d ULP on %d points of' %
+                 (atan_peak, atan_total))
+    lines.append('/// [0, 1] (%.2f %% exactly rounded), asin %d ULP (%.2f %% exactly' %
+                 (atan_exact, asin_peak, asin_exact))
+    lines.append('/// rounded, %d ULP near 1), acos %d ULP (%.2f %% exactly rounded,'
+                 % (meta['model_asin_near_one'], acos_peak, acos_exact))
+    lines.append('/// %d ULP near 1), atan2 %d ULP on %d pairs (%.2f %% exactly rounded).'
+                 % (meta['model_acos_near_one'], atan2_peak, atan2_total, atan2_exact))
+    lines.append('/// The declared bounds are the golden measurement, not these models.')
+    lines.append('namespace inverse_trig_coeffs {')
+    lines.append('')
+    lines.append('// pi/2 = hi + lo, pi = hi + lo, pi/4 = hi + lo')
+    lines.append('constexpr float pi_over_two_hi = %s;  // 0x%08X'
+                 % (float_literal(hi2), hex_of(hi2)))
+    lines.append('constexpr float pi_over_two_lo = %s;  // 0x%08X'
+                 % (float_literal(lo2), hex_of(lo2)))
+    lines.append('constexpr float pi_hi = %s;  // 0x%08X'
+                 % (float_literal(hip), hex_of(hip)))
+    lines.append('constexpr float pi_lo = %s;  // 0x%08X'
+                 % (float_literal(lop), hex_of(lop)))
+    lines.append('constexpr float pi_over_four_hi = %s;  // 0x%08X'
+                 % (float_literal(hi4), hex_of(hi4)))
+    lines.append('constexpr float pi_over_four_lo = %s;  // 0x%08X'
+                 % (float_literal(lo4), hex_of(lo4)))
+    lines.append('')
+    lines.append('// The same constants rounded once, where only the final value is used.')
+    lines.append('constexpr float pi = %s;  // 0x%08X'
+                 % (float_literal(F32(float(mpmath.pi))), hex_of(F32(float(mpmath.pi)))))
+    lines.append('constexpr float pi_over_four = %s;  // 0x%08X'
+                 % (float_literal(meta['constants']['pi_over_four_float']),
+                    hex_of(meta['constants']['pi_over_four_float'])))
+    lines.append('constexpr float three_pi_over_four = %s;  // 0x%08X'
+                 % (float_literal(meta['constants']['three_pi_over_four']),
+                    hex_of(meta['constants']['three_pi_over_four'])))
+    lines.append('')
+    lines.append('// atan(t) = pi/4 + atan((t-1)/(t+1)) above tan(pi/8)')
+    lines.append('constexpr float atan_split = %s;  // 0x%08X, tan(pi/8)'
+                 % (float_literal(meta['constants']['atan_split']),
+                    meta['constants']['atan_split_bits']))
+    lines.append('constexpr std::uint32_t atan_split_bits = 0x%08Xu;'
+                 % meta['constants']['atan_split_bits'])
+    lines.append('')
+    lines.append('// atan(x) = x * P(x^2) on |x| <= %g, degree %d'
+                 % (INVERSE_TRIG_ATAN_R_MAX, INVERSE_TRIG_ATAN_DEGREE))
+    for index, value in enumerate(meta['atan']):
+        lines.append('constexpr float atan_%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('// asin(x) = x + x*z*S(z) on |x| <= %g, degree %d'
+                 % (INVERSE_TRIG_ASIN_R_MAX, INVERSE_TRIG_ASIN_DEGREE))
+    for index, value in enumerate(meta['asin']):
+        lines.append('constexpr float asin_%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('}  // namespace inverse_trig_coeffs')
+    lines.append('')
+
+
+# --------------------------------------------------------------------------- #
 # block emission
 # --------------------------------------------------------------------------- #
 
@@ -1547,8 +1939,9 @@ def emit(path, blocks):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=OUT_PATH)
-    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf,trig',
-                        help='comma-separated subset of rsqrt, log, tanh, gelu, erf, trig')
+    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf,trig,inverse_trig',
+                        help='comma-separated subset of rsqrt, log, tanh, gelu, erf, trig, '
+                             'inverse_trig')
     args = parser.parse_args(argv)
 
     mpmath.mp.dps = MP_DPS
@@ -1591,6 +1984,12 @@ def main(argv=None):
         meta = fit_trig()
         block = []
         emit_trig(block, meta)
+        generated.append('\n'.join(block))
+
+    if 'inverse_trig' in wanted:
+        meta = fit_inverse_trig()
+        block = []
+        emit_inverse_trig(block, meta)
         generated.append('\n'.join(block))
 
     emit(args.out, preserved + generated)

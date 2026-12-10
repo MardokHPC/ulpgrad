@@ -354,9 +354,9 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const char* expected[] = {"erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log", "log1p",
-                              "log2", "rsqrt", "sigmoid", "silu", "tanh", "cos", "sin",
-                              "sincos"};
+    const char* expected[] = {"acos", "asin", "atan2", "erf", "erfc", "exp", "exp2", "expm1",
+                              "gelu_tanh", "log", "log1p", "log2", "rsqrt", "sigmoid", "silu",
+                              "tanh", "cos", "sin", "sincos"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -411,12 +411,17 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 17u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 20u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
+        // asin and acos have no real result outside [-1, 1]: their buckets above
+        // |x| = 1 are empty by the domain, and the table says so with 0 points.
+        const bool bounded_domain = function.name == "acos" || function.name == "asin";
         for (const ParsedBound& bucket : function.buckets) {
-            EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
+            if (!bounded_domain) {
+                EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
+            }
             EXPECT_LE(bucket.max_ulp, function.max_ulp)
                 << function.name << " " << bucket.range
                 << ": a bucket declares more than the function it belongs to";
@@ -621,6 +626,42 @@ TEST(TableFreshness, SincosBoundsMatchTheMeasuredJsonPerOutput) {
     SCOPED_TRACE("sincos output 1");
     expect_matches(*second, ulpgrad::sincos_out1_error_bounds,
                    ulpgrad::sincos_out1_error_bounds_count, ulpgrad::sincos_out1_max_ulp);
+}
+
+TEST(TableFreshness, AcosBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "acos");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no acos entry";
+
+    SCOPED_TRACE("acos");
+    expect_matches(*function, ulpgrad::acos_error_bounds, ulpgrad::acos_error_bounds_count,
+                   ulpgrad::acos_max_ulp);
+}
+
+TEST(TableFreshness, AsinBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "asin");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no asin entry";
+
+    SCOPED_TRACE("asin");
+    expect_matches(*function, ulpgrad::asin_error_bounds, ulpgrad::asin_error_bounds_count,
+                   ulpgrad::asin_max_ulp);
+}
+
+TEST(TableFreshness, Atan2BoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "atan2");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no atan2 entry";
+
+    SCOPED_TRACE("atan2");
+    expect_matches(*function, ulpgrad::atan2_error_bounds, ulpgrad::atan2_error_bounds_count,
+                   ulpgrad::atan2_max_ulp);
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {

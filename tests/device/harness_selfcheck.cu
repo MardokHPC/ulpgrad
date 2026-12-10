@@ -2,15 +2,15 @@
 // exact in float32: `y0 = x0 + x1` and `y1 = x0 * x1`.
 //
 // This is not a library function and no bound is declared for it. It exists
-// because the 13 shipped functions take one argument and write one result, so the
-// stride arithmetic that `atan2` (two arguments) and `sincos` (two results) will
-// use would otherwise be untested until the day it is needed. A wrong stride reads
+// because the first shipped functions took one argument and wrote one result, so the
+// stride arithmetic that `atan2` (two arguments) and `sincos` (two results) use
+// would otherwise be untested until the day it is needed. A wrong stride reads
 // the neighbouring point and shows up as a large ULP distance against the
 // committed patterns in tests/data/pair.csv -- the mutation control for the
 // layout, not for the library.
 //
 // It goes through tests/device/harness.h unchanged: the same driver, the same
-// golden-file reader and the same report as the 13 functions.
+// golden-file reader and the same report as the shipped functions.
 //
 // Exit codes: 0 pass, 1 failure, 77 skipped because there is no device.
 //
@@ -45,7 +45,10 @@ __global__ void apply_pair(const float* x, float* y, int n) {
     }
 }
 
-void launch(const float* x, float* y, int n) { apply_pair<<<(n + 255) / 256, 256>>>(x, y, n); }
+void launch(const float* x, float* y, int n, int arity) {
+    (void)arity;  // the fixture is always two-argument
+    apply_pair<<<(n + 255) / 256, 256>>>(x, y, n);
+}
 
 }  // namespace
 
