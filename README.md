@@ -86,6 +86,43 @@ float e = ulpgrad::erf(x);      // 2 ULP, odd, and +-0 in gives +-0 out
 float c = ulpgrad::erfc(x);     // its own fits: `1 - erf` would cancel eight bits at x = 2
 ```
 
+## A complete kernel
+
+[`examples/cuda/gelu.cu`](examples/cuda/gelu.cu) is one compilable file: a grid-stride kernel, a
+`double` reference, and the maximum ULP printed next to the bound the header declares — so the number
+you read on your card and the number in `tables.h` are compared by the program, not by you. It is
+GELU because `gelu_tanh` is one call per element and the function whose 4 ULP costs the most to hold
+(softmax is `exp2` with the max subtraction left to the caller, as above).
+
+```cpp
+// examples/cuda/gelu.cu: the kernel, nothing else
+__global__ void gelu_kernel(const float* in, float* out, int n) {
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x) {
+        out[i] = ulpgrad::gelu_tanh(in[i]);
+    }
+}
+```
+
+```bash
+# from the repository root; -arch is your card
+nvcc -arch=sm_75 -std=c++17 -O2 -I include examples/cuda/gelu.cu -o gelu
+./gelu
+```
+
+`examples/cuda/run.bat` is the same two lines on Windows, with the toolchain discovered instead of
+assumed. One million points uniform on `[-16, 16)`, RTX 2060 SUPER (sm_75), CUDA 12.6.20, MSVC 14.44:
+
+```text
+ulpgrad::gelu_tanh on 1048576 points, uniform on [-16, 16)
+  device            NVIDIA GeForce RTX 2060 SUPER, compute 7.5
+  declared bound    4 ULP (ulpgrad::gelu_tanh_max_ulp, generated)
+  max ULP observed  3 at x = -5.00650215  ulpgrad 0xB46B8190  reference 0xB46B8193
+  exactly rounded   82.63 %
+  result            PASS (3 <= 4)
+```
+
+That `3` belongs to this sample; the bound is the `4`, and it is the number the table ships.
+
 ## Integration
 
 ### Option A: add_subdirectory
@@ -416,7 +453,10 @@ ulpgrad/
 │   ├── error-tables.md       # generated: the table a human reads
 │   └── ftz.md                # -ftz=true: the measurement, the recipe, the test
 ├── examples/
-│   └── alpaka/               # the adapter's example: `exp` and `log`, bits printed
+│   ├── alpaka/               # the adapter's example: `exp` and `log`, bits printed
+│   └── cuda/
+│       ├── gelu.cu           # one kernel, a double reference, the max ULP printed
+│       └── run.bat           # Windows: build it and run it on the local card
 ├── experiments/
 │   ├── m0_exp/               # host measurement: fit, reference, harness, report
 │   ├── m0_gpu/               # device measurement: throughput, ULP, parity, SASS, report
