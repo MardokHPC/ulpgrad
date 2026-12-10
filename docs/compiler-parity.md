@@ -1,0 +1,176 @@
+# Compiler parity: GCC x nvcc
+
+The library claims the same bits on the CPU and on the GPU. That claim is a
+measurement, and a measurement is only worth something with the pair of
+compilers it was taken on written next to it. This page records the pair the
+consumer model uses -- host GCC with its flags, device nvcc with its defaults --
+the run that answered it, and the audit of every free product in the headers
+that the answer depends on.
+
+## The claim, per pair of compilers
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc, CUDA 12.6, `sm_75` | 0 mismatch on 112,813 points: the run `README.md` cites from the device check, taken before this page |
+| **GCC 15.2.0, `-O3 -march=native -ffp-contract=off`** | **nvcc 12.4.131, `sm_75`, `-ftz=false -fmad=true`** | **0 mismatch on 112,813 points, below** |
+| GCC 15.2.0, same flags | MSVC 35229 (host against host) | 0 mismatch on 112,813 points |
+
+The third row is not a device claim: it is the one that says the two CPU
+compilers agree with each other, which is what makes the first two rows one fact
+about the library rather than two facts about two builds -- and the second and
+third together carry the first by transitivity on the same sample.
+
+## The run
+
+One process, in WSL2: nvcc compiles the device code, and the host half of the
+same translation unit goes through GCC with the flags the consumer uses.
+
+```bash
+nvcc -arch=sm_75 -std=c++17 -O2 \
+     --compiler-options "-O3 -march=native -ffp-contract=off" \
+     -I include -o exp_smoke tests/device/exp_smoke.cu
+./exp_smoke data/reference
+```
+
+Output, unedited:
+
+```text
+reference: data/reference, 112813 points in 13 golden files
+parity: host against device, bit for bit, every function on every point
+bound: device against the mpmath reference, declared bound from tables.h
+erf    parity 112813 points, 0 mismatch  |  bound  10956 points (+3 NaN), max 2 ulp (bound 2)  ok
+erfc   parity 112813 points, 0 mismatch  |  bound  12054 points (+3 NaN), max 3 ulp (bound 3)  ok
+exp    parity 112813 points, 0 mismatch  |  bound   9331 points (+3 NaN), max 1 ulp (bound 1)  ok
+exp2   parity 112813 points, 0 mismatch  |  bound   7917 points (+3 NaN), max 1 ulp (bound 1)  ok
+expm1  parity 112813 points, 0 mismatch  |  bound  10646 points (+3 NaN), max 1 ulp (bound 1)  ok
+gelu_tanh  parity 112813 points, 0 mismatch  |  bound   9157 points (+3 NaN), max 4 ulp (bound 4)  ok
+log    parity 112813 points, 0 mismatch  |  bound   7969 points (+244 NaN), max 1 ulp (bound 1)  ok
+log2   parity 112813 points, 0 mismatch  |  bound   7969 points (+244 NaN), max 1 ulp (bound 1)  ok
+log1p  parity 112813 points, 0 mismatch  |  bound   7005 points (+7 NaN), max 1 ulp (bound 1)  ok
+rsqrt  parity 112813 points, 0 mismatch  |  bound   7829 points (+244 NaN), max 1 ulp (bound 1)  ok
+sigmoid  parity 112813 points, 0 mismatch  |  bound   6992 points (+3 NaN), max 2 ulp (bound 2)  ok
+silu   parity 112813 points, 0 mismatch  |  bound   6992 points (+3 NaN), max 2 ulp (bound 2)  ok
+tanh   parity 112813 points, 0 mismatch  |  bound   7230 points (+3 NaN), max 2 ulp (bound 2)  ok
+PASS: 13 of 13 functions within parity and bound
+```
+
+1,466,569 bit comparisons (13 functions on the union of the 112,813 points), none
+different. The environment is recorded because the answer depends on it: Ubuntu
+26.04.1 in WSL2, CUDA 12.4.131, GCC 15.2.0-16ubuntu1 as the host compiler of
+nvcc, `cicc -ftz=0 -prec_div=1 -prec_sqrt=1 -fmad=1` as the device flags, an RTX
+2060 SUPER (`sm_75`, driver 610.88) on an i7-8700K.
+
+## The audit: 14 products, none contracted
+
+`-ffp-contract=off` is not what keeps the host and the device equal. It only
+tells the host compiler not to fuse, and each free product in the headers is
+still a place where the two compilers are allowed to differ. There are 14
+`*` operators on `float` in the headers; 3 of them are already inside a fused
+operation, and the other 11 are listed here with the reason they are not.
+
+| site | product | why it is not `ULPGRAD_FMA` |
+|---|---|---|
+| `detail/bits.h` | none | `scale_by_pow2` works on the bit pattern: no `fp32` multiply in the subnormal path |
+| `exp.h:24`, `exp.h:56`, `exp.h:92` | `x * inv_ln2` | argument of `round_to_nearest_even`: a call, so there is no addend to fuse with |
+| `exp.h:37` | `factor * y` | argument of `scale_by_pow2`, which is bit-level |
+| `log.h:65`, `log.h:120` | `z = s * s` | feeds the Horner chain as a multiplicand; a product needs an adjacent addend to be contracted with, and there is none |
+| `log.h:72`, `log.h:131` | `two_s * z` | inside `ULPGRAD_FMA(..., 0.0f)`: already pinned |
+| `rsqrt.h:44` | `half = 0.5f * m` | exact by the exponent, a power of two changes no bit of the significand |
+| `rsqrt.h:47` | `square = y * y` | multiplicand of the Newton step; no adjacent addend |
+| `tanh.h:28` | `square = x * x` | same, in the polynomial branch |
+| `tanh.h:34` | `x * square` | inside `ULPGRAD_FMA(..., tail, x)`: already pinned |
+| `tanh.h:37` | `x * two_log2_e` | argument of `exp2`: a call |
+| `sigmoid.h`, `silu.h` | none | both are a division and an `fma`, no product at all |
+| `gelu.h` | none | not one `*` operator on a float: every product is written as an argument of `ULPGRAD_FMA` |
+| `erf.h:111` | `x * p` | the return value, no adjacent addend -- and pinning it would be wrong, see below |
+
+The table above is an argument. The measurement behind it is a probe: the same
+translation unit, host only, compiled four ways, all 112,813 points dumped and
+diffed. The dumper is a session artifact of about 60 lines that calls each
+function on each golden input and prints `name input_bits output_bits`; it is not
+in the repository, so this paragraph records its result rather than handing over
+a file to run. The same translation unit is the committed
+`tests/device/exp_smoke.cu`, whose host half does the same thing.
+
+```bash
+g++ -std=c++17 -O3 -march=native -ffp-contract={off,on,fast} -I include -o dump dump_bits.cpp
+./dump data/reference > bits_{off,on,fast}.txt
+```
+
+- `off`, `on`, `fast` and the default (`-O3 -march=native` with no flag) produce
+  **identical bits** on all 112,813 points.
+- Their disassembly is identical too, and all four contain the same 185 `vfmadd`
+  instructions: they are the `std::fmaf` calls being inlined, not contractions.
+- MSVC's dump of the same points is identical to GCC's, so the two CPU
+  compilers do not disagree anywhere on the sample either. The committed
+  evidence for that is `data/error-bounds.json` against
+  `data/error-bounds-gcc.json`: every `max_ulp`, every bucket bound, every
+  bucket's `worst_input` and every `exactly_rounded_pct` is the same number in
+  both, which a single differing bit anywhere in the sample would move.
+
+GCC therefore contracts nothing here, with contraction enabled, on this target.
+That is the fact that makes `tables.h` able to declare one number for both.
+
+### Why `erf.h:111` stays a bare product
+
+`erf(x) = x * P(x^2)` relies on the sign of a zero riding on the product:
+`tests/test_special_cases.cpp:460` requires `erf(-0) == -0`. Pinning it with the
+usual `ULPGRAD_FMA(x, p, 0.0f)` would round `-0 * p + 0` to `+0`, and the test
+would fail. Measured, not assumed:
+
+```text
+(-0.0f) * p               = 0x80000000
+std::fmaf(-0.0f, p, 0.0f) = 0x00000000
+```
+
+A product whose addend is zero is only value-neutral when the product cannot be
+a signed zero, which is exactly why the pins in `gelu.h` are safe and this one
+would not be.
+
+## Mutation control
+
+A parity test that passes because it compares nothing looks the same as a parity
+test that passes. The control: a scratch copy of the tree, one product unpinned,
+the same command.
+
+`gelu.h` loses the pin on `b_hi * x2`, which leaves `u = 1.0f + p` as a free
+product adjacent to an addition -- the exact shape nvcc contracts and GCC with
+`-ffp-contract=off` does not.
+
+| tree | result |
+|---|---|
+| scratch copy, unmodified | exit 0, `PASS: 13 of 13` |
+| scratch copy, `p = b_hi * x2` | exit 1, **5,071 of 112,813 points differ** on `gelu_tanh`, device up to **119 ulp** from the reference against a declared bound of 4 |
+
+The first five, as the harness prints them:
+
+```text
+PARITY  gelu_tanh x=0xBFA3E6A4 host=0xBE039A1C device=0xBE039A1D
+PARITY  gelu_tanh x=0xBF11D9AE host=0xBE25F735 device=0xBE25F734
+PARITY  gelu_tanh x=0xBF9FA901 host=0xBE07CB1B device=0xBE07CB1A
+PARITY  gelu_tanh x=0xBF97B4EC host=0xBE0F6307 device=0xBE0F6308
+PARITY  gelu_tanh x=0xBF82093D host=0xBE213CB6 device=0xBE213CB5
+```
+
+The other twelve functions stayed at 0 mismatch in the mutated tree, which is
+what a mutation control is for: it breaks the function that was touched and
+nothing else.
+
+## What this does not prove
+
+- **The sample, not the domain.** 112,813 points are a sample of `float32`, not
+  a proof over it. A point no golden file contains can still differ, and no
+  argument here rules it out; the same sentence applies to the bound itself.
+- **One CPU.** `-march=native` on an i7-8700K means FMA3 present and AVX-512
+  absent. Another microarchitecture is another build, and its effects are
+  measurable but not guaranteed from here.
+- **One device architecture.** `sm_75`, CUDA 12.4.131, driver 610.88. A different
+  `cicc` emits different instructions for the same source; a new CUDA version is
+  a re-measurement, not a re-read.
+- **`-ftz=false` on the device.** This is nvcc's default and the one these
+  numbers were taken with. Under `-ftz=true` the device flushes subnormals and
+  the parity table does not apply: that is the M5 measurement, not this one.
+- **Add a compiler, re-derive.** The declared bound is the maximum over the
+  compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
+  not promised the number in `tables.h`, and the way to change that is to commit
+  its measurement and regenerate.

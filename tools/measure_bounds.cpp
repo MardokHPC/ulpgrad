@@ -279,27 +279,58 @@ double percentage(long long part, long long whole) {
     return 100.0 * static_cast<double>(part) / static_cast<double>(whole);
 }
 
-const char* compiler_name() {
+// The identity every measurement carries into data/error-bounds*.json. The MSVC
+// form is the one the committed canonical measurement already contains, so a
+// re-run on the same toolset reproduces it byte for byte.
+std::string compiler_description() {
 #if defined(_MSC_VER)
-    return "MSVC";
+    return "MSVC " + std::to_string(_MSC_FULL_VER % 100000);
 #elif defined(__clang__)
-    return "Clang";
+    return "Clang " + std::to_string(__clang_major__ * 100 + __clang_minor__);
 #elif defined(__GNUC__)
-    return "GCC";
+    return "GCC " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__) + "." +
+           std::to_string(__GNUC_PATCHLEVEL__);
 #else
     return "unknown";
 #endif
 }
 
-int compiler_version() {
-#if defined(_MSC_VER)
-    return static_cast<int>(_MSC_FULL_VER % 100000);
-#elif defined(__clang__)
-    return __clang_major__ * 100 + __clang_minor__;
-#elif defined(__GNUC__)
-    return __GNUC__ * 100 + __GNUC_MINOR__;
+#if !defined(_WIN32)
+// /proc/cpuinfo, "model name". A measurement without the CPU it ran on cannot be
+// reproduced or explained, and PROCESSOR_IDENTIFIER exists only on Windows.
+std::string cpu_model_name() {
+    std::ifstream stream("/proc/cpuinfo");
+    std::string line;
+    while (std::getline(stream, line)) {
+        const std::size_t at = line.find("model name");
+        if (at == std::string::npos) {
+            continue;
+        }
+        const std::size_t colon = line.find(':', at);
+        if (colon == std::string::npos) {
+            continue;
+        }
+        std::size_t begin = colon + 1;
+        while (begin < line.size() && (line[begin] == ' ' || line[begin] == '\t')) {
+            ++begin;
+        }
+        std::size_t end = line.size();
+        while (end > begin && (line[end - 1] == '\r' || line[end - 1] == ' ' ||
+                               line[end - 1] == '\t')) {
+            --end;
+        }
+        return line.substr(begin, end - begin);
+    }
+    return "unknown";
+}
+#endif
+
+std::string cpu_name() {
+#if defined(_WIN32)
+    const char* cpu = std::getenv("PROCESSOR_IDENTIFIER");
+    return (cpu != nullptr) ? cpu : "unknown";
 #else
-    return 0;
+    return cpu_model_name();
 #endif
 }
 
@@ -328,7 +359,7 @@ const char* architecture() {
 }
 
 void emit_json(FILE* out, const std::vector<Measurement>& measurements) {
-    const char* cpu = std::getenv("PROCESSOR_IDENTIFIER");
+    const std::string cpu = cpu_name();
     std::fprintf(out, "{\n");
     std::fprintf(out, "  \"schema\": 1,\n");
     std::fprintf(out, "  \"generated_by\": \"tools/measure_bounds.cpp\",\n");
@@ -336,8 +367,8 @@ void emit_json(FILE* out, const std::vector<Measurement>& measurements) {
     std::fprintf(out, "  \"machine\": {\n");
     std::fprintf(out, "    \"os\": \"%s\",\n", os_name());
     std::fprintf(out, "    \"arch\": \"%s\",\n", architecture());
-    std::fprintf(out, "    \"cpu\": \"%s\",\n", (cpu != nullptr) ? cpu : "unknown");
-    std::fprintf(out, "    \"compiler\": \"%s %d\"\n", compiler_name(), compiler_version());
+    std::fprintf(out, "    \"cpu\": \"%s\",\n", cpu.c_str());
+    std::fprintf(out, "    \"compiler\": \"%s\"\n", compiler_description().c_str());
     std::fprintf(out, "  },\n");
     std::fprintf(out, "  \"functions\": [\n");
     for (std::size_t f = 0; f < measurements.size(); ++f) {

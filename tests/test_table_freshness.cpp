@@ -125,8 +125,8 @@ void expect_matches(const ParsedFunction& parsed, const ulpgrad::ErrorBound* bou
     }
 }
 
-std::vector<ParsedFunction> load(std::string* error) {
-    return read_json(std::string(ULPGRAD_TEST_DATA_DIR) + "/error-bounds.json", error);
+std::vector<ParsedFunction> load(const std::string& path, std::string* error) {
+    return read_json(path, error);
 }
 
 // Look up by name, never by position: the JSON grows by one record per shipped
@@ -139,6 +139,75 @@ const ParsedFunction* find(const std::vector<ParsedFunction>& functions, const c
         }
     }
     return nullptr;
+}
+
+// ----------------------------------------------------------------------------- //
+// The declared bound is the maximum over the compilers measured
+// ----------------------------------------------------------------------------- //
+
+// One file per measured compiler, canonical first. tools/gen_table.py folds them
+// the same way and writes the result into tables.h, so a hand-edited bound fails
+// here instead of shipping.
+constexpr const char* kMeasurements[] = {"error-bounds.json", "error-bounds-gcc.json"};
+constexpr int kMeasurementCount = static_cast<int>(sizeof kMeasurements / sizeof kMeasurements[0]);
+
+// Folds `other` into `base`, keeping the worse bound at every level. The two must
+// describe the same sample: the golden files are committed, so a point count that
+// differs means the numbers were not measured on the same inputs, and the maximum
+// of two bounds taken on different inputs is a bound on nothing.
+bool merge_into(std::vector<ParsedFunction>* base, const std::vector<ParsedFunction>& other,
+                const char* other_name, std::string* error) {
+    if (base->size() != other.size()) {
+        *error = std::string(other_name) + " has " + std::to_string(other.size()) +
+                 " functions, the canonical measurement has " + std::to_string(base->size());
+        return false;
+    }
+    for (ParsedFunction& into : *base) {
+        const ParsedFunction* from = find(other, into.name.c_str());
+        if (from == nullptr) {
+            *error = std::string(other_name) + " has no " + into.name + " entry";
+            return false;
+        }
+        if (into.buckets.size() != from->buckets.size()) {
+            *error = std::string(other_name) + ": " + into.name + " has " +
+                     std::to_string(from->buckets.size()) + " buckets, the canonical has " +
+                     std::to_string(into.buckets.size());
+            return false;
+        }
+        for (std::size_t i = 0; i < into.buckets.size(); ++i) {
+            const ParsedBound& theirs = from->buckets[i];
+            if (into.buckets[i].range != theirs.range || into.buckets[i].points != theirs.points) {
+                *error = std::string(other_name) + ": " + into.name + " bucket " +
+                         into.buckets[i].range + " was not measured on the same sample";
+                return false;
+            }
+            if (theirs.max_ulp > into.buckets[i].max_ulp) {
+                into.buckets[i].max_ulp = theirs.max_ulp;
+            }
+        }
+        if (from->max_ulp > into.max_ulp) {
+            into.max_ulp = from->max_ulp;
+        }
+    }
+    return true;
+}
+
+std::vector<ParsedFunction> load_merged(std::string* error) {
+    const std::string directory = ULPGRAD_TEST_DATA_DIR;
+    std::vector<ParsedFunction> merged = load(directory + "/" + kMeasurements[0], error);
+    if (!error->empty()) {
+        return merged;
+    }
+    for (int i = 1; i < kMeasurementCount; ++i) {
+        const std::vector<ParsedFunction> other = load(directory + "/" + kMeasurements[i], error);
+        if (!error->empty()) {
+            return std::vector<ParsedFunction>();
+        }
+        if (!merge_into(&merged, other, kMeasurements[i], error)) {
+            return std::vector<ParsedFunction>();
+        }
+    }
+    return merged;
 }
 
 // ----------------------------------------------------------------------------- //
@@ -271,7 +340,7 @@ std::vector<BenchRow> read_readme_benchmarks(std::string* error) {
 
 TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const char* expected[] = {"erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log", "log1p",
                               "log2", "rsqrt", "sigmoid", "silu", "tanh"};
@@ -282,9 +351,29 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     }
 }
 
+TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
+    // The declared bound is a maximum over the files in kMeasurements, so a
+    // missing or short file would quietly turn it back into a one-compiler
+    // number: every test below would still pass, on the measurement that is left.
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    EXPECT_EQ(functions.size(), 13u) << "a compiler measurement is missing or has fewer "
+                                        "functions than the canonical one";
+    for (const ParsedFunction& function : functions) {
+        EXPECT_EQ(function.buckets.size(), 8u) << function.name;
+        for (const ParsedBound& bucket : function.buckets) {
+            EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
+            EXPECT_LE(bucket.max_ulp, function.max_ulp)
+                << function.name << " " << bucket.range
+                << ": a bucket declares more than the function it belongs to";
+        }
+    }
+}
+
 TEST(TableFreshness, ErfBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "erf");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no erf entry";
@@ -296,7 +385,7 @@ TEST(TableFreshness, ErfBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, ErfcBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "erfc");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no erfc entry";
@@ -308,7 +397,7 @@ TEST(TableFreshness, ErfcBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, ExpBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "exp");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no exp entry";
@@ -320,7 +409,7 @@ TEST(TableFreshness, ExpBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, Exp2BoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "exp2");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no exp2 entry";
@@ -332,7 +421,7 @@ TEST(TableFreshness, Exp2BoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, Expm1BoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "expm1");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no expm1 entry";
@@ -344,7 +433,7 @@ TEST(TableFreshness, Expm1BoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, GeluTanhBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "gelu_tanh");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no gelu_tanh entry";
@@ -356,7 +445,7 @@ TEST(TableFreshness, GeluTanhBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, LogBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "log");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no log entry";
@@ -368,7 +457,7 @@ TEST(TableFreshness, LogBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, Log2BoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "log2");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no log2 entry";
@@ -380,7 +469,7 @@ TEST(TableFreshness, Log2BoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, Log1pBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "log1p");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no log1p entry";
@@ -392,7 +481,7 @@ TEST(TableFreshness, Log1pBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, TanhBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "tanh");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no tanh entry";
@@ -404,7 +493,7 @@ TEST(TableFreshness, TanhBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, RsqrtBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "rsqrt");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no rsqrt entry";
@@ -416,7 +505,7 @@ TEST(TableFreshness, RsqrtBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, SigmoidBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "sigmoid");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no sigmoid entry";
@@ -428,7 +517,7 @@ TEST(TableFreshness, SigmoidBoundsMatchTheMeasuredJson) {
 
 TEST(TableFreshness, SiluBoundsMatchTheMeasuredJson) {
     std::string error;
-    const std::vector<ParsedFunction> functions = load(&error);
+    const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const ParsedFunction* function = find(functions, "silu");
     ASSERT_NE(function, nullptr) << "data/error-bounds.json has no silu entry";

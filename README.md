@@ -139,10 +139,11 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ## Error table
 
 The shipped table is [`docs/error-tables.md`](docs/error-tables.md), generated from
-`data/error-bounds.json`, which is a real run of the headers in this repository against the golden
-reference in `data/reference/`. `ulpgrad::exp_max_ulp`, `ulpgrad::exp2_max_ulp` and
-`ulpgrad::rsqrt_max_ulp` in `include/ulpgrad/tables.h` are that same number, and
-`tests/test_table_freshness.cpp` fails if the header and the JSON disagree.
+`data/error-bounds.json` and `data/error-bounds-gcc.json`, which are real runs of the headers in this
+repository against the golden reference in `data/reference/`. `ulpgrad::exp_max_ulp`,
+`ulpgrad::exp2_max_ulp` and `ulpgrad::rsqrt_max_ulp` in `include/ulpgrad/tables.h` are that same
+number -- the maximum over the two compilers -- and `tests/test_table_freshness.cpp` fails if the
+header and either measurement disagree.
 
 | Function | Points | Max ULP | Exactly rounded | Worst bucket |
 |---|---|---:|---:|---:|
@@ -333,13 +334,14 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   device check on Ubuntu.
 - **The declared bound is a test.** `tests/test_exp.cpp` reads the committed golden reference and fails
   if the measured maximum exceeds the number in `tables.h`; `tests/test_table_freshness.cpp` fails if
-  the header and `data/error-bounds.json` disagree. Editing either by hand breaks the build.
-- **The declared bound is per compiler, and the table will carry the maximum.** `data/error-bounds.json`
-  records the measurement `tables.h` is generated from, and today that is one compiler: MSVC 35229 on
-  Windows x64. A consumer who builds with GCC is therefore not promised a number measured on GCC, and
-  the README says so instead of implying otherwise. The policy is the maximum over every compiler the
-  library is measured with, with each measurement committed next to the canonical one; adding the GCC
-  measurement and re-deriving `tables.h` from that maximum is the next step of the current phase.
+  the header and either committed measurement disagree. Editing any of them by hand breaks the build.
+- **The declared bound is per compiler, and the table carries the maximum.** `data/error-bounds.json`
+  is the MSVC 35229 measurement on Windows x64; `data/error-bounds-gcc.json` is GCC 15.2.0 on Linux
+  x64, built with the flags the consumer model uses (`-O3 -march=native -ffp-contract=off`). `tables.h`
+  holds the maximum of the two, per function and per bucket, so a consumer is never promised a number
+  that holds only on the compiler we happened to run. On the committed sample the two agree at every
+  point, which is a measurement and not the mechanism: adding a compiler means committing its
+  measurement next to these two and re-deriving the table from the maximum.
 - The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath`, with an
   explicit single rounding to `float32` — not a cast through `double`, which would double round.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
@@ -407,9 +409,11 @@ ulpgrad/
 ├── cmake/
 │   └── ulpgrad-config.cmake.in
 ├── data/
-│   ├── error-bounds.json     # generated: the measured numbers the table is built from
+│   ├── error-bounds.json     # generated: the MSVC measurement the table is built from
+│   ├── error-bounds-gcc.json # generated: the GCC measurement, same sample
 │   └── reference/            # golden float32 reference: one CSV per function
 ├── docs/
+│   ├── compiler-parity.md    # GCC x nvcc: the parity run and the product audit
 │   └── error-tables.md       # generated: the table a human reads
 ├── experiments/
 │   ├── m0_exp/               # host measurement: fit, reference, harness, report
