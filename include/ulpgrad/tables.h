@@ -192,6 +192,24 @@ constexpr ErrorBound gelu_tanh_error_bounds[] = {
 
 constexpr int gelu_tanh_error_bounds_count = 8;
 
+// Declared bound for hypot, 20,339 points, 85.68% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int hypot_max_ulp = 2;
+
+constexpr ErrorBound hypot_error_bounds[] = {
+    {"[0, 1)", 2, 9291LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 2, 1266LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[2, 4)", 2, 131LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[4, 8)", 1, 48LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 79LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 63LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 110LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 2, 9351LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int hypot_error_bounds_count = 8;
+
 // Declared bound for log, 7,969 points, 94.47% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp

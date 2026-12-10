@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7 and M8 sections at the end carry the same two pairs to nineteen functions and
-173,051 points.
+M7, M8 and M9 sections at the end carry the same two pairs to twenty functions and
+193,441 points.
 
 | host | device | result |
 |---|---|---|
@@ -208,9 +208,33 @@ remaining multiplications are exact by construction — `(1-|x|)·0.5` after a
 Sterbenz subtraction, and `a + a`, a doubling. The square root is the correctly
 rounded one of the toolchain (`sqrtf` on the device, `std::sqrt` on the host).
 
+## M9: hypot
+
+The sample is twenty golden files and 193,441 points since M9, and the same two
+pairs were run on it. `hypot` is the second two-argument row, so it runs on the
+two uploaded columns exactly as `atan2` does:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 193,441 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 193,441 points |
+
+The parity rows sum to 3,454,679 bit comparisons per pair (every output on every
+golden point of every arity-matching file: `atan2` and `hypot` each run on both
+two-argument files, and `sincos` counts its two results twice), and the two
+committed measurements are identical per record again — `max_ulp`, every bucket,
+every `worst_input`, `exactly_rounded_pct` — with `hypot` at 2 ULP on both
+compilers and the same worst input `0xE24D441E 0xE375BE91`. The audit gains one
+free product in `hypot.h` and pins it: `ULPGRAD_FMA(ratio, ratio, 1.0f)` is the
+single rounding of `1 + r²`, and leaving it as `ratio*ratio` plus an add would
+have given the device an `fma` the host does not emit. The product `a·sqrt(...)`
+is not a bare multiply either: it is `multiply_scaled`, which forms the
+significands in `[1, 4)` and applies the power of two on the bit pattern, so there
+is nothing for the compiler to contract and nothing for `-ftz=true` to flush.
+
 ## What this does not prove
 
-- **The sample, not the domain.** 173,051 points are a sample of `float32`, not
+- **The sample, not the domain.** 193,441 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself.
 - **One CPU.** `-march=native` on an i7-8700K means FMA3 present and AVX-512

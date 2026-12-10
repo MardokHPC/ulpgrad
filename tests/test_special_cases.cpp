@@ -1,6 +1,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
@@ -47,6 +48,7 @@ static_assert(noexcept(ulpgrad::cos(1.0f)), "cos cannot fail, so it cannot throw
 static_assert(noexcept(ulpgrad::asin(1.0f)), "asin cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::acos(1.0f)), "acos cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atan2(1.0f, 1.0f)), "atan2 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::hypot(1.0f, 1.0f)), "hypot cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -644,4 +646,34 @@ TEST(InverseTrig, SubnormalArgumentsAreNotFlushed) {
                 kMinSubnormal | 0x80000000u);
     expect_bits(ulpgrad::atan2(1.0f, from_bits(kMinSubnormal)), 0x3FC90FDBu);
     expect_bits(ulpgrad::atan2(1.0f, from_bits(kMinSubnormal | 0x80000000u)), 0x3FC90FDBu);
+}
+
+// ----------------------------------------------------------------------------- //
+// hypot
+// ----------------------------------------------------------------------------- //
+
+TEST(Hypot, ZerosAndInfinitiesFollowTheLimits) {
+    // The result is never negative, and both zeros of both arguments land on +0.
+    expect_bits(ulpgrad::hypot(0.0f, 0.0f), kPosZero);
+    expect_bits(ulpgrad::hypot(from_bits(kNegZero), from_bits(kNegZero)), kPosZero);
+    expect_bits(ulpgrad::hypot(0.0f, from_bits(kNegZero)), kPosZero);
+    // One infinite argument saturates, and it wins over a NaN: IEEE 754-2019 9.2.
+    expect_bits(ulpgrad::hypot(from_bits(kPosInf), from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::hypot(from_bits(kNegInf), from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::hypot(from_bits(kPosInf), from_bits(kQuietNan)), kPosInf);
+    expect_bits(ulpgrad::hypot(from_bits(kQuietNan), from_bits(kNegInf)), kPosInf);
+    // And a NaN against a real argument keeps the payload it carries.
+    expect_bits(ulpgrad::hypot(from_bits(kQuietNan), 1.0f), kQuietNan);
+    expect_bits(ulpgrad::hypot(1.0f, from_bits(kQuietNan)), kQuietNan);
+}
+
+TEST(Hypot, TheLargestFiniteArgumentsOverflowOnlyWhereTheReferenceDoes) {
+    // x*x overflows for both of these, but the answer does not: FLT_MAX/sqrt(2)
+    // squared is still inside the range, and FLT_MAX squared is not.
+    expect_bits(ulpgrad::hypot(from_bits(kLargestFinite), 0.0f), kLargestFinite);
+    expect_bits(ulpgrad::hypot(from_bits(kLargestFinite), from_bits(kLargestFinite)), kPosInf);
+    expect_bits(ulpgrad::hypot(from_bits(kLargestFinite), from_bits(kMinSubnormal)),
+                kLargestFinite);
+    // 2^126 on both sides is 2^126*sqrt(2), which is still finite.
+    expect_bits(ulpgrad::hypot(from_bits(0x7E52A60Au), from_bits(0x7E52A60Au)), 0x7E94F378u);
 }

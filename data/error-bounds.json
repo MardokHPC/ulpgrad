@@ -270,6 +270,32 @@
       ]
     },
     {
+      "name": "hypot",
+      "output": 0,
+      "arity": 2,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 20390,
+      "measured_points": 20339,
+      "nan_inputs": 51,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 2,
+      "worst_input": "0xE24D441E 0xE375BE91",
+      "exactly_rounded_pct": 85.68,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 2, "points": 9291, "exactly_rounded_pct": 83.44, "worst_input": "0xB99403B5 0x3B6CBA42"},
+        {"range": "[1, 2)", "max_ulp": 2, "points": 1266, "exactly_rounded_pct": 97.79, "worst_input": "0xBFF48F23 0x3EEE6993"},
+        {"range": "[2, 4)", "max_ulp": 2, "points": 131, "exactly_rounded_pct": 84.73, "worst_input": "0xBC9A70F2 0xC073D50A"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 48, "exactly_rounded_pct": 85.42, "worst_input": "0x3F8874EA 0xC0ED6004"},
+        {"range": "[8, 16)", "max_ulp": 1, "points": 79, "exactly_rounded_pct": 88.61, "worst_input": "0x407D6E59 0x4108E10A"},
+        {"range": "[16, 32)", "max_ulp": 1, "points": 63, "exactly_rounded_pct": 73.02, "worst_input": "0xC085BDA9 0x41C2ED5A"},
+        {"range": "[32, 64)", "max_ulp": 1, "points": 110, "exactly_rounded_pct": 80.91, "worst_input": "0xC19FD7F6 0x4213A447"},
+        {"range": "[64, inf)", "max_ulp": 2, "points": 9351, "exactly_rounded_pct": 86.41, "worst_input": "0xE24D441E 0xE375BE91"}
+      ]
+    },
+    {
       "name": "log",
       "output": 0,
       "arity": 1,

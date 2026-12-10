@@ -355,8 +355,8 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const char* expected[] = {"acos", "asin", "atan2", "erf", "erfc", "exp", "exp2", "expm1",
-                              "gelu_tanh", "log", "log1p", "log2", "rsqrt", "sigmoid", "silu",
-                              "tanh", "cos", "sin", "sincos"};
+                              "gelu_tanh", "hypot", "log", "log1p", "log2", "rsqrt", "sigmoid",
+                              "silu", "tanh", "cos", "sin", "sincos"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -411,7 +411,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 20u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 21u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -662,6 +662,18 @@ TEST(TableFreshness, Atan2BoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("atan2");
     expect_matches(*function, ulpgrad::atan2_error_bounds, ulpgrad::atan2_error_bounds_count,
                    ulpgrad::atan2_max_ulp);
+}
+
+TEST(TableFreshness, HypotBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "hypot");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no hypot entry";
+
+    SCOPED_TRACE("hypot");
+    expect_matches(*function, ulpgrad::hypot_error_bounds, ulpgrad::hypot_error_bounds_count,
+                   ulpgrad::hypot_max_ulp);
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {

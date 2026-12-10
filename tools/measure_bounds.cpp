@@ -33,6 +33,7 @@
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
 #include "ulpgrad/gelu.h"
+#include "ulpgrad/hypot.h"
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/rsqrt.h"
@@ -73,6 +74,7 @@ constexpr struct {
     {"exp2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp2(in[0]); }},
     {"expm1", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::expm1(in[0]); }},
     {"gelu_tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::gelu_tanh(in[0]); }},
+    {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); }},
     {"log", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log(in[0]); }},
     {"log1p", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log1p(in[0]); }},
     {"log2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log2(in[0]); }},

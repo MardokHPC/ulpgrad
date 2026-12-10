@@ -1,4 +1,4 @@
-// The 19 shipped functions on the device, measured against the golden reference.
+// The shipped functions on the device, measured against the golden reference.
 //
 // The driver -- one golden file per function, host against device bit for bit, the
 // device against the mpmath reference, the declared bound read from the generated
@@ -27,6 +27,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
@@ -86,6 +87,8 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::asin_max_ulp, 0}},
     {"atan2", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); },
      {ulpgrad::atan2_max_ulp, 0}},
+    {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); },
+     {ulpgrad::hypot_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -121,6 +124,7 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(17 * kSlotOutputs + 0) * n + i] = ulpgrad::asin(x[i]);
         } else {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
+            y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);
         }
     }
 }

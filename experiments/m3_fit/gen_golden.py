@@ -18,9 +18,9 @@ Writes one CSV per function under ``data/reference/``::
 Both the arguments and the results are raw IEEE-754 binary32 patterns in
 hexadecimal, so the C++ side reads integers and never parses a decimal. ``arity``
 is how many arguments a point carries and ``outputs`` how many results it has: a
-one-argument function writes one column of each, `sincos` will write two result
-columns, `atan2` two argument columns. The reader -- and the owner of the format,
-including the column-naming rule this writer has to match -- is
+one-argument function writes one column of each, ``sincos`` writes two result
+columns, ``atan2`` and ``hypot`` two argument columns. The reader -- and the owner
+of the format, including the column-naming rule this writer has to match -- is
 ``tools/reference_csv.h``; the ``# columns:`` line above is the derived view it
 checks on load.
 
@@ -32,11 +32,17 @@ bit helpers and the exp border set are imported from
 ``experiments/m0_exp/gen_reference.py`` -- the code that produced the measured
 1 ULP bound -- rather than re-derived here.
 
-``sin``, ``cos`` and ``sincos`` are the exception to the 40 digits: the
-reduction of the reference has to know 1/pi to the argument's exponent plus the
-24 bits of the result, and the float32 argument reaches 2^128. 40 digits are
-about 133 bits, which would make the reference itself the thing being measured;
-those three files are written at 70 digits (about 232 bits).
+``sin``, ``cos``, ``sincos``, ``atan2``, ``asin``, ``acos`` and ``hypot`` are the
+exception to the 40 digits: the reduction of the reference has to know 1/pi to the
+argument's exponent plus the 24 bits of the result, and the float32 argument
+reaches 2^128. 40 digits are about 133 bits, which would make the reference itself
+the thing being measured; those files are written at 70 digits (about 232 bits),
+and a sum of two squares is exact there before it is rooted.
+
+``hypot`` is also the one function whose special cases break the payload-first
+rule of ``reference_row``: IEEE 754-2019 9.2 makes ``hypot(+-inf, NaN)`` an
+infinity, so its entry in ``FUNCTIONS`` carries a sixth field and the reference
+decides the infinity before the NaN.
 
 The sample is stratified so that the bucket table in ``data/error-bounds.json``
 can fail in the ranges where it is cheapest to fail:
@@ -289,18 +295,24 @@ def reference_one(xbits, func):
     return gr.round_to_f32_bits(value)
 
 
-def reference_row(arguments, func, outputs):
+def reference_row(arguments, func, outputs, infinity_outranks_nan=False):
     """One record: `outputs` result patterns for one point.
 
     `arguments` is one bit pattern per argument. The same contract as
     reference_one, applied to a point that may carry more than one argument: a
     NaN argument is returned verbatim and the *first* one wins (the library's
     rule for atan2), and the signed-zero rule is per result, not per point.
+
+    `infinity_outranks_nan` is the exception `hypot` needs: IEEE 754-2019 9.2
+    makes hypot(+-inf, NaN) an infinity, so the payload short-circuit would ask
+    for a NaN the header is not allowed to return. With the flag the reference
+    function decides, and it decides an infinity first.
     """
     bits = [int(value) for value in arguments]
-    for value in bits:
-        if gr.is_nan_bits(value):
-            return [value] * outputs            # the payload reaches the result
+    if not (infinity_outranks_nan and any(gr.is_inf_bits(value) for value in bits)):
+        for value in bits:
+            if gr.is_nan_bits(value):
+                return [value] * outputs        # the payload reaches the result
     values = func(*[gr.bits_to_float(value) for value in bits])
     if outputs == 1:
         values = (values,)
@@ -1164,6 +1176,171 @@ def atan2_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# hypot
+#
+# sqrt(x^2 + y^2) is the function whose subject *is* the intermediate: x*x
+# overflows for |x| above 2^64 and underflows below 2^-64, so the sample walks
+# both ends of the range on purpose, in either position and together, plus the
+# region that decides the last bit -- a ratio near 1, where 1 + r^2 sits at 2.
+#
+# The reference is mpmath at 70 digits like the trig files: the sum of two
+# squares is exact in that arithmetic for a float32 pair, and the square root
+# halves what is left of it.
+# --------------------------------------------------------------------------- #
+
+HYPOT_DPS = 70
+
+
+def ref_hypot(x, y):
+    """sqrt(x^2 + y^2): an infinity wins over a NaN, and a zero pair is +0.
+
+    IEEE 754-2019 9.2 makes hypot(+-inf, y) an infinity even when y is a NaN, and
+    the header decides that before it looks at a payload; the reference needs the
+    same order or the golden file would ask for a NaN that is not the answer.
+    """
+    if math.isinf(x) or math.isinf(y):
+        return mpmath.inf
+    if x == 0.0 and y == 0.0:
+        return 0.0                     # +0, taken verbatim: mpmath has no signed zero
+    xm = mpmath.mpf(x)
+    ym = mpmath.mpf(y)
+    return mpmath.sqrt(xm * xm + ym * ym)
+
+
+def hypot_overflow_bits():
+    """Smallest float32 a whose correctly rounded hypot(a, a) is +inf.
+
+    The diagonal is where the sum of squares is largest for a given magnitude, so
+    this pattern is the top of the function's real domain: above it the answer is
+    an infinity, below it the answer is finite.
+    """
+    def rounds_to_inf(bits):
+        return reference_row([bits, bits], ref_hypot, 1)[0] == F32_INF
+
+    return bisect_bits(0x7F000000, 0x7F7FFFFF, rounds_to_inf)     # 2^127 .. FLT_MAX
+
+
+def hypot_borders():
+    """Both ends of the range, the diagonal, the ratio guard and every binade."""
+    with np.errstate(over='ignore'):
+        return _hypot_borders()
+
+
+def _hypot_borders():
+    pairs = []
+    scales = [0.0, 1.0, 2.0, 0.5, 3.0]
+    for exponent in range(-149, 128, 11):
+        scales.append(float(np.float32(2.0 ** exponent)))
+    # x*x overflows at 2^64 and underflows below 2^-64: the two ends, on purpose.
+    for exponent in (-149, -148, -126, -64, -63, 63, 64, 100, 126, 127):
+        scales.append(float(np.float32(2.0 ** exponent)))
+    for value in (1.1754944e-38, 3.4028235e38, 1.4e-45, 1e-40, 1e-20, 1e-19, 1e19, 1e20):
+        scales.append(float(np.float32(value)))
+    for scale in scales:
+        a = np.float32(scale)
+        # The ratio guard and the branch it opens, the diagonal, and a zero.
+        for step in (0.0, 2.0 ** -25, 2.0 ** -24, 2.0 ** -23, 0.5, 0.75, 1.0):
+            b = np.float32(a * np.float32(step))
+            for sign in (1.0, -1.0):
+                pairs.append((a, np.float32(sign) * b))
+                pairs.append((np.float32(sign) * b, a))
+        # One ULP either side of a, in either position: the ordering on the bits.
+        above = np.nextafter(a, np.float32(np.inf), dtype=np.float32)
+        for magnitude in ((a, above) if np.isfinite(above) else (a,)):
+            for sign in (1.0, -1.0):
+                pairs.append((np.float32(sign) * magnitude, a))
+                pairs.append((a, np.float32(sign) * magnitude))
+    # The diagonal's overflow edge and the patterns that straddle it.
+    edge = hypot_overflow_bits()
+    for bits in gr._neighbours(edge, reach=4):
+        value = np.float32(gr.bits_to_float(bits))
+        for sign in (1.0, -1.0):
+            pairs.append((value, np.float32(sign) * value))
+    # FLT_MAX against every size of companion: the product's overflow, not the sum's.
+    largest = np.float32(3.4028235e38)
+    for value in (3.4028235e38, 1.1754944e-38, 1.4e-45, 1.0, 1e-30, 2.0 ** 64):
+        companion = np.float32(value)
+        pairs.append((largest, companion))
+        pairs.append((companion, largest))
+    return pairs
+
+
+def hypot_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two argument columns: every magnitude, both ends of the range on purpose."""
+    rng = np.random.default_rng(seed)
+
+    # Uniform direction, log-uniform radius: every magnitude in every quadrant.
+    angles = rng.uniform(-math.pi, math.pi, uniform_dense)
+    radii = np.exp(rng.uniform(np.log(1e-30), np.log(1e30), uniform_dense))
+    uniform_pairs = np.stack([(radii * np.sin(angles)).astype(np.float32),
+                              (radii * np.cos(angles)).astype(np.float32)],
+                             axis=1).view(np.uint32)
+
+    # The ratio, log-uniform from 2^-40 to 1 in both orientations: it decides
+    # 1 + r^2, and 1 + r^2 decides the last bit of the answer.
+    ratio = np.exp(rng.uniform(np.log(2.0 ** -40), 0.0, uniform_wide))
+    magnitude = np.exp(rng.uniform(np.log(1e-38), np.log(1e38), uniform_wide))
+    small = (magnitude * ratio).astype(np.float32)
+    large = magnitude.astype(np.float32)
+    signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), (uniform_wide, 2))
+    ratio_pairs = np.stack([small * signs[:, 0], large * signs[:, 1]], axis=1).view(np.uint32)
+    swapped_pairs = np.stack([large * signs[:, 0], small * signs[:, 1]], axis=1).view(np.uint32)
+
+    # The diagonal: |x| = |y| at every scale from the subnormal floor to the
+    # overflow edge, where the answer is a*sqrt(2) and the sum is exact.
+    diagonal = rng.uniform(0.5, 2.0, uniform_dense) * rng.uniform(1.0, 2.0, uniform_dense)
+    diagonal_scale = np.exp(rng.uniform(np.log(2.0 ** -149), np.log(3.0e38), uniform_dense))
+    diagonal_value = np.clip(diagonal * diagonal_scale, 1e-45, 3.4028235e38).astype(np.float32)
+    diagonal_signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), (uniform_dense, 2))
+    diagonal_pairs = np.stack([diagonal_value * diagonal_signs[:, 0],
+                               diagonal_value * diagonal_signs[:, 1]], axis=1).view(np.uint32)
+
+    # A wide magnitude against an end of the range, drawn per point: the pairs
+    # where a naive x*x + y*y loses the small term or overflows on the big.
+    ends = np.exp(rng.uniform(np.log(1e-45), np.log(3.4e38), uniform_wide)).astype(np.float32)
+    companions = np.array([3.4028235e38, 1.1754944e-38, 1e-45, 1.0, 2.0 ** 64, 2.0 ** -64],
+                          dtype=np.float32)
+    partner = companions[rng.integers(0, companions.size, uniform_wide)]
+    end_pairs = np.concatenate([np.stack([ends, partner], axis=1).view(np.uint32),
+                                np.stack([partner, ends], axis=1).view(np.uint32)])
+
+    # Subnormal arguments in one and in both positions: the FTZ direction of the
+    # ratio, and of a product that lands on the subnormal grid.
+    count = subnormal_points
+    y_sub = subnormal_bits(count, seed ^ 0x51ED270B).view(np.float32)
+    x_normal = uniform_bits(count, seed ^ 0x2A1B3C4D, 0.5, 2.0).view(np.float32)
+    normal_signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), count)
+    y_sub_pairs = np.stack([y_sub * normal_signs, x_normal * normal_signs],
+                           axis=1).view(np.uint32)
+    x_sub_pairs = np.stack([x_normal * normal_signs, y_sub * normal_signs],
+                           axis=1).view(np.uint32)
+    other_sub = subnormal_bits(count, seed ^ 0x77AA55CC).view(np.float32)
+    both_signs = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), (count, 2))
+    both_pairs = np.stack([other_sub * both_signs[:, 0], y_sub * both_signs[:, 1]],
+                          axis=1).view(np.uint32)
+
+    # The cartesian product of the special patterns: every sign of zero and
+    # infinity against every other, NaN in both positions. hypot(inf, NaN) is the
+    # one pair whose answer is not the NaN, and it is in here.
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1)
+
+    return [
+        ('uniform', uniform_pairs),
+        ('ratio', ratio_pairs),
+        ('ratio-swapped', swapped_pairs),
+        ('diagonal', diagonal_pairs),
+        ('ends', end_pairs),
+        ('subnormal-y', y_sub_pairs),
+        ('subnormal-x', x_sub_pairs),
+        ('subnormal-both', both_pairs),
+        ('borders', np.array(hypot_borders(), dtype=np.float32).view(np.uint32)),
+        ('specials', special_pairs),
+    ]
+
+
 FUNCTIONS = {
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
     'asin': (ref_asin, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -1174,6 +1351,7 @@ FUNCTIONS = {
     'exp2': (ref_exp2, exp2_sample, 1, 1, 40),
     'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
     'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
+    'hypot': (ref_hypot, hypot_sample, 2, 1, HYPOT_DPS, True),
     'log': (ref_log, log_sample, 1, 1, 40),
     'log1p': (ref_log1p, log1p_sample, 1, 1, 40),
     'log2': (ref_log2, log_sample, 1, 1, 40),
@@ -1249,7 +1427,11 @@ def main(argv=None):
     os.makedirs(args.out_dir, exist_ok=True)
     names = sorted(FUNCTIONS) if args.function == 'all' else [args.function]
     for name in names:
-        func, build, arity, outputs, minimum_dps = FUNCTIONS[name]
+        # A sixth field is the one function whose special cases break the
+        # payload-first rule; the five-field entries are the default.
+        entry = FUNCTIONS[name]
+        func, build, arity, outputs, minimum_dps = entry[:5]
+        infinity_outranks_nan = entry[5] if len(entry) > 5 else False
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
         reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
@@ -1265,7 +1447,7 @@ def main(argv=None):
         ref = np.empty((xbits.shape[0], outputs), dtype=np.uint32)
         start = time.perf_counter()
         for i in range(xbits.shape[0]):
-            ref[i, :] = reference_row(xbits[i], func, outputs)
+            ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan)
         elapsed = time.perf_counter() - start
 
         path = os.path.join(args.out_dir, name + '.csv')

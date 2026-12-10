@@ -184,5 +184,18 @@ namespace detail {
     return bit_pattern_to_float(float_to_bit_pattern(scaled) | sign);
 }
 
+// a / b for finite non-negative a <= b, through the FTZ recipe: both magnitudes
+// are hoisted on the bits, the significands are divided where no operand is
+// subnormal, and the quotient is scaled back with one rounding on the subnormal
+// grid. The ratio can be subnormal when a is far below b, and -ftz=true would
+// otherwise return a zero for it.
+[[nodiscard]] ULPGRAD_HD inline float ratio_in_unit(float a, float b) noexcept {
+    int shift_a = 0;
+    int shift_b = 0;
+    const float an = hoist_to_normal(a, &shift_a);
+    const float bn = hoist_to_normal(b, &shift_b);
+    return divide_scaled(an, bn, shift_b - shift_a);
+}
+
 }  // namespace detail
 }  // namespace ulpgrad

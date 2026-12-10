@@ -12,6 +12,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
@@ -56,13 +57,20 @@ __global__ void apply(const float* x, float* y, int n) {
     }
 }
 
-// atan2 takes two arguments, so it runs on its own pair of columns: the main
-// kernel above is one column, and the sweep it belongs to is a grid of
+// atan2 and hypot take two arguments, so each runs on its own pair of columns:
+// the main kernel above is one column, and the sweep it belongs to is a grid of
 // companions, not the union of the one-argument files.
 __global__ void apply_atan2(const float* y_in, const float* x_in, float* out, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
         out[i] = ulpgrad::atan2(y_in[i], x_in[i]);
+    }
+}
+
+__global__ void apply_hypot(const float* y_in, const float* x_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::hypot(y_in[i], x_in[i]);
     }
 }
 
@@ -74,4 +82,8 @@ void FTZ_RUN(const float* x, float* y, int n) {
 
 void FTZ_RUN_ATAN2(const float* y_in, const float* x_in, float* out, int n) {
     apply_atan2<<<(n + 255) / 256, 256>>>(y_in, x_in, out, n);
+}
+
+void FTZ_RUN_HYPOT(const float* y_in, const float* x_in, float* out, int n) {
+    apply_hypot<<<(n + 255) / 256, 256>>>(y_in, x_in, out, n);
 }

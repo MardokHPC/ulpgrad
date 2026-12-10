@@ -10,12 +10,12 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig and inverse-trig files: an angle near an axis or a reduction at 2^128 does not fit in 40), direct RNE |
+| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig and hypot files: an angle near an axis, a reduction at 2^128 or a sum of two squares does not fit in 40), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_hypot.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -373,6 +373,40 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 548 | 0 | 0 | 0 | 100.00 % |
 
 The maximum is 4 ULP in the worst bucket and 4 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `hypot`
+
+| metric | value |
+|---|---|
+| points in the golden file | 20,390 |
+| points carrying a ULP distance | 20,339 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 85.68 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xE24D441E 0xE375BE91` |
+| GCC 15.2.0 | 2 | `0xE24D441E 0xE375BE91` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 9,291 | 2 | 2 | 2 | 83.44 % |
+| [1, 2) | 1,266 | 2 | 2 | 2 | 97.79 % |
+| [2, 4) | 131 | 2 | 2 | 2 | 84.73 % |
+| [4, 8) | 48 | 1 | 1 | 1 | 85.42 % |
+| [8, 16) | 79 | 1 | 1 | 1 | 88.61 % |
+| [16, 32) | 63 | 1 | 1 | 1 | 73.02 % |
+| [32, 64) | 110 | 1 | 1 | 1 | 80.91 % |
+| [64, inf) | 9,351 | 2 | 2 | 2 | 86.41 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.

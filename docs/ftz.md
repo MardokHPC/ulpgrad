@@ -214,9 +214,28 @@ subnormal operand; the signed-zero and infinity table runs before any arithmetic
 table above is the M5 record of the thirteen functions and the M7 section is the
 trig record.
 
+## M9: hypot
+
+The check covers twenty functions and twenty-one outputs since M9. `hypot` is
+the second two-argument block, one per function, because the union sample carries
+one argument. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`): 0 mismatching
+points between `-ftz=false` and `-ftz=true` on the union of the eighteen
+one-argument golden files — 161,463 points — and 0 on the 16,777,216 subnormal
+arguments of the sweep; `hypot` adds 20,390 golden pairs and 201,326,592
+companion pairs (every subnormal in either position, six companions each) with 0
+mismatches, and `atan2` keeps its own; 0 host/device differences; every `max_ulp`
+within the declared bound under the flag — `hypot` 2. `hypot` is the function
+whose whole subject is the intermediate, so the FTZ exposure is the largest of
+the library: `b/a` can be subnormal (arguments far apart), the product
+`a·sqrt(1+r²)` can be (both arguments tiny), and the ordering `|x| >= |y|` is a
+compare on two subnormal magnitudes. All three go through the bits, and the
+`2^-24` guard on the ratio returns the larger argument without an fp32 operation
+at all. The table above is the M5 record of the thirteen functions, the M7
+section the trig record and the M8 section the inverse-trig one.
+
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 173,051 points; the sweep
+- **The sample, not the domain.** The golden sample is 193,441 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
