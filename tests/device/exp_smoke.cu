@@ -1,4 +1,4 @@
-// The 13 shipped functions on the device, measured against the golden reference.
+// The 16 shipped functions on the device, measured against the golden reference.
 //
 // The driver -- one golden file per function, host against device bit for bit, the
 // device against the mpmath reference, the declared bound read from the generated
@@ -34,6 +34,7 @@
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
+#include <ulpgrad/trig.h>
 
 #include <cstdio>
 
@@ -73,6 +74,12 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::silu_max_ulp, 0}},
     {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); },
      {ulpgrad::tanh_max_ulp, 0}},
+    {"cos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cos(in[0]); },
+     {ulpgrad::cos_max_ulp, 0}},
+    {"sin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sin(in[0]); },
+     {ulpgrad::sin_max_ulp, 0}},
+    {"sincos", 1, 2, [](const float* in, float* out) { ulpgrad::sincos(in[0], &out[0], &out[1]); },
+     {ulpgrad::sincos_out0_max_ulp, ulpgrad::sincos_out1_max_ulp}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -93,6 +100,13 @@ __global__ void apply(const float* x, float* y, int n) {
         y[(10 * kSlotOutputs + 0) * n + i] = ulpgrad::sigmoid(x[i]);
         y[(11 * kSlotOutputs + 0) * n + i] = ulpgrad::silu(x[i]);
         y[(12 * kSlotOutputs + 0) * n + i] = ulpgrad::tanh(x[i]);
+        y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::cos(x[i]);
+        y[(14 * kSlotOutputs + 0) * n + i] = ulpgrad::sin(x[i]);
+        float sine = 0.0f;
+        float cosine = 0.0f;
+        ulpgrad::sincos(x[i], &sine, &cosine);
+        y[(15 * kSlotOutputs + 0) * n + i] = sine;
+        y[(15 * kSlotOutputs + 1) * n + i] = cosine;
     }
 }
 

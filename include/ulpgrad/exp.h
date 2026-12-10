@@ -8,15 +8,6 @@ namespace ulpgrad {
 
 namespace detail {
 
-// rint on the device, std::rint on the host.
-[[nodiscard]] ULPGRAD_HD inline float round_to_nearest_even(float x) noexcept {
-#ifdef __CUDA_ARCH__
-    return rintf(x);
-#else
-    return std::rint(x);
-#endif
-}
-
 // factor * e^x, with the significand product formed in the normal range so
 // -ftz=true cannot flush it, and the power-of-two scaling applied on the bits
 // (one rounding on the subnormal grid). x must be finite and out of the overflow

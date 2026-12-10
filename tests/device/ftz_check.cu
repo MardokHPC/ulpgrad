@@ -12,13 +12,16 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 13 functions run on the union of the
+// columns are counts, not a partition. The 16 functions run on the union of the
 // golden inputs, exactly as exp_smoke.cu does; the bound is checked only against
-// the file that belongs to the function. Then every subnormal argument is tried,
-// both signs, because the golden sample holds hundreds, not all 16.7 million.
+// the file that belongs to the function, once per output, because `sincos` is a
+// claim about two numbers and one combined row would hide half of it. Then every
+// subnormal argument is tried, both signs, because the golden sample holds
+// hundreds, not all 16.7 million.
 //
 // Exit code 0 only when the two variants agree on every point and every function
-// stays inside its declared bound under -ftz=true; 1 otherwise; 77 with no GPU.
+// and output stays inside its declared bound under -ftz=true; 1 otherwise; 77
+// with no GPU.
 //
 // Build and run: run.bat --ftz (Windows) or bash tests/device/run.sh --ftz (Linux/WSL).
 
@@ -32,6 +35,7 @@
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
+#include <ulpgrad/trig.h>
 
 #include "reference_csv.h"
 
@@ -51,32 +55,41 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 13;
-
-using Evaluate = float (*)(float);
+constexpr int kFunctionCount = 16;
+constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
     const char* name;
-    Evaluate evaluate;
-    int bound;
+    int outputs;
+    void (*evaluate)(float x, float* out);
+    int bounds[kSlotOutputs];
 };
 
-// The order of tests/device/exp_smoke.cu. The bound is read from the generated
-// table, never copied here.
+// The order of tests/device/exp_smoke.cu and of ftz_kernel.h. The bound is read
+// from the generated table, never copied here.
 constexpr Function kFunctions[kFunctionCount] = {
-    {"erf", [](float x) { return ulpgrad::erf(x); }, ulpgrad::erf_max_ulp},
-    {"erfc", [](float x) { return ulpgrad::erfc(x); }, ulpgrad::erfc_max_ulp},
-    {"exp", [](float x) { return ulpgrad::exp(x); }, ulpgrad::exp_max_ulp},
-    {"exp2", [](float x) { return ulpgrad::exp2(x); }, ulpgrad::exp2_max_ulp},
-    {"expm1", [](float x) { return ulpgrad::expm1(x); }, ulpgrad::expm1_max_ulp},
-    {"gelu_tanh", [](float x) { return ulpgrad::gelu_tanh(x); }, ulpgrad::gelu_tanh_max_ulp},
-    {"log", [](float x) { return ulpgrad::log(x); }, ulpgrad::log_max_ulp},
-    {"log2", [](float x) { return ulpgrad::log2(x); }, ulpgrad::log2_max_ulp},
-    {"log1p", [](float x) { return ulpgrad::log1p(x); }, ulpgrad::log1p_max_ulp},
-    {"rsqrt", [](float x) { return ulpgrad::rsqrt(x); }, ulpgrad::rsqrt_max_ulp},
-    {"sigmoid", [](float x) { return ulpgrad::sigmoid(x); }, ulpgrad::sigmoid_max_ulp},
-    {"silu", [](float x) { return ulpgrad::silu(x); }, ulpgrad::silu_max_ulp},
-    {"tanh", [](float x) { return ulpgrad::tanh(x); }, ulpgrad::tanh_max_ulp},
+    {"erf", 1, [](float x, float* out) { out[0] = ulpgrad::erf(x); }, {ulpgrad::erf_max_ulp, 0}},
+    {"erfc", 1, [](float x, float* out) { out[0] = ulpgrad::erfc(x); }, {ulpgrad::erfc_max_ulp, 0}},
+    {"exp", 1, [](float x, float* out) { out[0] = ulpgrad::exp(x); }, {ulpgrad::exp_max_ulp, 0}},
+    {"exp2", 1, [](float x, float* out) { out[0] = ulpgrad::exp2(x); }, {ulpgrad::exp2_max_ulp, 0}},
+    {"expm1", 1, [](float x, float* out) { out[0] = ulpgrad::expm1(x); },
+     {ulpgrad::expm1_max_ulp, 0}},
+    {"gelu_tanh", 1, [](float x, float* out) { out[0] = ulpgrad::gelu_tanh(x); },
+     {ulpgrad::gelu_tanh_max_ulp, 0}},
+    {"log", 1, [](float x, float* out) { out[0] = ulpgrad::log(x); }, {ulpgrad::log_max_ulp, 0}},
+    {"log2", 1, [](float x, float* out) { out[0] = ulpgrad::log2(x); }, {ulpgrad::log2_max_ulp, 0}},
+    {"log1p", 1, [](float x, float* out) { out[0] = ulpgrad::log1p(x); },
+     {ulpgrad::log1p_max_ulp, 0}},
+    {"rsqrt", 1, [](float x, float* out) { out[0] = ulpgrad::rsqrt(x); },
+     {ulpgrad::rsqrt_max_ulp, 0}},
+    {"sigmoid", 1, [](float x, float* out) { out[0] = ulpgrad::sigmoid(x); },
+     {ulpgrad::sigmoid_max_ulp, 0}},
+    {"silu", 1, [](float x, float* out) { out[0] = ulpgrad::silu(x); }, {ulpgrad::silu_max_ulp, 0}},
+    {"tanh", 1, [](float x, float* out) { out[0] = ulpgrad::tanh(x); }, {ulpgrad::tanh_max_ulp, 0}},
+    {"cos", 1, [](float x, float* out) { out[0] = ulpgrad::cos(x); }, {ulpgrad::cos_max_ulp, 0}},
+    {"sin", 1, [](float x, float* out) { out[0] = ulpgrad::sin(x); }, {ulpgrad::sin_max_ulp, 0}},
+    {"sincos", 2, [](float x, float* out) { ulpgrad::sincos(x, &out[0], &out[1]); },
+     {ulpgrad::sincos_out0_max_ulp, ulpgrad::sincos_out1_max_ulp}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
@@ -141,11 +154,10 @@ struct DeviceBuffers {
             return true;
         }
         release();
+        const std::size_t columns = static_cast<std::size_t>(kFunctionCount) * kSlotOutputs;
         if (cudaMalloc(&x, static_cast<std::size_t>(n) * sizeof(float)) != cudaSuccess ||
-            cudaMalloc(&off, static_cast<std::size_t>(kFunctionCount) * n * sizeof(float)) !=
-                cudaSuccess ||
-            cudaMalloc(&on, static_cast<std::size_t>(kFunctionCount) * n * sizeof(float)) !=
-                cudaSuccess) {
+            cudaMalloc(&off, columns * n * sizeof(float)) != cudaSuccess ||
+            cudaMalloc(&on, columns * n * sizeof(float)) != cudaSuccess) {
             return false;
         }
         capacity = n;
@@ -189,18 +201,30 @@ bool run_both(DeviceBuffers* buffers, const std::vector<std::uint32_t>& inputs,
         std::fprintf(stderr, "kernel (ftz on) failed: %s\n", cudaGetErrorString(cudaGetLastError()));
         return false;
     }
-    off->resize(kFunctionCount * inputs.size());
-    on->resize(kFunctionCount * inputs.size());
-    if (cudaMemcpy(off->data(), buffers->off,
-                   static_cast<std::size_t>(kFunctionCount) * bytes, cudaMemcpyDeviceToHost) !=
+    const std::size_t columns = static_cast<std::size_t>(kFunctionCount) * kSlotOutputs;
+    off->resize(columns * inputs.size());
+    on->resize(columns * inputs.size());
+    if (cudaMemcpy(off->data(), buffers->off, columns * bytes, cudaMemcpyDeviceToHost) !=
             cudaSuccess ||
-        cudaMemcpy(on->data(), buffers->on,
-                   static_cast<std::size_t>(kFunctionCount) * bytes, cudaMemcpyDeviceToHost) !=
+        cudaMemcpy(on->data(), buffers->on, columns * bytes, cudaMemcpyDeviceToHost) !=
             cudaSuccess) {
         std::fprintf(stderr, "cudaMemcpy to host failed\n");
         return false;
     }
     return true;
+}
+
+// Index of one output of one function in the flat device buffer.
+std::size_t column(int function, int output, int n, int row) {
+    return (static_cast<std::size_t>(function) * kSlotOutputs + output) * n + row;
+}
+
+std::string label_of(const Function& function, int output) {
+    std::string label = function.name;
+    if (function.outputs > 1) {
+        label += "[" + std::to_string(output) + "]";
+    }
+    return label;
 }
 
 }  // namespace
@@ -233,12 +257,16 @@ int main(int argc, char** argv) {
         }
         // This check compares two compilations on one argument at a time: the
         // sweep is every subnormal argument, and a second argument would need a
-        // grid. A two-output function has no ULP distance to compare here either.
-        if (files[f].arity != 1 || files[f].outputs != 1) {
+        // grid. The output count is free: `sincos` is two columns.
+        if (files[f].arity != 1) {
             std::fprintf(stderr,
-                         "error: %s declares arity %d and %d outputs, this check compares one "
-                         "argument and one result\n",
-                         path.c_str(), files[f].arity, files[f].outputs);
+                         "error: %s declares arity %d, this check compares one argument\n",
+                         path.c_str(), files[f].arity);
+            return 1;
+        }
+        if (files[f].outputs != kFunctions[f].outputs) {
+            std::fprintf(stderr, "error: %s declares %d outputs, the table says %d\n",
+                         path.c_str(), files[f].outputs, kFunctions[f].outputs);
             return 1;
         }
         offset[f] = static_cast<int>(union_inputs.size());
@@ -259,59 +287,63 @@ int main(int argc, char** argv) {
     }
 
     // Host half: the same TU family, compiled by GCC with the consumer flags.
-    std::vector<std::uint32_t> host_on(static_cast<std::size_t>(kFunctionCount) * union_size);
-    std::vector<std::uint32_t> host_off(static_cast<std::size_t>(kFunctionCount) * union_size);
-    std::vector<Stats> golden(kFunctionCount);
-    std::vector<Stats> host_parity(kFunctionCount);
+    std::vector<Stats> golden(kFunctionCount * kSlotOutputs);
+    std::vector<Stats> host_parity(kFunctionCount * kSlotOutputs);
     for (int f = 0; f < kFunctionCount; ++f) {
         for (int i = 0; i < union_size; ++i) {
             const std::uint32_t in_bits = union_inputs[i];
-            const std::uint32_t host_bits =
-                float_to_bit_pattern(kFunctions[f].evaluate(bit_pattern_to_float(in_bits)));
-            const std::uint32_t off_bits =
-                float_to_bit_pattern(off[static_cast<std::size_t>(f) * union_size + i]);
-            const std::uint32_t on_bits =
-                float_to_bit_pattern(on[static_cast<std::size_t>(f) * union_size + i]);
-            host_on[static_cast<std::size_t>(f) * union_size + i] = host_bits;
-            host_off[static_cast<std::size_t>(f) * union_size + i] = host_bits;
-            account(&golden[f], in_bits, off_bits, on_bits);
-            ++host_parity[f].points;
-            if (host_bits != on_bits) {
-                ++host_parity[f].mismatches;
-            }
-        }
-    }
-
-    // Bound per function under -ftz=true, against its own golden file.
-    std::vector<unsigned> bound_ulp(kFunctionCount, 0);
-    std::vector<long long> bound_failures(kFunctionCount, 0);
-    std::vector<std::uint32_t> bound_worst(kFunctionCount, 0);
-    for (int f = 0; f < kFunctionCount; ++f) {
-        for (int i = 0; i < count[f]; ++i) {
-            const std::uint32_t in_bits = union_inputs[offset[f] + i];
-            const std::uint32_t expected = files[f].output(static_cast<std::size_t>(i), 0);
-            const std::uint32_t got =
-                float_to_bit_pattern(on[static_cast<std::size_t>(f) * union_size + offset[f] + i]);
-            if (is_nan_bits(in_bits) || is_nan_bits(expected)) {
-                if (got != expected) {
-                    ++bound_failures[f];
+            float host_results[kSlotOutputs] = {};
+            kFunctions[f].evaluate(bit_pattern_to_float(in_bits), host_results);
+            for (int o = 0; o < kFunctions[f].outputs; ++o) {
+                const std::size_t at = column(f, o, union_size, i);
+                const std::uint32_t host_bits = float_to_bit_pattern(host_results[o]);
+                const std::uint32_t off_bits = float_to_bit_pattern(off[at]);
+                const std::uint32_t on_bits = float_to_bit_pattern(on[at]);
+                Stats& stats = golden[static_cast<std::size_t>(f) * kSlotOutputs + o];
+                account(&stats, in_bits, off_bits, on_bits);
+                Stats& parity = host_parity[static_cast<std::size_t>(f) * kSlotOutputs + o];
+                ++parity.points;
+                if (host_bits != on_bits) {
+                    ++parity.mismatches;
                 }
-                continue;
-            }
-            const unsigned distance =
-                ulp_distance(bit_pattern_to_float(got), bit_pattern_to_float(expected));
-            if (distance > bound_ulp[f]) {
-                bound_ulp[f] = distance;
-                bound_worst[f] = in_bits;
-            }
-            if (distance > static_cast<unsigned>(kFunctions[f].bound)) {
-                ++bound_failures[f];
             }
         }
     }
 
-    std::printf("\n== golden sample, union of the 13 files: %d points per function\n", union_size);
-    std::printf("%-9s %7s %9s %9s %8s %8s %8s %6s %8s %8s  %-10s %-10s\n", "function", "points",
+    // Bound per function and output under -ftz=true, against its own golden file.
+    std::vector<unsigned> bound_ulp(kFunctionCount * kSlotOutputs, 0);
+    std::vector<long long> bound_failures(kFunctionCount * kSlotOutputs, 0);
+    std::vector<std::uint32_t> bound_worst(kFunctionCount * kSlotOutputs, 0);
+    for (int f = 0; f < kFunctionCount; ++f) {
+        for (int o = 0; o < kFunctions[f].outputs; ++o) {
+            const std::size_t slot = static_cast<std::size_t>(f) * kSlotOutputs + o;
+            for (int i = 0; i < count[f]; ++i) {
+                const std::uint32_t in_bits = union_inputs[offset[f] + i];
+                const std::uint32_t expected = files[f].output(static_cast<std::size_t>(i), o);
+                const std::uint32_t got = float_to_bit_pattern(
+                    on[column(f, o, union_size, offset[f] + i)]);
+                if (is_nan_bits(in_bits) || is_nan_bits(expected)) {
+                    if (got != expected) {
+                        ++bound_failures[slot];
+                    }
+                    continue;
+                }
+                const unsigned distance =
+                    ulp_distance(bit_pattern_to_float(got), bit_pattern_to_float(expected));
+                if (distance > bound_ulp[slot]) {
+                    bound_ulp[slot] = distance;
+                    bound_worst[slot] = in_bits;
+                }
+                if (distance > static_cast<unsigned>(kFunctions[f].bounds[o])) {
+                    ++bound_failures[slot];
+                }
+            }
+        }
+    }
+
+    std::printf("\n== golden sample, union of the %d files: %d points per function\n",
+                kFunctionCount, union_size);
+    std::printf("%-10s %7s %9s %9s %8s %8s %8s %6s %8s %8s  %-10s %-10s\n", "function", "points",
                 "off!=on", "in_sub", "out_sub", "other", "host!=on", "bound", "max_ulp",
                 "fails", "max_delta", "worst_x");
 
@@ -319,30 +351,33 @@ int main(int argc, char** argv) {
     int total_bound_failures = 0;
     int total_host_mismatch = 0;
     for (int f = 0; f < kFunctionCount; ++f) {
-        const Stats& s = golden[f];
-        total_mismatch += static_cast<int>(s.mismatches);
-        total_bound_failures += static_cast<int>(bound_failures[f]);
-        total_host_mismatch += static_cast<int>(host_parity[f].mismatches);
-        const bool bound_ok = bound_failures[f] == 0;
-        std::printf("%-9s %7lld %9lld %9lld %8lld %8lld %8lld %6s %8u %8lld  %-10u 0x%08X%s\n",
-                    kFunctions[f].name, s.points, s.mismatches, s.in_sub, s.out_sub, s.other,
-                    host_parity[f].mismatches, bound_ok ? "ok" : "FAIL", bound_ulp[f],
-                    bound_failures[f], s.max_delta, s.worst_input,
-                    bound_ok ? "" : "  (bound check failed)");
-        int printed = 0;
-        for (int i = 0; i < union_size && printed < 5; ++i) {
-            const std::uint32_t in_bits = union_inputs[i];
-            const std::uint32_t off_bits =
-                float_to_bit_pattern(off[static_cast<std::size_t>(f) * union_size + i]);
-            const std::uint32_t on_bits =
-                float_to_bit_pattern(on[static_cast<std::size_t>(f) * union_size + i]);
-            if (off_bits == on_bits || is_subnormal_bits(in_bits)) {
-                continue;
+        for (int o = 0; o < kFunctions[f].outputs; ++o) {
+            const std::size_t slot = static_cast<std::size_t>(f) * kSlotOutputs + o;
+            const Stats& s = golden[slot];
+            total_mismatch += static_cast<int>(s.mismatches);
+            total_bound_failures += static_cast<int>(bound_failures[slot]);
+            total_host_mismatch += static_cast<int>(host_parity[slot].mismatches);
+            const bool bound_ok = bound_failures[slot] == 0;
+            std::printf("%-10s %7lld %9lld %9lld %8lld %8lld %8lld %6s %8u %8lld  %-10u 0x%08X%s\n",
+                        label_of(kFunctions[f], o).c_str(), s.points, s.mismatches, s.in_sub,
+                        s.out_sub, s.other, host_parity[slot].mismatches, bound_ok ? "ok" : "FAIL",
+                        bound_ulp[slot], bound_failures[slot], s.max_delta, s.worst_input,
+                        bound_ok ? "" : "  (bound check failed)");
+            int printed = 0;
+            for (int i = 0; i < union_size && printed < 5; ++i) {
+                const std::uint32_t in_bits = union_inputs[i];
+                const std::uint32_t off_bits =
+                    float_to_bit_pattern(off[column(f, o, union_size, i)]);
+                const std::uint32_t on_bits =
+                    float_to_bit_pattern(on[column(f, o, union_size, i)]);
+                if (off_bits == on_bits || is_subnormal_bits(in_bits)) {
+                    continue;
+                }
+                std::printf("    example %-8s x=0x%08X off=0x%08X on=0x%08X  out_sub=%d\n",
+                            label_of(kFunctions[f], o).c_str(), in_bits, off_bits, on_bits,
+                            is_subnormal_bits(off_bits) ? 1 : 0);
+                ++printed;
             }
-            std::printf("    example %-5s x=0x%08X off=0x%08X on=0x%08X  out_sub=%d\n",
-                        kFunctions[f].name, in_bits, off_bits, on_bits,
-                        is_subnormal_bits(off_bits) ? 1 : 0);
-            ++printed;
         }
     }
     std::printf("golden: %d mismatching points between -ftz=false and -ftz=true\n",
@@ -355,7 +390,7 @@ int main(int argc, char** argv) {
     std::printf("\n== subnormal sweep: %zu arguments (every subnormal, both signs, +-0)\n",
                 kSubnormalCount);
 
-    std::vector<Stats> sweep(kFunctionCount);
+    std::vector<Stats> sweep(kFunctionCount * kSlotOutputs);
     std::vector<std::uint32_t> chunk_inputs;
     chunk_inputs.reserve(kChunk);
     std::size_t index = 0;
@@ -383,25 +418,30 @@ int main(int argc, char** argv) {
         }
         const int n = static_cast<int>(chunk_inputs.size());
         for (int f = 0; f < kFunctionCount; ++f) {
-            for (int i = 0; i < n; ++i) {
-                account(&sweep[f], chunk_inputs[i],
-                        float_to_bit_pattern(chunk_off[static_cast<std::size_t>(f) * n + i]),
-                        float_to_bit_pattern(chunk_on[static_cast<std::size_t>(f) * n + i]));
+            for (int o = 0; o < kFunctions[f].outputs; ++o) {
+                Stats& stats = sweep[static_cast<std::size_t>(f) * kSlotOutputs + o];
+                for (int i = 0; i < n; ++i) {
+                    account(&stats, chunk_inputs[i],
+                            float_to_bit_pattern(chunk_off[column(f, o, n, i)]),
+                            float_to_bit_pattern(chunk_on[column(f, o, n, i)]));
+                }
             }
         }
         ++chunks;
     }
 
-    std::printf("%-9s %9s %9s %9s %8s %8s %8s  %-10s %-10s %-10s\n", "function", "points",
+    std::printf("%-10s %9s %9s %9s %8s %8s %8s  %-10s %-10s %-10s\n", "function", "points",
                 "off!=on", "in_sub", "out_sub", "other", "max_delta", "worst_x", "worst_off",
                 "worst_on");
     int sweep_mismatch = 0;
     for (int f = 0; f < kFunctionCount; ++f) {
-        const Stats& s = sweep[f];
-        sweep_mismatch += static_cast<int>(s.mismatches);
-        std::printf("%-9s %9lld %9lld %9lld %8lld %8lld %8u  0x%08X 0x%08X 0x%08X\n",
-                    kFunctions[f].name, s.points, s.mismatches, s.in_sub, s.out_sub, s.other,
-                    s.max_delta, s.worst_input, s.worst_off, s.worst_on);
+        for (int o = 0; o < kFunctions[f].outputs; ++o) {
+            const Stats& s = sweep[static_cast<std::size_t>(f) * kSlotOutputs + o];
+            sweep_mismatch += static_cast<int>(s.mismatches);
+            std::printf("%-10s %9lld %9lld %9lld %8lld %8lld %8u  0x%08X 0x%08X 0x%08X\n",
+                        label_of(kFunctions[f], o).c_str(), s.points, s.mismatches, s.in_sub,
+                        s.out_sub, s.other, s.max_delta, s.worst_input, s.worst_off, s.worst_on);
+        }
     }
     std::printf("sweep: %d mismatching points between -ftz=false and -ftz=true, %d chunks\n",
                 sweep_mismatch, chunks);

@@ -10,12 +10,12 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/tanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits, direct RNE |
+| golden reference | `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for `sin`/`cos`/`sincos`: 40 does not reach 2^128), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -36,6 +36,40 @@ subnormal boundary and across the infinities. A NaN pattern has no position
 on that order, so every comparison that involves one is done bit for bit
 instead: the NaN an argument carries, and the NaN a domain contract returns
 for a real argument, such as `log(-1)`.
+
+## `cos`
+
+| metric | value |
+|---|---|
+| points in the golden file | 9,528 |
+| points carrying a ULP distance | 9,523 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 2 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 88.64 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC010BEB5` |
+| GCC 15.2.0 | 1 | `0xC010BEB5` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 3,940 | 1 | 1 | 1 | 97.26 % |
+| [1, 2) | 1,118 | 1 | 1 | 1 | 72.63 % |
+| [2, 4) | 1,329 | 1 | 1 | 1 | 81.49 % |
+| [4, 8) | 45 | 1 | 1 | 1 | 86.67 % |
+| [8, 16) | 65 | 1 | 1 | 1 | 86.15 % |
+| [16, 32) | 124 | 1 | 1 | 1 | 84.68 % |
+| [32, 64) | 60 | 1 | 1 | 1 | 76.67 % |
+| [64, inf) | 2,842 | 1 | 1 | 1 | 86.84 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
 
 ## `erf`
 
@@ -441,6 +475,108 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 1,084 | 1 | 1 | 1 | 99.91 % |
 
 The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `sin`
+
+| metric | value |
+|---|---|
+| points in the golden file | 9,528 |
+| points carrying a ULP distance | 9,523 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 2 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 91.24 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC01D721E` |
+| GCC 15.2.0 | 1 | `0xC01D721E` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 3,940 | 1 | 1 | 1 | 98.30 % |
+| [1, 2) | 1,118 | 1 | 1 | 1 | 94.63 % |
+| [2, 4) | 1,329 | 1 | 1 | 1 | 81.11 % |
+| [4, 8) | 45 | 1 | 1 | 1 | 95.56 % |
+| [8, 16) | 65 | 1 | 1 | 1 | 72.31 % |
+| [16, 32) | 124 | 1 | 1 | 1 | 82.26 % |
+| [32, 64) | 60 | 1 | 1 | 1 | 75.00 % |
+| [64, inf) | 2,842 | 1 | 1 | 1 | 85.96 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `sincos`, output 0
+
+| metric | value |
+|---|---|
+| points in the golden file | 9,528 |
+| points carrying a ULP distance | 9,523 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 2 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 91.24 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC01D721E` |
+| GCC 15.2.0 | 1 | `0xC01D721E` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 3,940 | 1 | 1 | 1 | 98.30 % |
+| [1, 2) | 1,118 | 1 | 1 | 1 | 94.63 % |
+| [2, 4) | 1,329 | 1 | 1 | 1 | 81.11 % |
+| [4, 8) | 45 | 1 | 1 | 1 | 95.56 % |
+| [8, 16) | 65 | 1 | 1 | 1 | 72.31 % |
+| [16, 32) | 124 | 1 | 1 | 1 | 82.26 % |
+| [32, 64) | 60 | 1 | 1 | 1 | 75.00 % |
+| [64, inf) | 2,842 | 1 | 1 | 1 | 85.96 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `sincos`, output 1
+
+| metric | value |
+|---|---|
+| points in the golden file | 9,528 |
+| points carrying a ULP distance | 9,523 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 2 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 88.64 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC010BEB5` |
+| GCC 15.2.0 | 1 | `0xC010BEB5` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 3,940 | 1 | 1 | 1 | 97.26 % |
+| [1, 2) | 1,118 | 1 | 1 | 1 | 72.63 % |
+| [2, 4) | 1,329 | 1 | 1 | 1 | 81.49 % |
+| [4, 8) | 45 | 1 | 1 | 1 | 86.67 % |
+| [8, 16) | 65 | 1 | 1 | 1 | 86.15 % |
+| [16, 32) | 124 | 1 | 1 | 1 | 84.68 % |
+| [32, 64) | 60 | 1 | 1 | 1 | 76.67 % |
+| [64, inf) | 2,842 | 1 | 1 | 1 | 86.84 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.

@@ -32,6 +32,12 @@ bit helpers and the exp border set are imported from
 ``experiments/m0_exp/gen_reference.py`` -- the code that produced the measured
 1 ULP bound -- rather than re-derived here.
 
+``sin``, ``cos`` and ``sincos`` are the exception to the 40 digits: the
+reduction of the reference has to know 1/pi to the argument's exponent plus the
+24 bits of the result, and the float32 argument reaches 2^128. 40 digits are
+about 133 bits, which would make the reference itself the thing being measured;
+those three files are written at 70 digits (about 232 bits).
+
 The sample is stratified so that the bucket table in ``data/error-bounds.json``
 can fail in the ranges where it is cheapest to fail:
 
@@ -281,6 +287,30 @@ def reference_one(xbits, func):
     if isinstance(value, float):
         return gr.float_to_bits(value)         # a signed zero, taken verbatim
     return gr.round_to_f32_bits(value)
+
+
+def reference_row(xbits, func, outputs):
+    """One record: `outputs` result patterns for one input pattern.
+
+    The same contract as reference_one, applied to every result of a function
+    that returns more than one: `sincos` is two columns, and the payload rule
+    and the signed-zero rule are per column, not per point.
+    """
+    bits = int(xbits)
+    if gr.is_nan_bits(bits):
+        return [bits] * outputs                # the payload reaches every output
+    values = func(gr.bits_to_float(bits))
+    if outputs == 1:
+        values = (values,)
+    row = []
+    for value in values:
+        if mpmath.isnan(value):
+            row.append(F32_QNAN)
+        elif isinstance(value, float):
+            row.append(gr.float_to_bits(value))
+        else:
+            row.append(gr.round_to_f32_bits(value))
+    return row
 
 
 def bisect_bits(lo, hi, predicate):
@@ -814,20 +844,140 @@ def erfc_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 
+# --------------------------------------------------------------------------- #
+# sin, cos, sincos
+#
+# The trigger of the whole two-output harness, and the first golden reference
+# that needs more than 40 decimal digits. 40 digits are ~133 bits, which cover
+# x*1/pi up to about 2^100; the float32 argument reaches 2^128, so the reduction
+# of the reference itself would be the thing being measured. 70 digits (~232
+# bits) leave 100 bits of slack over the worst argument.
+#
+# The sample walks what the reduction cannot get wrong. The float32 nearest to
+# n*(pi/2) in every binade makes |r| as small as ~2^-25, where an uncompensated
+# reduction is wrong by hundreds of ULP; the neighbours of n*pi/4 sit at the far
+# end of the fitted interval; and the two stage boundaries, 2^-13 and 2^24, are
+# where the implementation changes formula.
+# --------------------------------------------------------------------------- #
+
+TRIG_DPS = 70
+
+
+def ref_sin(x):
+    """sin(x): -0 at -0 (mpmath has no signed zero), +-inf has no sine."""
+    if x == 0.0:
+        return x
+    return mpmath.sin(mpmath.mpf(x))
+
+
+def ref_cos(x):
+    """cos(x): 1 at either zero (no sign to carry), +-inf has no cosine."""
+    return mpmath.cos(mpmath.mpf(x))
+
+
+def ref_sincos(x):
+    """Both results of one argument, so sincos measures the pair it returns."""
+    if x == 0.0:
+        return (x, 1.0)
+    value = mpmath.mpf(x)
+    return (mpmath.sin(value), mpmath.cos(value))
+
+
+def _best_convergent(value, lo_den, hi_den):
+    """The best rational approximation of `value` with lo <= q < hi."""
+    terms = []
+    v = mpmath.mpf(value)
+    while len(terms) < 400 and mpmath.isfinite(v):
+        term = int(mpmath.floor(v))
+        terms.append(term)
+        v = 1 / (v - term)
+    p_prev, p_cur = 0, 1
+    q_prev, q_cur = 1, 0
+    best = None
+    for term in terms:
+        p_next = term * p_cur + p_prev
+        q_next = term * q_cur + q_prev
+        p_prev, p_cur = p_cur, p_next
+        q_prev, q_cur = q_cur, q_next
+        if lo_den <= q_cur < hi_den:
+            best = q_cur
+    return best
+
+
+def trig_borders():
+    """Near multiples of pi/2 and pi/4 in every binade, plus the branch edges."""
+    out = []
+    tiny = mpmath.mpf('3.4e38')
+    for e in range(-149, 128):
+        q = _best_convergent(2 * mpmath.power(2, e - 23) / mpmath.pi, 2 ** 23, 2 ** 24)
+        if q is None:
+            continue
+        x = mpmath.mpf(q) * mpmath.power(2, e - 23)
+        if x > tiny:
+            continue
+        base = gr.float_to_bits(float(np.float32(float(x))))
+        out.extend(gr._neighbours(base, reach=2))
+        out.extend(gr._neighbours(base | 0x80000000, reach=2))
+    # (n + 1/2)*pi/2: r sits at +-pi/4, the far end of the fitted interval.
+    for n in list(range(0, 24)) + [2 ** 10, 2 ** 16, 2 ** 20, 2 ** 23, 2 ** 30, 2 ** 60,
+                                   2 ** 100]:
+        x = (mpmath.mpf(n) + mpmath.mpf(1) / 2) * (mpmath.pi / 2)
+        if x > tiny:
+            continue
+        base = gr.float_to_bits(float(np.float32(float(x))))
+        out.extend(gr._neighbours(base, reach=2))
+        out.extend(gr._neighbours(base | 0x80000000, reach=2))
+    for boundary in (0x4B800000, 0x39000000):   # |x| = 2^24 and 2^-13
+        out.extend(gr._neighbours(boundary, reach=4))
+        out.extend(gr._neighbours(boundary | 0x80000000, reach=4))
+    out.extend(gr._neighbours(0x7F7FFFFF, reach=4))
+    out.extend(gr._neighbours(0x7F7FFFFF | 0x80000000, reach=4))
+    return dedupe(out)
+
+
+def trig_structural_sample():
+    """Every normal exponent, four mantissa quarters, both signs."""
+    exps = np.arange(1, 255, dtype=np.uint32)
+    fracs = np.array([0x000000, 0x200000, 0x400000, 0x600000], dtype=np.uint32)
+    pos = ((exps[:, None] << np.uint32(23)) | fracs[None, :]).ravel()
+    return np.concatenate([pos, pos | np.uint32(0x80000000)]).astype(np.uint32)
+
+
+def trig_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by sin, cos and sincos: one sample, so the two outputs and the two
+    one-output files measure the same points."""
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-math.pi, math.pi, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-38), np.log(1e38), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('structural', trig_structural_sample()),
+        ('borders', trig_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
 FUNCTIONS = {
-    'erf': (ref_erf, erf_sample),
-    'erfc': (ref_erfc, erfc_sample),
-    'exp': (ref_exp, exp_sample),
-    'exp2': (ref_exp2, exp2_sample),
-    'expm1': (ref_expm1, expm1_sample),
-    'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample),
-    'log': (ref_log, log_sample),
-    'log1p': (ref_log1p, log1p_sample),
-    'log2': (ref_log2, log_sample),
-    'rsqrt': (ref_rsqrt, rsqrt_sample),
-    'sigmoid': (ref_sigmoid, sigmoid_sample),
-    'silu': (ref_silu, sigmoid_sample),
-    'tanh': (ref_tanh, tanh_sample),
+    'erf': (ref_erf, erf_sample, 1, 40),
+    'erfc': (ref_erfc, erfc_sample, 1, 40),
+    'exp': (ref_exp, exp_sample, 1, 40),
+    'exp2': (ref_exp2, exp2_sample, 1, 40),
+    'expm1': (ref_expm1, expm1_sample, 1, 40),
+    'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 40),
+    'log': (ref_log, log_sample, 1, 40),
+    'log1p': (ref_log1p, log1p_sample, 1, 40),
+    'log2': (ref_log2, log_sample, 1, 40),
+    'rsqrt': (ref_rsqrt, rsqrt_sample, 1, 40),
+    'sigmoid': (ref_sigmoid, sigmoid_sample, 1, 40),
+    'silu': (ref_silu, sigmoid_sample, 1, 40),
+    'tanh': (ref_tanh, tanh_sample, 1, 40),
+    'cos': (ref_cos, trig_sample, 1, TRIG_DPS),
+    'sin': (ref_sin, trig_sample, 1, TRIG_DPS),
+    'sincos': (ref_sincos, trig_sample, 2, TRIG_DPS),
 }
 
 
@@ -878,29 +1028,33 @@ def main(argv=None):
     parser.add_argument('--dense-points', type=int, default=3500)
     parser.add_argument('--wide-points', type=int, default=2500)
     parser.add_argument('--subnormal-points', type=int, default=500)
+    parser.add_argument('--dps', type=int, default=MP_DPS,
+                        help='decimal digits of the reference; a function that needs more '
+                             'keeps its own floor (trig: %d)' % TRIG_DPS)
     parser.add_argument('--out-dir', default=os.path.join(REPO, 'data', 'reference'))
     parser.add_argument('--skip-selftest', action='store_true')
     args = parser.parse_args(argv)
 
-    mpmath.mp.dps = MP_DPS
-    reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to float32'
-                      % (mpmath.__version__, MP_DPS))
-
     if not args.skip_selftest:
+        mpmath.mp.dps = max(args.dps, MP_DPS)
         print('self-test of the float32 rounding routine')
         gr.selftest()
 
     os.makedirs(args.out_dir, exist_ok=True)
     names = sorted(FUNCTIONS) if args.function == 'all' else [args.function]
     for name in names:
-        func, build = FUNCTIONS[name]
+        func, build, outputs, minimum_dps = FUNCTIONS[name]
+        digits = max(args.dps, minimum_dps)
+        mpmath.mp.dps = digits
+        reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
+                          'float32' % (mpmath.__version__, digits))
         categories = build(args.seed, args.dense_points, args.wide_points,
                            args.subnormal_points)
         xbits = np.concatenate([block for _, block in categories]).astype(np.uint32)
-        ref = np.empty(xbits.size, dtype=np.uint32)
+        ref = np.empty((xbits.size, outputs), dtype=np.uint32)
         start = time.perf_counter()
         for i in range(xbits.size):
-            ref[i] = np.uint32(reference_one(xbits[i], func))
+            ref[i, :] = reference_row(xbits[i], func, outputs)
         elapsed = time.perf_counter() - start
 
         path = os.path.join(args.out_dir, name + '.csv')

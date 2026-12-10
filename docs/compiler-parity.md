@@ -9,6 +9,10 @@ that the answer depends on.
 
 ## The claim, per pair of compilers
 
+The rows below are the M4 run on the thirteen functions of that milestone; the
+M7 section at the end carries the same two pairs to sixteen functions and
+141,397 points.
+
 | host | device | result |
 |---|---|---|
 | MSVC 35229, `/O2`, x64 | nvcc, CUDA 12.6, `sm_75` | 0 mismatch on 112,813 points: the run `README.md` cites from the device check, taken before this page |
@@ -160,9 +164,32 @@ The other twelve functions stayed at 0 mismatch in the mutated tree, which is
 what a mutation control is for: it breaks the function that was touched and
 nothing else.
 
+## M7: the trig functions
+
+The sample is sixteen golden files and 141,397 points since M7, and the same two
+pairs were run on it. `sin`, `cos` and `sincos` are the new rows:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 141,397 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 141,397 points |
+
+Seventeen outputs over sixteen functions make 2,403,749 bit comparisons per pair
+(the two-output `sincos` counts twice), and the two committed measurements are
+identical per record again — `max_ulp`, every bucket, every `worst_input`,
+`exactly_rounded_pct` — so the two CPU compilers agree on the trig points as they
+did on the thirteen. The audit gains three products in `trig.h`, none of them
+adjacent to an addend:
+
+| site | product | why it is not `ULPGRAD_FMA` |
+|---|---|---|
+| `trig.h:73` | `x * two_over_pi_hi` | the rounded product is what the next `fma` turns into an exact two-product: its own rounding is the quantity the compensation recovers, and pinning it would destroy the compensation |
+| `trig.h:176` | `(float)word * power_of_two(scale + 24)` | exact: the second factor is a power of two, an exponent-field move, and there is no addend |
+| `trig.h:177` | `(float)word * power_of_two(scale)` | same |
+
 ## What this does not prove
 
-- **The sample, not the domain.** 112,813 points are a sample of `float32`, not
+- **The sample, not the domain.** 141,397 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself.
 - **One CPU.** `-march=native` on an i7-8700K means FMA3 present and AVX-512
@@ -174,7 +201,7 @@ nothing else.
 - **`-ftz=false` on the device.** This is nvcc's default and the one these
   numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
   this table does not apply to it: that is the separate measurement in
-  [`ftz.md`](ftz.md), where the same 13 functions agree bit for bit under both
+  [`ftz.md`](ftz.md), where the same 16 functions agree bit for bit under both
   flags on this sample and on every subnormal argument.
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is

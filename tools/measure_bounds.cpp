@@ -38,6 +38,7 @@
 #include "ulpgrad/sigmoid.h"
 #include "ulpgrad/silu.h"
 #include "ulpgrad/tanh.h"
+#include "ulpgrad/trig.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -61,6 +62,7 @@ constexpr struct {
     int outputs;
     void (*evaluate)(const float* arguments, float* results);
 } kFunctions[] = {
+    {"cos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cos(in[0]); }},
     {"erf", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erf(in[0]); }},
     {"erfc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erfc(in[0]); }},
     {"exp", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp(in[0]); }},
@@ -73,6 +75,10 @@ constexpr struct {
     {"rsqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::rsqrt(in[0]); }},
     {"sigmoid", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sigmoid(in[0]); }},
     {"silu", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::silu(in[0]); }},
+    {"sin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sin(in[0]); }},
+    {"sincos", 1, 2, [](const float* in, float* out) {
+         ulpgrad::sincos(in[0], &out[0], &out[1]);
+     }},
     {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); }},
 };
 

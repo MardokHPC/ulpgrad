@@ -355,7 +355,8 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const char* expected[] = {"erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log", "log1p",
-                              "log2", "rsqrt", "sigmoid", "silu", "tanh"};
+                              "log2", "rsqrt", "sigmoid", "silu", "tanh", "cos", "sin",
+                              "sincos"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -410,7 +411,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 13u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 17u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -577,6 +578,49 @@ TEST(TableFreshness, SiluBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("silu");
     expect_matches(*function, ulpgrad::silu_error_bounds, ulpgrad::silu_error_bounds_count,
                    ulpgrad::silu_max_ulp);
+}
+
+TEST(TableFreshness, SinBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "sin");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no sin entry";
+
+    SCOPED_TRACE("sin");
+    expect_matches(*function, ulpgrad::sin_error_bounds, ulpgrad::sin_error_bounds_count,
+                   ulpgrad::sin_max_ulp);
+}
+
+TEST(TableFreshness, CosBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "cos");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no cos entry";
+
+    SCOPED_TRACE("cos");
+    expect_matches(*function, ulpgrad::cos_error_bounds, ulpgrad::cos_error_bounds_count,
+                   ulpgrad::cos_max_ulp);
+}
+
+TEST(TableFreshness, SincosBoundsMatchTheMeasuredJsonPerOutput) {
+    // Two results, two constants: a generator that folded them into one number
+    // would pass a single-output test and hide half the promise.
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* first = find(functions, "sincos", 0);
+    const ParsedFunction* second = find(functions, "sincos", 1);
+    ASSERT_NE(first, nullptr) << "data/error-bounds.json has no sincos output 0 entry";
+    ASSERT_NE(second, nullptr) << "data/error-bounds.json has no sincos output 1 entry";
+
+    SCOPED_TRACE("sincos output 0");
+    expect_matches(*first, ulpgrad::sincos_out0_error_bounds,
+                   ulpgrad::sincos_out0_error_bounds_count, ulpgrad::sincos_out0_max_ulp);
+    SCOPED_TRACE("sincos output 1");
+    expect_matches(*second, ulpgrad::sincos_out1_error_bounds,
+                   ulpgrad::sincos_out1_error_bounds_count, ulpgrad::sincos_out1_max_ulp);
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {

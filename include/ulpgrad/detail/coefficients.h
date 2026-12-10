@@ -306,5 +306,65 @@ constexpr float subnormal_onset = 9.19454956f;  // 0x41131CE0, erfc is subnormal
 
 }  // namespace erf_coeffs
 
+/// sin, cos and sincos: the first functions whose reduction has a period,
+/// not a power of two, and the first two-output entry of the measurement.
+///
+/// The reduction is two-staged and the boundary is measured, not assumed:
+/// below |x| = 2^24 the quotient q = round(x*2/pi) is an exact integer in
+/// float32, so a compensated Cody-Waite carries r = x - q*pi/2 to about
+/// 2^-48 through the cancellation; at and above it q no longer fits and the
+/// Payne-Hanek stage multiplies the 24-bit significand by 7 limbs of
+/// 2/pi. `docs/error-tables.md` records how the bound behaves on each side.
+///
+/// The stage-1 constants are not fitted: pi/2 = p0 + p1 + p2 with the three
+/// float32 roundings above, and 2/pi = hi + lo, both rendered here. The
+/// quotient is rounded from hi + lo instead of one product, because one
+/// float32 product at |q| = 2^23 is off by a whole unit and the rounding
+/// would decide the quadrant from noise.
+///
+/// The polynomials are Remez fits on a relative-error metric at 40 decimal
+/// digits in z = r^2, degrees 4 and 4, over |r| <= 0.883: wider than pi/4
+/// because a quotient at a half-integer can round to either neighbour and
+/// the far side lands there. Modelled on 4001 reduced arguments: sin 1 ULP
+/// (97.15 % exactly rounded), cos 1 ULP (94.65 % exactly rounded).
+/// The declared bounds are the golden measurement, not this model.
+namespace trig_coeffs {
+
+// pi/2 = p0 + p1 + p2, three float32 roundings of the same value
+constexpr float pi_over_two_0 = 1.57079637f;  // 0x3FC90FDB
+constexpr float pi_over_two_1 = -4.37113883e-08f;  // 0xB33BBD2E
+constexpr float pi_over_two_2 = -1.71512451e-15f;  // 0xA6F72CED
+
+// 2/pi = hi + lo: the quotient of the reduction, to 48 bits
+constexpr float two_over_pi_hi = 0.636619747f;  // 0x3F22F983
+constexpr float two_over_pi_lo = 2.5682553e-08f;  // 0x32DC9C88
+
+// Payne-Hanek: 2/pi = sum(two_over_pi_i * 2^(-32*(i+1))), 7 limbs
+// Scalars, not an array: nvcc does not allow a host constexpr array in device
+// code, and the product in trig.h adds one limb per line instead.
+constexpr int payne_hanek_words = 7;
+constexpr std::uint32_t two_over_pi_0 = 0xA2F9836Eu;
+constexpr std::uint32_t two_over_pi_1 = 0x4E441529u;
+constexpr std::uint32_t two_over_pi_2 = 0xFC2757D1u;
+constexpr std::uint32_t two_over_pi_3 = 0xF534DDC0u;
+constexpr std::uint32_t two_over_pi_4 = 0xDB629599u;
+constexpr std::uint32_t two_over_pi_5 = 0x3C439041u;
+constexpr std::uint32_t two_over_pi_6 = 0xFE5163ABu;
+
+// sin(r) = r + r*z*S(z) and cos(r) = 1 + z*C(z), z = r^2
+constexpr float sin_0 = -0.166666672f;  // 0xBE2AAAAB
+constexpr float sin_1 = 0.00833333377f;  // 0x3C088889
+constexpr float sin_2 = -0.000198412643f;  // 0xB9500CFD
+constexpr float sin_3 = 2.75551929e-06f;  // 0x3638EB76
+constexpr float sin_4 = -2.47404159e-08f;  // 0xB2D484C0
+
+constexpr float cos_0 = -0.5f;  // 0xBF000000
+constexpr float cos_1 = 0.0416666679f;  // 0x3D2AAAAB
+constexpr float cos_2 = -0.00138888811f;  // 0xBAB60B5A
+constexpr float cos_3 = 2.47988173e-05f;  // 0x37D0070E
+constexpr float cos_4 = -2.71519781e-07f;  // 0xB491C565
+
+}  // namespace trig_coeffs
+
 }  // namespace detail
 }  // namespace ulpgrad

@@ -30,6 +30,15 @@ namespace detail {
 #endif
 }
 
+// Nearest integer, ties to even: rintf on the device, std::rint on the host.
+[[nodiscard]] ULPGRAD_HD inline float round_to_nearest_even(float x) noexcept {
+#ifdef __CUDA_ARCH__
+    return rintf(x);
+#else
+    return std::rint(x);
+#endif
+}
+
 // Position of the leading one in a non-zero magnitude field, in [1, 23].
 [[nodiscard]] ULPGRAD_HD constexpr int significant_bits(std::uint32_t magnitude) noexcept {
     int bits = 1;

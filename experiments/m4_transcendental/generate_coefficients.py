@@ -26,6 +26,12 @@ function, not of the 40-digit polynomial.
     amplifies an absolute error of ``t`` into the same relative error of the
     result, so one float32 per constant is a hundred ULP there.
 
+``sin``, ``cos``, ``sincos``
+    The correction is what is fitted: ``sin(r) = r + r*z*S(z)`` and
+    ``cos(r) = 1 + z*C(z)`` over ``|r| <= 0.883``, plus the reduction constants
+    that are rendered, not fitted: ``pi/2`` in three float32 terms, ``2/pi`` in
+    two, and the binary expansion of ``2/pi`` the Payne-Hanek stage multiplies.
+
 Writes ``include/ulpgrad/detail/coefficients.h``. Run from the repository root::
 
     python experiments/m4_transcendental/generate_coefficients.py
@@ -1104,6 +1110,182 @@ def emit_erf(lines, meta):
 
 
 # --------------------------------------------------------------------------- #
+# sin, cos, sincos
+#
+# One reduction, one pair of polynomials. The fitted variable is z = r^2, and the
+# leading terms stay out of the fit:
+#
+#     sin(r) = r + r*z*S(z),   cos(r) = 1 + z*C(z)
+#
+# so the polynomial only has to model the 10 % (sin) and 30 % (cos) of the
+# result that the correction carries, and its roundings are damped by that much.
+#
+# The fit interval is wider than pi/4 on purpose. q = round(x*2/pi) is decided by
+# a two-word 2/pi, so at a half-integer of x*2/pi the decision can fall on either
+# neighbour; the wider side lands at pi/4 plus the size of that decision, and the
+# interval covers it at a price of a few units in the 12th digit of the residual.
+#
+# The reduction constants are not fitted: pi/2 is split into three float32 terms
+# and 2/pi into two, and the Payne-Hanek stage is the binary expansion of 2/pi in
+# 32-bit limbs. `trig.h` uses them in this order and no other.
+# --------------------------------------------------------------------------- #
+
+TRIG_R_MAX = 0.883
+TRIG_Z_MAX = mpmath.mpf(TRIG_R_MAX) ** 2
+TRIG_SIN_DEGREE = 4
+TRIG_COS_DEGREE = 4
+PAYNE_HANEK_WORDS = 7
+
+
+def trig_sin_tail(z):
+    """S(z) = (sin(r)/r - 1)/z with r = sqrt(z); -1/6 filled in at 0."""
+    if z == 0:
+        return mpmath.mpf(-1) / 6
+    r = mpmath.sqrt(z)
+    return (mpmath.sin(r) / r - 1) / z
+
+
+def trig_cos_tail(z):
+    """C(z) = (cos(r) - 1)/z with r = sqrt(z); -1/2 filled in at 0."""
+    if z == 0:
+        return mpmath.mpf(-1) / 2
+    r = mpmath.sqrt(z)
+    return (mpmath.cos(r) - 1) / z
+
+
+def trig_constants():
+    """pi/2 in three float32 terms, 2/pi in two, and the Payne-Hanek limbs."""
+    with mpmath.workdps(120):
+        pi_over_two = mpmath.pi / 2
+        p0 = F32(float(pi_over_two))
+        p1 = F32(float(pi_over_two - mpmath.mpf(float(p0))))
+        p2 = F32(float(pi_over_two - mpmath.mpf(float(p0)) - mpmath.mpf(float(p1))))
+        two_over_pi = 2 / mpmath.pi
+        hi = F32(float(two_over_pi))
+        lo = F32(float(two_over_pi - mpmath.mpf(float(hi))))
+        scale = 32 * PAYNE_HANEK_WORDS
+        whole = int(mpmath.floor(two_over_pi * mpmath.mpf(2) ** scale))
+        words = [(whole >> (32 * (PAYNE_HANEK_WORDS - 1 - i))) & 0xFFFFFFFF
+                 for i in range(PAYNE_HANEK_WORDS)]
+        tail = two_over_pi - mpmath.mpf(whole) / mpmath.mpf(2) ** scale
+    return {'pi_over_two': (p0, p1, p2), 'two_over_pi': (hi, lo), 'words': words,
+            'tail': float(tail)}
+
+
+def trig_poly_bits(r, sin_coefficients, cos_coefficients):
+    """The polynomial pair exactly as include/ulpgrad/trig.h evaluates it."""
+    r = np.asarray(r, dtype=np.float32)
+    z = fma(r, r, F32(0.0))
+    sin_poly = horner(sin_coefficients, z)
+    cos_poly = horner(cos_coefficients, z)
+    sin_value = fma(F32(r * z), sin_poly, r)
+    cos_value = fma(cos_poly, z, F32(1.0))
+    return sin_value, cos_value
+
+
+def fit_trig(verbose=True):
+    """Fit S and C, then model the pair on the reduced interval against mpmath."""
+    sin_fit = remez_fit(trig_sin_tail, TRIG_SIN_DEGREE, mpmath.mpf(0), TRIG_Z_MAX, 'sin')
+    cos_fit = remez_fit(trig_cos_tail, TRIG_COS_DEGREE, mpmath.mpf(0), TRIG_Z_MAX, 'cos')
+    sin_coefficients = sin_fit['coefficients']
+    cos_coefficients = cos_fit['coefficients']
+    constants = trig_constants()
+
+    grid = np.linspace(-TRIG_R_MAX, TRIG_R_MAX, 4001).astype(np.float32)
+    got_s, got_c = trig_poly_bits(grid, sin_coefficients, cos_coefficients)
+    peak_s, at_s, total, exact_s = score(got_s, reference_bits(grid, mpmath.sin))
+    peak_c, at_c, total_c, exact_c = score(got_c, reference_bits(grid, mpmath.cos))
+    if verbose:
+        p0, p1, p2 = constants['pi_over_two']
+        print('trig: pi/2 = %r + %r + %r, tail %.1e'
+              % (float(p0), float(p1), float(p2),
+                 float(mpmath.pi / 2 - mpmath.mpf(float(p0)) - mpmath.mpf(float(p1)) -
+                       mpmath.mpf(float(p2)))))
+        print('trig: 2/pi = %r + %r, limbs %s, tail %.1e'
+              % (float(constants['two_over_pi'][0]), float(constants['two_over_pi'][1]),
+                 ', '.join('0x%08X' % word for word in constants['words']),
+                 constants['tail']))
+        print('sin: model on %d points of [%g, %g]: max %d ULP (%d at max), %.2f %% exact'
+              % (total, -TRIG_R_MAX, TRIG_R_MAX, peak_s, at_s, 100.0 * exact_s / total))
+        print('cos: model on %d points of [%g, %g]: max %d ULP (%d at max), %.2f %% exact'
+              % (total_c, -TRIG_R_MAX, TRIG_R_MAX, peak_c, at_c, 100.0 * exact_c / total_c))
+
+    return {
+        'sin': sin_coefficients,
+        'cos': cos_coefficients,
+        'sin_fit': sin_fit,
+        'cos_fit': cos_fit,
+        'constants': constants,
+        'model_sin': (peak_s, at_s, total, 100.0 * exact_s / total),
+        'model_cos': (peak_c, at_c, total_c, 100.0 * exact_c / total_c),
+    }
+
+
+def emit_trig(lines, meta):
+    peak_s, at_s, total, exact_s = meta['model_sin']
+    peak_c, at_c, total_c, exact_c = meta['model_cos']
+    p0, p1, p2 = meta['constants']['pi_over_two']
+    pi_hi, pi_lo = meta['constants']['two_over_pi']
+    lines.append('/// sin, cos and sincos: the first functions whose reduction has a period,')
+    lines.append('/// not a power of two, and the first two-output entry of the measurement.')
+    lines.append('///')
+    lines.append('/// The reduction is two-staged and the boundary is measured, not assumed:')
+    lines.append('/// below |x| = 2^24 the quotient q = round(x*2/pi) is an exact integer in')
+    lines.append('/// float32, so a compensated Cody-Waite carries r = x - q*pi/2 to about')
+    lines.append('/// 2^-48 through the cancellation; at and above it q no longer fits and the')
+    lines.append('/// Payne-Hanek stage multiplies the 24-bit significand by %d limbs of'
+                 % PAYNE_HANEK_WORDS)
+    lines.append('/// 2/pi. `docs/error-tables.md` records how the bound behaves on each side.')
+    lines.append('///')
+    lines.append('/// The stage-1 constants are not fitted: pi/2 = p0 + p1 + p2 with the three')
+    lines.append('/// float32 roundings above, and 2/pi = hi + lo, both rendered here. The')
+    lines.append('/// quotient is rounded from hi + lo instead of one product, because one')
+    lines.append('/// float32 product at |q| = 2^23 is off by a whole unit and the rounding')
+    lines.append('/// would decide the quadrant from noise.')
+    lines.append('///')
+    lines.append('/// The polynomials are Remez fits on a relative-error metric at 40 decimal')
+    lines.append('/// digits in z = r^2, degrees %d and %d, over |r| <= %g: wider than pi/4'
+                 % (TRIG_SIN_DEGREE, TRIG_COS_DEGREE, TRIG_R_MAX))
+    lines.append('/// because a quotient at a half-integer can round to either neighbour and')
+    lines.append('/// the far side lands there. Modelled on %d reduced arguments: sin %d ULP'
+                 % (total, peak_s))
+    lines.append('/// (%.2f %% exactly rounded), cos %d ULP (%.2f %% exactly rounded).'
+                 % (exact_s, peak_c, exact_c))
+    lines.append('/// The declared bounds are the golden measurement, not this model.')
+    lines.append('namespace trig_coeffs {')
+    lines.append('')
+    lines.append('// pi/2 = p0 + p1 + p2, three float32 roundings of the same value')
+    for index, value in enumerate(meta['constants']['pi_over_two']):
+        lines.append('constexpr float pi_over_two_%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('// 2/pi = hi + lo: the quotient of the reduction, to 48 bits')
+    for name, value in (('hi', pi_hi), ('lo', pi_lo)):
+        lines.append('constexpr float two_over_pi_%s = %s;  // 0x%08X'
+                     % (name, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('// Payne-Hanek: 2/pi = sum(two_over_pi_i * 2^(-32*(i+1))), %d limbs'
+                 % PAYNE_HANEK_WORDS)
+    lines.append('// Scalars, not an array: nvcc does not allow a host constexpr array in device')
+    lines.append('// code, and the product in trig.h adds one limb per line instead.')
+    lines.append('constexpr int payne_hanek_words = %d;' % PAYNE_HANEK_WORDS)
+    for index, word in enumerate(meta['constants']['words']):
+        lines.append('constexpr std::uint32_t two_over_pi_%d = 0x%08Xu;' % (index, word))
+    lines.append('')
+    lines.append('// sin(r) = r + r*z*S(z) and cos(r) = 1 + z*C(z), z = r^2')
+    for index, value in enumerate(meta['sin']):
+        lines.append('constexpr float sin_%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    for index, value in enumerate(meta['cos']):
+        lines.append('constexpr float cos_%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('}  // namespace trig_coeffs')
+    lines.append('')
+
+
+# --------------------------------------------------------------------------- #
 # block emission
 # --------------------------------------------------------------------------- #
 
@@ -1365,8 +1547,8 @@ def emit(path, blocks):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=OUT_PATH)
-    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf',
-                        help='comma-separated subset of rsqrt, log, tanh, gelu, erf')
+    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf,trig',
+                        help='comma-separated subset of rsqrt, log, tanh, gelu, erf, trig')
     args = parser.parse_args(argv)
 
     mpmath.mp.dps = MP_DPS
@@ -1403,6 +1585,12 @@ def main(argv=None):
         meta = fit_erf()
         block = []
         emit_erf(block, meta)
+        generated.append('\n'.join(block))
+
+    if 'trig' in wanted:
+        meta = fit_trig()
+        block = []
+        emit_trig(block, meta)
         generated.append('\n'.join(block))
 
     emit(args.out, preserved + generated)

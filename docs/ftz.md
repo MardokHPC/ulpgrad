@@ -180,9 +180,23 @@ passes. Two fixes were reverted in a scratch copy and the same commands run:
 The default check still passing on the mutated tree is the point: the M4 harness
 cannot see this failure, the FTZ harness does.
 
+## M7: sin, cos and sincos
+
+The check covers sixteen functions and seventeen outputs since M7, and the three
+new ones pass it without a special case. On Windows (MSVC 14.44, nvcc 12.6.20,
+`sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union
+of the sixteen golden files — 141,397 points — and 0 on the sweep over all
+16,777,216 subnormal arguments and both zeros; 0 host/device differences; every
+`max_ulp` within the declared bound under the flag, `sin`, `cos` and both outputs
+of `sincos` at 1 ULP. No fp32 operation in the trig path takes or produces a
+subnormal on those inputs: below `2^-13` the guard returns the argument and `1`
+without arithmetic, and the reduced argument and its residual are normal wherever
+the polynomials see them. The table above is the M5 measurement of the thirteen
+functions and is kept as the record of that session.
+
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 112,813 points; the sweep
+- **The sample, not the domain.** The golden sample is 141,397 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -201,7 +215,7 @@ cannot see this failure, the FTZ harness does.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 13 golden files + the subnormal sweep
+bash tests/device/run.sh --ftz            # 16 golden files + the subnormal sweep
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

@@ -161,17 +161,18 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, the FTZ hoist/multiply/divide, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
 | `ulpgrad/log.h` | `log`, `log2`, `log1p` — one reduction, one atanh series, two fits | done |
 | `ulpgrad/rsqrt.h` | `rsqrt` (bit-trick estimate + three Newton steps, no SFU) | done |
 | `ulpgrad/tanh.h` | `tanh` — odd polynomial below 0.5, `(u-1)/(u+1)` above | done |
+| `ulpgrad/trig.h` | `sin`, `cos`, `sincos` — compensated Cody-Waite below `2^24`, Payne-Hanek above, one polynomial pair | done |
 | `ulpgrad/sigmoid.h` | `sigmoid` — `1/(1+e^-x)`, two branches so the tail does not overflow | done |
 | `ulpgrad/silu.h` | `silu` — `x·sigmoid(x)`, the tail scaled once so the subnormal stays tight | done |
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
-| `ulpgrad/pow.h` | `pow`, with the full IEEE special-case table | M6 |
+| `ulpgrad/pow.h` | `pow`, with the full IEEE special-case table | not built: the one function left in the declared scope, and its table is a milestone of its own |
 
 ## Error table
 
@@ -193,13 +194,16 @@ API for each function; check them against your toolkit's table, they are not mea
 | `exp` | 1 | 2 | better |
 | `exp2` | 1 | 2 | better |
 | `rsqrt` | 1 | 2 | better |
+| `sin` | 1 | 2 | better |
+| `cos` | 1 | 2 | better |
+| `sincos` | 1 / 1 | 2 | better |
 | `log` | 1 | 1 | equal |
 | `log2` | 1 | 1 | equal |
 | `log1p` | 1 | 1 | equal |
 | `tanh` | 2 | 2 | equal |
 
-Four better, five equal, none worse. And every function keeps its bound under `-ftz=true`: the same
-headers compiled with the flag and without agree **bit for bit** on all 112,813 golden points and on
+Seven better, five equal, none worse. And every function keeps its bound under `-ftz=true`: the same
+headers compiled with the flag and without agree **bit for bit** on all 141,397 golden points and on
 **every float32 subnormal argument** — 16,777,216 points — on both measured pairs, GCC 15.2.0 with
 nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on Windows. The per-function table from before
 the fix, the one recipe behind it and the two mutation controls are in [`docs/ftz.md`](docs/ftz.md).
@@ -262,6 +266,39 @@ degree-12 monomial fit in `x` over that range has coefficients of order 1e5 and 
 float32 alone measured **885 ULP**; and the tail's constant is pinned to `float32(1/sqrt(pi))` with
 the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP — on
 every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
+
+`sin`, `cos` and `sincos` are 1 ULP, and the polynomial is not what buys it. The reduction is. `x -
+q·(pi/2)` is the hard part of a sine: for a float32 argument the fractional part can be as small as
+`2^-25`, and an operation that rounds an intermediate of size `q·2^-24` is invisible against a
+result of 0.5 and enormous against a result of `2^-25` — both are real inputs. The first design, a
+three-term Cody-Waite in the usual `x - q·p0 - q·p1 - q·p2` form, measured **18,351 ULP** at
+`x = 105032.867` in the scratch model of this session, and the shape of the failure is the lesson,
+not the number. The header therefore carries the reduction as a pair: every product with `q` is an
+exact two-product, every subtraction keeps its residual, and the last two lines fold those residuals
+back in. The quotient itself is rounded from two words of `2/pi`, because one float32 product at
+`|q| = 2^23` is off by a whole unit, and a wrong `q` leaves `r` near `3·pi/4`, where no polynomial
+fitted on `pi/4` is accurate.
+
+Above `|x| = 2^24` the quotient no longer fits in a float32 significand and the bits of `2/pi` do the
+multiplication: the Payne-Hanek stage multiplies the 24-bit significand by 224 bits of `2/pi`, so
+`x·2/pi` is known to `2^-96` over the whole range, and the fraction below the point is taken to 64
+bits and normalised — that is what keeps a small `r` small. The boundary is a measured choice, not a
+declared one: the golden sample walks the float32 nearest `n·(pi/2)` in every binade, both sides of
+`2^24` and of the small-argument guard at `2^-13`, and the device check runs the same points.
+
+The golden reference is the one place where 40 digits are not enough. The reduction of the reference
+has to know `1/pi` to the argument's exponent plus the 24 bits of the result, and the float32
+argument reaches `2^128`: `sin`, `cos` and `sincos` are written at 70 digits (about 232 bits) and
+every large point was recomputed at 140 digits before committing them — the float32 words agree.
+
+The polynomials are a pair fitted on `|r| <= 0.883`, a hair past `pi/4` because a quotient at a
+half-integer may round to either neighbour: `sin(r) = r + r·z·S(z)` and `cos(r) = 1 + z·C(z)` in
+`z = r^2`, so the fit models the 10 % (sine) and 30 % (cosine) of the result the correction carries,
+and its roundings are damped by that much. `sincos` is the first two-output entry of the measurement
+and of the golden format: one reduction, both polynomials, and its two outputs are bit-identical to
+`sin` and `cos` on every golden point, which the suite checks. FTZ changes no bit: below `2^-13` the
+guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
+subnormal where the polynomials see it.
 
 That is the measurement a consumer runs. The larger sample below is the M0 spike that justified the
 design, on 1,009,863 points against the same kind of reference, on the host and on an RTX 2060 SUPER
@@ -341,16 +378,23 @@ Kept because it is the part that shows the work is measured rather than asserted
   one constant that dominates (`1/sqrt(pi)` in the tail, with the fit carried by the residual) is
   what made the rendered coefficients mean what the fit said. A residual measured at 40 digits is a
   statement about the fit, never about the code that ships it.
+- **A three-term Cody-Waite is not accurate enough for a float32 sine, and the error budget that says
+  it is uses the wrong scale.** Its intermediate sits at `q·2^-24` and its roundings are a fraction of
+  that: invisible against a result of 0.5, hundreds of ULP against a result of `2^-25`; both are
+  float32 arguments, and the second kind is exactly what the golden sample's near-multiples of
+  `pi/2` are for. The fix is compensation (two-products and exact residuals, folded back), not a
+  wider polynomial. The same lesson in a smaller place: rounding `q` from one float32 product is off
+  by a whole unit at `|q| = 2^23`, and a wrong `q` does not cost one ULP — it moves `r` by `pi/2`.
 
 Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 [`m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
 ## Quality
 
-- **11 host suites, 104 cases**, runnable without a GPU in well under a second.
+- **13 host suites, 136 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the thirteen golden files** — 112,813 points, 13
-  functions, 1,466,569 comparisons. *Parity*: the device result equals the host result bit for bit,
+  questions separately on **every point of the sixteen golden files** — 141,397 points, 16
+  functions, 2,403,749 comparisons. *Parity*: the device result equals the host result bit for bit,
   so a differing bit fails the build. *Bound*: the device result stays within the number declared in
   `tables.h`, measured against the same mpmath reference the host suite uses. NaN patterns are
   compared bit for bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it
@@ -374,8 +418,9 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   that holds only on the compiler we happened to run. On the committed sample the two agree at every
   point, which is a measurement and not the mechanism: adding a compiler means committing its
   measurement next to these two and re-deriving the table from the maximum.
-- The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath`, with an
-  explicit single rounding to `float32` — not a cast through `double`, which would double round.
+- The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath` (70 for
+  `sin`, `cos` and `sincos`, whose full-range reduction needs more), with an explicit single rounding
+  to `float32` — not a cast through `double`, which would double round.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
   `experiments/m0_gpu/run.bat`, `experiments/m3_fit/`, `tools/gen_table.py`.
 
@@ -414,6 +459,13 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   `0.5*x*(1 + erf(x/sqrt(2)))` differs from it by the approximation's own error, which is orders of
   magnitude larger than the 4 ULP. The exact form is now expressible with `ulpgrad::erf`, and it is
   not shipped as its own function: what it would add is a name, not accuracy.
+- **`sin`, `cos` and `sincos` are 1 ULP on the sample, and the reduction is where it would break.**
+  The design argument is that the compensated Cody-Waite carries `r` to about `2^-48` and the
+  Payne-Hanek stage knows `x·2/pi` to `2^-96` over the whole exponent range; the measurement is 9,528
+  points chosen to hunt the failure — the float32 nearest `n·(pi/2)` in every binade, both sides of
+  `2^-13` and `2^24` — plus the device parity on every point of all sixteen golden files. It is not
+  an enumeration of `2^32`, and the honest status is the one the library claims: a measured bound, not
+  a proof.
 - **Nothing is exhaustive.** The sample is stratified, not complete; the only exhaustive parts are the
   `rsqrt` mantissa sweep, the subnormal-input sweep behind the FTZ claim, the reasoning about the
   `2^-126` boundary, and the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst
@@ -438,6 +490,7 @@ ulpgrad/
 │   ├── silu.h                # silu
 │   ├── tables.h              # generated: declared bounds, readable from code
 │   ├── tanh.h                # tanh
+│   ├── trig.h                # sin, cos, sincos, two-stage reduction
 │   └── detail/
 │       ├── bits.h            # ulp_distance, scale_by_pow2, bit casts, significant_bits
 │       └── coefficients.h    # generated: minimax coefficients
@@ -471,6 +524,7 @@ ulpgrad/
 │   ├── test_log.cpp
 │   ├── test_rsqrt.cpp
 │   ├── test_tanh.cpp
+│   ├── test_trig.cpp
 │   ├── test_gelu.cpp
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp

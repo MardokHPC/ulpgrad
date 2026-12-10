@@ -7,6 +7,7 @@
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
+#include <ulpgrad/trig.h>
 #include <ulpgrad/detail/bits.h>
 
 #include <gtest/gtest.h>
@@ -40,6 +41,8 @@ static_assert(noexcept(ulpgrad::tanh(1.0f)), "tanh cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::sigmoid(1.0f)), "sigmoid cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::silu(1.0f)), "silu cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::gelu_tanh(1.0f)), "gelu_tanh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sin(1.0f)), "sin cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::cos(1.0f)), "cos cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -84,6 +87,13 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::sigmoid(from_bits(bits)), bits);
         expect_bits(ulpgrad::silu(from_bits(bits)), bits);
         expect_bits(ulpgrad::gelu_tanh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::sin(from_bits(bits)), bits);
+        expect_bits(ulpgrad::cos(from_bits(bits)), bits);
+        float sine = 0.0f;
+        float cosine = 0.0f;
+        ulpgrad::sincos(from_bits(bits), &sine, &cosine);
+        expect_bits(sine, bits);
+        expect_bits(cosine, bits);
     }
 }
 
@@ -512,4 +522,69 @@ TEST(Erf, SubnormalArgumentsFollowTheLinearTerm) {
     // erfc of a subnormal is 1.0 exactly: the argument's contribution is 1e-45.
     expect_bits(ulpgrad::erfc(from_bits(kMinSubnormal)), kOne);
     expect_bits(ulpgrad::erfc(from_bits(kMinSubnormal | 0x80000000u)), kOne);
+}
+
+// ----------------------------------------------------------------------------- //
+// Sin, cos, sincos
+// ----------------------------------------------------------------------------- //
+
+TEST(Trig, ZerosAndInfinitiesFollowTheLimits) {
+    // sin is odd and keeps the sign of a zero; cos maps both zeros to exactly 1.
+    expect_bits(ulpgrad::sin(0.0f), kPosZero);
+    expect_bits(ulpgrad::sin(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::cos(0.0f), kOne);
+    expect_bits(ulpgrad::cos(from_bits(kNegZero)), kOne);
+    // An infinite argument has no sine: the canonical quiet NaN, written into the
+    // bits so the answer does not depend on the target's invalid-operation NaN.
+    expect_bits(ulpgrad::sin(from_bits(kPosInf)), kQuietNan);
+    expect_bits(ulpgrad::sin(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::cos(from_bits(kPosInf)), kQuietNan);
+    expect_bits(ulpgrad::cos(from_bits(kNegInf)), kQuietNan);
+    float sine = 0.0f;
+    float cosine = 0.0f;
+    ulpgrad::sincos(from_bits(kPosInf), &sine, &cosine);
+    expect_bits(sine, kQuietNan);
+    expect_bits(cosine, kQuietNan);
+}
+
+TEST(Trig, SubnormalArgumentsComeBackUnchangedInTheSine) {
+    // |x| < 2^-13 is the guard: sin(x) rounds to x itself (x^3/6 is below half an
+    // ULP) and cos(x) to 1. The guard also keeps every subnormal argument out of
+    // the reduction, so -ftz=true cannot change what comes back.
+    expect_bits(ulpgrad::sin(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::sin(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::sin(from_bits(0x00000003u)), 0x00000003u);
+    expect_bits(ulpgrad::cos(from_bits(kMinSubnormal)), kOne);
+    expect_bits(ulpgrad::cos(from_bits(0x807FFFFFu)), kOne);
+}
+
+TEST(Trig, TheSmallArgumentGuardEndsAtTwoToTheMinusThirteen) {
+    // The last pattern below the guard and the first one above it: both must
+    // round to the argument itself in the sine, because x^3/6 is still below
+    // half an ULP there; the cosine is 1 on both sides.
+    const std::uint32_t last_below = 0x38FFFFFFu;
+    const std::uint32_t first_above = 0x39000000u;
+    expect_bits(ulpgrad::sin(from_bits(last_below)), last_below);
+    expect_bits(ulpgrad::sin(from_bits(first_above)), first_above);
+    expect_bits(ulpgrad::cos(from_bits(last_below)), kOne);
+    expect_bits(ulpgrad::cos(from_bits(first_above)), kOne);
+
+    // One ULP further up the correction is still invisible in the rounded answer.
+    const std::uint32_t next = 0x39000001u;
+    EXPECT_EQ(bits_of(ulpgrad::sin(from_bits(next))), next);
+}
+
+TEST(Trig, TheLargestFiniteArgumentIsFinite) {
+    // Both reduction stages must survive the top of the range: an exponent
+    // arithmetic that overflows, or a q that stops being an integer, shows up
+    // here as a NaN or an infinity instead of a sine.
+    for (const std::uint32_t bits : {kLargestFinite, kLargestFinite | 0x80000000u}) {
+        const float sine = ulpgrad::sin(from_bits(bits));
+        const float cosine = ulpgrad::cos(from_bits(bits));
+        EXPECT_TRUE(std::isfinite(sine)) << "0x" << std::hex << bits;
+        EXPECT_TRUE(std::isfinite(cosine)) << "0x" << std::hex << bits;
+        EXPECT_LE(std::fabs(sine), 1.0f);
+        EXPECT_LE(std::fabs(cosine), 1.0f);
+    }
 }
