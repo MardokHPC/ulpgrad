@@ -108,7 +108,9 @@ namespace detail {
         p = ULPGRAD_FMA(p, square, detail::erf_coeffs::p2);
         p = ULPGRAD_FMA(p, square, detail::erf_coeffs::p1);
         p = ULPGRAD_FMA(p, square, detail::erf_coeffs::p0);
-        return x * p;
+        // The product is formed in the normal range: a subnormal result would be
+        // flushed by -ftz=true before it could be rounded on the subnormal grid.
+        return detail::multiply_scaled(x, p, 0);
     }
     // 1 - erfc(x) is safe here: erfc is at most 0.157, so its absolute error
     // weighs at most a fifth of the result. It is not safe for erfc itself.

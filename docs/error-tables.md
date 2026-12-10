@@ -21,8 +21,8 @@ number of whichever one ran last.
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec  3 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec  8 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 10 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 10 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 Flags of each run, because a bound is only reproducible with them:
 
@@ -46,7 +46,7 @@ for a real argument, such as `log(-1)`.
 | NaN inputs, checked bit for bit | 3 (0 mismatches) |
 | NaN results for a real argument | 0 |
 | **max ULP declared** | **2** |
-| exactly rounded, worst compiler | 77.86 % |
+| exactly rounded, worst compiler | 77.80 % |
 | reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
 | sample seed | `0x5EED0003` |
 
@@ -57,7 +57,7 @@ for a real argument, such as `log(-1)`.
 
 | `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [0, 1) | 4,882 | 2 | 2 | 2 | 52.89 % |
+| [0, 1) | 4,882 | 2 | 2 | 2 | 52.77 % |
 | [1, 2) | 2,001 | 1 | 1 | 1 | 93.75 % |
 | [2, 4) | 2,311 | 1 | 1 | 1 | 99.96 % |
 | [4, 8) | 234 | 0 | 0 | 0 | 100.00 % |

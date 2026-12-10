@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generated_by": "tools/measure_bounds.cpp",
-  "date": "Dec  3 2026",
+  "date": "Dec 10 2026",
   "machine": {
     "os": "Windows",
     "arch": "x64",
@@ -20,9 +20,9 @@
       "nan_mismatches": 0,
       "max_ulp": 2,
       "worst_input": "0xBEC227FF",
-      "exactly_rounded_pct": 77.86,
+      "exactly_rounded_pct": 77.80,
       "buckets": [
-        {"range": "[0, 1)", "max_ulp": 2, "points": 4882, "exactly_rounded_pct": 52.89, "worst_input": "0xBEC227FF"},
+        {"range": "[0, 1)", "max_ulp": 2, "points": 4882, "exactly_rounded_pct": 52.77, "worst_input": "0xBEC227FF"},
         {"range": "[1, 2)", "max_ulp": 1, "points": 2001, "exactly_rounded_pct": 93.75, "worst_input": "0xBF824D92"},
         {"range": "[2, 4)", "max_ulp": 1, "points": 2311, "exactly_rounded_pct": 99.96, "worst_input": "0x4018C3D6"},
         {"range": "[4, 8)", "max_ulp": 0, "points": 234, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},

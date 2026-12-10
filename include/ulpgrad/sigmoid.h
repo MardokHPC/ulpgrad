@@ -21,7 +21,9 @@ namespace ulpgrad {
         return 1.0f / (1.0f + ulpgrad::exp(-x));
     }
     const float e = ulpgrad::exp(x);  // in (0, 1]
-    return e / (1.0f + e);
+    // e/(1+e) is e to the bit once e is below 2^-24, and a subnormal e would be
+    // flushed by -ftz=true: form the quotient with the numerator hoisted.
+    return detail::divide_scaled(e, 1.0f + e, 0);
 }
 
 }  // namespace ulpgrad

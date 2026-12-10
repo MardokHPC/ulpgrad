@@ -1,16 +1,29 @@
 @echo off
-rem Build and run the device-side check. Needs a CUDA toolkit; needs a GPU to run,
-rem but only nvcc to compile. CI uses the compile half of this.
+rem Build and run the device-side checks. Needs a CUDA toolkit; needs a GPU to
+rem run, but only nvcc to compile. CI uses the compile half of this.
 rem
-rem The golden reference directory is the first argument and it is required by
+rem Usage: run.bat [--ftz] [reference-dir]
+rem
+rem   (no flag)      the golden parity and bound check: host against device,
+rem                  bit for bit, on every point of the committed CSV files.
+rem   --ftz          ftz_check: the same headers compiled -ftz=false and
+rem                  -ftz=true in one process, compared bit for bit on the
+rem                  golden sample and on every float32 subnormal argument.
+rem
+rem The golden reference directory is the second argument and it is required by
 rem the program: this script only defaults it to the copy inside the repository,
 rem relative to its own directory.
 rem
-rem Set VCVARS or NVCC to override the discovery in ..\find_toolchain.bat.
+rem Set VCVARS or NVCC to override the discovery in ..\..\experiments\find_toolchain.bat.
 setlocal
 pushd "%~dp0"
+
+set "MODE=plain"
+if /I "%~1"=="--ftz" set "MODE=ftz"
 set "REFERENCE=%~1"
+if /I "%MODE%"=="ftz" set "REFERENCE=%~2"
 if not defined REFERENCE set "REFERENCE=..\..\data\reference"
+
 if not defined VCVARS call "%~dp0..\..\experiments\find_toolchain.bat"
 if errorlevel 1 exit /b 1
 if not exist "%NVCC%" (
@@ -22,10 +35,34 @@ call "%VCVARS%" >nul
 if errorlevel 1 exit /b 1
 
 set "NVCC_PREPEND_FLAGS=--allow-unsupported-compiler"
+if /I "%MODE%"=="ftz" goto ftz
+
 "%NVCC%" -arch=sm_75 -std=c++17 -O2 -I "%~dp0..\..\include" -o exp_smoke.exe exp_smoke.cu
 if errorlevel 1 exit /b 1
 
 exp_smoke.exe "%REFERENCE%"
+set "RC=%errorlevel%"
+if "%RC%"=="77" (
+  echo [ SKIPPED ] no CUDA device: compile check only
+  popd
+  endlocal & exit /b 0
+)
+popd
+endlocal & exit /b %RC%
+
+:ftz
+rem Two device translation units, one flag apart, plus the host main. The flags
+rem are explicit on both sides so only -ftz can differ.
+"%NVCC%" -arch=sm_75 -std=c++17 -O2 -ftz=false -I "%~dp0..\..\include" -c ftz_off.cu -o ftz_off.obj
+if errorlevel 1 exit /b 1
+"%NVCC%" -arch=sm_75 -std=c++17 -O2 -ftz=true -I "%~dp0..\..\include" -c ftz_on.cu -o ftz_on.obj
+if errorlevel 1 exit /b 1
+"%NVCC%" -arch=sm_75 -std=c++17 -O2 -I "%~dp0..\..\include" -c ftz_check.cu -o ftz_check.obj
+if errorlevel 1 exit /b 1
+"%NVCC%" -arch=sm_75 ftz_off.obj ftz_on.obj ftz_check.obj -o ftz_check.exe
+if errorlevel 1 exit /b 1
+
+ftz_check.exe "%REFERENCE%"
 set "RC=%errorlevel%"
 if "%RC%"=="77" (
   echo [ SKIPPED ] no CUDA device: compile check only

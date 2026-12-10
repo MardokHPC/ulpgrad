@@ -16,7 +16,7 @@ alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
 | Pin | `examples/alpaka/CMakeLists.txt`, `FetchContent` on the archive of that commit, 2.4 MB zipped / 6.7 MB and 679 files extracted |
 | Language | C++20 for the example and the adapter, C++17 for everything else |
 | Host of the measured run | WSL2, Ubuntu 26.04.1 LTS, kernel 6.18.58.1-microsoft-standard-WSL2 |
-| Host compiler | GCC 15.2.0 (build), GNU 13.4.0 as nvcc's host compiler (CMake's CUDA detection picked it) |
+| Host compiler | GCC 15.2.0, both for the build and as the host compiler nvcc invokes (`/usr/bin/gcc` is `x86_64-linux-gnu-gcc-15`); `--gnu_version=130400` is only the version `cicc` is told to emulate |
 | CUDA | 12.4.131, Ubuntu's `nvidia-cuda-toolkit`, `-arch=sm_75`; Windows floor is still 12.4 |
 | GPU | RTX 2060 SUPER 8 GiB, Windows driver 610.88 passed through to WSL, no Linux driver installed |
 | CMake | 4.2.3 on the measured run; the example requires 3.25+, the core still 3.18 |
@@ -173,7 +173,8 @@ wiring on the device, 8 points
 What the four tables say, read row by row and not summed:
 
 - **`ulpgrad` is bit-identical across the two backends** on all sixteen values, `0x3d4bed86` through
-  `0x46ac14ef`. That is GCC 15.2 on the host and `nvcc 12.4 / GNU 13.4` on the device, in one process.
+  `0x46ac14ef`. That is GCC 15.2 on the host and `nvcc 12.4` with the same GCC 15.2 as its host compiler on
+  the device, in one process.
 - **`alpaka::math` is not**: `exp(-1)` is `0x3ebc5ab2` on the host and `0x3ebc5ab3` on the device, and
   `exp(10)` is `0x46ac14ee` on the host and `0x46ac14ef` on the device. One ULP each way, in opposite
   directions, from `std::exp` versus `::expf`.

@@ -14,6 +14,10 @@ static_assert(noexcept(ulpgrad::detail::ulp_distance(0.0f, 0.0f)),
               "the ULP metric must be callable from a noexcept context");
 static_assert(noexcept(ulpgrad::detail::scale_by_pow2(1.0f, 0)),
               "the scaling step must be callable from a noexcept context");
+static_assert(noexcept(ulpgrad::detail::multiply_scaled(1.0f, 1.0f, 0)),
+              "the FTZ product must be callable from a noexcept context");
+static_assert(noexcept(ulpgrad::detail::divide_scaled(1.0f, 1.0f, 0)),
+              "the FTZ quotient must be callable from a noexcept context");
 static_assert(std::is_same<decltype(ulpgrad::detail::ulp_distance(0.0f, 0.0f)), unsigned>::value,
               "a distance of +inf to -inf does not fit in int, so the result is unsigned");
 
@@ -158,4 +162,86 @@ TEST(Bits, ScaleByPow2AtTheSmallestSubnormalShift) {
     // half is even, so the result is exactly +0 and not the smallest subnormal.
     EXPECT_EQ(float_to_bit_pattern(scale_by_pow2(1.0f, -151)), 0x00000000u);
     EXPECT_EQ(float_to_bit_pattern(scale_by_pow2(from_bits(0x3FFFFFFFu), -151)), 0x00000000u);
+}
+
+// ----------------------------------------------------------------------------- //
+// The FTZ recipe: hoist, operate in the normal range, scale back on the bits
+// ----------------------------------------------------------------------------- //
+
+TEST(Bits, HoistToNormalScalesASubnormalExactly) {
+    int shift = -1;
+    // The smallest subnormal * 2^23 is the smallest normal, exactly.
+    const float smallest = ulpgrad::detail::hoist_to_normal(from_bits(kMinSubnormal), &shift);
+    EXPECT_EQ(shift, 23);
+    EXPECT_EQ(float_to_bit_pattern(smallest), 0x00800000u);
+
+    // The largest subnormal needs one shift and keeps every significand bit.
+    const float largest = ulpgrad::detail::hoist_to_normal(from_bits(0x007FFFFFu), &shift);
+    EXPECT_EQ(shift, 1);
+    EXPECT_EQ(float_to_bit_pattern(largest), 0x00FFFFFEu);
+
+    // The sign travels with the value.
+    const float negative = ulpgrad::detail::hoist_to_normal(from_bits(0x807FFFFFu), &shift);
+    EXPECT_EQ(shift, 1);
+    EXPECT_EQ(float_to_bit_pattern(negative), 0x80FFFFFEu);
+
+    // A normal value and a zero are already in range: unchanged, no shift.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::hoist_to_normal(1.5f, &shift)), 0x3FC00000u);
+    EXPECT_EQ(shift, 0);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::hoist_to_normal(-0.0f, &shift)),
+              0x80000000u);
+    EXPECT_EQ(shift, 0);
+}
+
+TEST(Bits, MultiplyScaledMatchesThePlainProductOnNormalOperands) {
+    // The significand product is formed in [1, 4) and the power of two is applied
+    // to the bit pattern: for normal operands the answer is the single fp32
+    // multiply, bit for bit, whatever k is. Positive operands only, because the
+    // reference form, scale_by_pow2, takes a non-negative magnitude.
+    const std::uint32_t values[] = {0x3F800000u, 0x3FC00000u, 0x41200000u};
+    const std::uint32_t factors[] = {0x3F800000u, 0x40200000u, 0x3E800000u};
+    const int shifts[] = {-3, -1, 0, 1, 5};
+    for (const std::uint32_t a : values) {
+        for (const std::uint32_t b : factors) {
+            for (const int k : shifts) {
+                const std::uint32_t got = float_to_bit_pattern(ulpgrad::detail::multiply_scaled(
+                    from_bits(a), from_bits(b), k));
+                const std::uint32_t expected =
+                    float_to_bit_pattern(scale_by_pow2(from_bits(a) * from_bits(b), k));
+                EXPECT_EQ(got, expected) << "a=0x" << std::hex << a << " b=0x" << b << " k=" << k;
+            }
+        }
+    }
+
+    // The sign rides on the bits: -1.5 * 2 = -3, -10 * 0.5 * 2 = -10.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::multiply_scaled(-1.5f, 2.0f, 0)),
+              0xC0400000u);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::multiply_scaled(-10.0f, 0.5f, 1)),
+              0xC1200000u);
+
+    // A subnormal operand leaves the significand product in the normal range.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::multiply_scaled(from_bits(kMinSubnormal),
+                                                                  2.0f, 0)),
+              0x00000002u);  // 2^-149 * 2 = 2^-148
+    // Zero keeps its sign.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::multiply_scaled(-0.0f, 3.0f, 0)),
+              0x80000000u);
+}
+
+TEST(Bits, DivideScaledHoistsTheNumeratorAndRoundsTheGridOnce) {
+    // A normal quotient is the plain division, bit for bit.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::divide_scaled(1.5f, 3.0f, 0)),
+              float_to_bit_pattern(1.5f / 3.0f));
+    // The sign rides on the bits: -1.5 / 3 * 2^-2 = -0.125.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::divide_scaled(-1.5f, 3.0f, -2)),
+              0xBE000000u);
+
+    // 2^-149 / 2 is 2^-150, exactly half the smallest subnormal: round to even
+    // is +0. The plain divide would have flushed the numerator under -ftz=true.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::divide_scaled(from_bits(kMinSubnormal),
+                                                                 2.0f, 0)),
+              0x00000000u);
+    // 3 * 2^-149 / 2 = 1.5 * 2^-149: the tie rounds to the even 2 * 2^-149.
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::divide_scaled(from_bits(3u), 2.0f, 0)),
+              0x00000002u);
 }

@@ -8,8 +8,8 @@
 
 > Every function declares its maximum error in ULP, the interval where that bound holds, and what it
 > does with subnormals, infinities and NaN. The error table is generated from a dense sweep against a
-> high-precision reference and regenerated in CI: if the number in this README does not match the
-> code, the build fails.
+> high-precision reference and lives in [`docs/error-tables.md`](docs/error-tables.md); the build fails
+> if the committed table and the measurement disagree.
 
 `ulpgrad` is a header-only C++17 library of approximate `float32` math functions. One header compiles
 on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
@@ -122,7 +122,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | Header | Symbols | Status |
 |---|---|---|
 | `ulpgrad/config.h` | `ULPGRAD_HD`, `ULPGRAD_FMA`, `ULPGRAD_FORCE_INLINE` | done |
-| `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, bit casts | done |
+| `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, the FTZ hoist/multiply/divide, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
 | `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
@@ -143,23 +143,8 @@ The shipped table is [`docs/error-tables.md`](docs/error-tables.md), generated f
 repository against the golden reference in `data/reference/`. `ulpgrad::exp_max_ulp`,
 `ulpgrad::exp2_max_ulp` and `ulpgrad::rsqrt_max_ulp` in `include/ulpgrad/tables.h` are that same
 number -- the maximum over the two compilers -- and `tests/test_table_freshness.cpp` fails if the
-header and either measurement disagree.
-
-| Function | Points | Max ULP | Exactly rounded | Worst bucket |
-|---|---|---:|---:|---:|
-| `erf` | 10,956 | **2** | 77.86 % | 2 |
-| `erfc` | 12,054 | **3** | 77.31 % | 3 |
-| `exp` | 9,331 | **1** | 94.81 % | 1 |
-| `exp2` | 7,917 | **1** | 94.16 % | 1 |
-| `expm1` | 10,646 | **1** | 92.21 % | 1 |
-| `gelu_tanh` | 9,157 | **4** | 78.70 % | 4 |
-| `log` | 7,969 | **1** | 94.47 % | 1 |
-| `log1p` | 7,005 | **1** | 92.93 % | 1 |
-| `log2` | 7,969 | **1** | 93.84 % | 1 |
-| `rsqrt` | 7,829 | **1** | 88.22 % | 1 |
-| `sigmoid` | 6,992 | **2** | 76.36 % | 2 |
-| `silu` | 6,992 | **2** | 80.01 % | 2 |
-| `tanh` | 7,230 | **2** | 88.02 % | 2 |
+header and either measurement disagree. That file is the only table: this README does not repeat
+it, so a per-function number has exactly one owner.
 
 Side by side with the incumbent (`libdevice` figures are the ones NVIDIA documents in the CUDA Math
 API for each function; check them against your toolkit's table, they are not measured here):
@@ -176,9 +161,13 @@ API for each function; check them against your toolkit's table, they are not mea
 | `log1p` | 1 | 1 | equal |
 | `tanh` | 2 | 2 | equal |
 
-Four better, five equal, none worse. And `exp`/`exp2` keep their bound under `-ftz=true`, where the
-documented figure for `libdevice` is not a number at all: it is 8,388,582 ULP measured on the same
-sample, because FTZ flushes the subnormal results.
+Four better, five equal, none worse. And every function keeps its bound under `-ftz=true`: the same
+headers compiled with the flag and without agree **bit for bit** on all 112,813 golden points and on
+**every float32 subnormal argument** — 16,777,216 points — on both measured pairs, GCC 15.2.0 with
+nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on Windows. The per-function table from before
+the fix, the one recipe behind it and the two mutation controls are in [`docs/ftz.md`](docs/ftz.md).
+For scale, the documented figure for `libdevice expf` under `-ftz=true` is not a number at all:
+8,388,582 ULP measured on the M0 sample, because FTZ flushes the subnormal results.
 
 `rsqrt` is the one function whose bound is not a sample: the reduction maps every input to a
 mantissa in `[1, 4)` and the final scaling is an exact exponent-field move, so the error was
@@ -321,7 +310,7 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **11 host suites, 100 cases**, runnable without a GPU in well under a second.
+- **11 host suites, 104 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
   questions separately on **every point of the thirteen golden files** — 112,813 points, 13
   functions, 1,466,569 comparisons. *Parity*: the device result equals the host result bit for bit,
@@ -329,6 +318,12 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   `tables.h`, measured against the same mpmath reference the host suite uses. NaN patterns are
   compared bit for bit, never on the ULP metric. It exits 77 without a GPU, so CI compiles it
   anywhere, and the reference directory is a command-line argument rather than a compiled-in path.
+- **A device check for FTZ** (`tests/device/ftz_check.cu`): the same headers compiled `-ftz=false`
+  and `-ftz=true` in one process, compared bit for bit on the golden sample and on every float32
+  subnormal argument, with the declared bound checked under `-ftz=true`. Run it with
+  `tests\device\run.bat --ftz` or `bash tests/device/run.sh --ftz`; it exits 1 on a single differing
+  bit, 77 without a GPU. Two fixes reverted in a scratch copy fail this check while the plain one
+  still passes, which is the mutation control in [`docs/ftz.md`](docs/ftz.md).
 - Warnings are fatal everywhere: `-Wall -Wextra -Wpedantic -Werror` for GCC/Clang, `/W4 /WX` for MSVC.
 - CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), and compiles the
   device check on Ubuntu.
@@ -383,16 +378,19 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   magnitude larger than the 4 ULP. The exact form is now expressible with `ulpgrad::erf`, and it is
   not shipped as its own function: what it would add is a name, not accuracy.
 - **Nothing is exhaustive.** The sample is stratified, not complete; the only exhaustive parts are the
-  `rsqrt` mantissa sweep, the subnormal-output sweep, the reasoning about the `2^-126` boundary, and
-  the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst points — those patterns are
-  in the golden sample, and the bound is still measured on the sample, never on the sweep. A different GPU, a different CUDA version or a different compiler may move the numbers, and
-  the harness exists so that finding out costs one command instead of an argument.
+  `rsqrt` mantissa sweep, the subnormal-input sweep behind the FTZ claim, the reasoning about the
+  `2^-126` boundary, and the exhaustive sweep of `[-16, -0.5)` that located `gelu_tanh`'s worst
+  points — those patterns are in the golden sample, and the bound is still measured on the sample,
+  never on the sweep. A different GPU, a different CUDA version or a different compiler may move the
+  numbers, and the harness exists so that finding out costs one command instead of an argument.
 
 ## Repository structure
 
 ```text
 ulpgrad/
 ├── include/ulpgrad/
+│   ├── alpaka/
+│   │   └── math_impl.h       # opt-in alpaka 3 math implementation, C++20
 │   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FORCE_INLINE
 │   ├── erf.h                 # erf, erfc, one fit per range
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
@@ -413,8 +411,12 @@ ulpgrad/
 │   ├── error-bounds-gcc.json # generated: the GCC measurement, same sample
 │   └── reference/            # golden float32 reference: one CSV per function
 ├── docs/
+│   ├── alpaka.md             # alpaka 3 adapter: pin, flags, the run and its output
 │   ├── compiler-parity.md    # GCC x nvcc: the parity run and the product audit
-│   └── error-tables.md       # generated: the table a human reads
+│   ├── error-tables.md       # generated: the table a human reads
+│   └── ftz.md                # -ftz=true: the measurement, the recipe, the test
+├── examples/
+│   └── alpaka/               # the adapter's example: `exp` and `log`, bits printed
 ├── experiments/
 │   ├── m0_exp/               # host measurement: fit, reference, harness, report
 │   ├── m0_gpu/               # device measurement: throughput, ULP, parity, SASS, report
@@ -435,7 +437,12 @@ ulpgrad/
 │   ├── test_table_freshness.cpp
 │   └── device/
 │       ├── exp_smoke.cu      # compiles the real headers for sm_75, golden parity + bound
-│       └── run.bat
+│       ├── ftz_check.cu      # -ftz=true against -ftz=false, golden sample + subnormal sweep
+│       ├── ftz_kernel.h      # the table, included by the two device halves
+│       ├── ftz_off.cu        # the table compiled -ftz=false
+│       ├── ftz_on.cu         # the table compiled -ftz=true
+│       ├── run.bat           # Windows: plain check, or --ftz
+│       └── run.sh            # Linux/WSL: the same two modes, consumer host flags
 ├── tools/
 │   ├── measure_bounds.cpp    # runs the library, writes data/error-bounds.json
 │   └── gen_table.py          # JSON -> tables.h + docs/error-tables.md

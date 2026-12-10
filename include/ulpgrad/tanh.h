@@ -24,6 +24,11 @@ namespace ulpgrad {
         return detail::bit_pattern_to_float((bits & 0x80000000u) | 0x3F800000u);  // +-1
     }
     if (magnitude < detail::tanh_coeffs::poly_max) {
+        // Below 2^-126 the square underflows to zero and the polynomial is x to
+        // the bit: return it before the fma, which -ftz=true would flush.
+        if (magnitude_bits < 0x00800000u) {
+            return x;
+        }
         // tanh(x) = x + x^3*R(x^2), one rounding in the final fma.
         const float square = x * x;
         float tail = detail::tanh_coeffs::r4;

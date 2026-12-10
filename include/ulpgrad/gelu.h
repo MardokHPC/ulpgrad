@@ -48,12 +48,15 @@ namespace ulpgrad {
     // -17 is where e^t drops below 2^-24, so sigma(t) is e^t to half an ULP there.
     if (t_hi >= -17.0f) {
         const float factor = ULPGRAD_FMA(-1.0f, t_lo, 1.0f);  // e^-t_lo, one rounding
-        return x / (1.0f + detail::exp_times(-t_hi, factor));
+        // The quotient is formed with x hoisted: a subnormal x, or a quotient
+        // that underflows, would be flushed by -ftz=true before the scaling.
+        return detail::divide_scaled(x, 1.0f + detail::exp_times(-t_hi, factor), 0);
     }
-    // The result may be subnormal here: fold |x| in before the power of two, so the
-    // subnormal grid is rounded once instead of amplified by |x|.
-    const float factor = ULPGRAD_FMA(-x, t_lo, -x);  // -x*(1 + t_lo), one rounding
-    return -detail::exp_times(t_hi, factor);
+    // The result may be subnormal here: fold x in before the power of two, so the
+    // subnormal grid is rounded once instead of amplified by |x|; the sign rides
+    // on the bits, not on an fp32 negate that -ftz=true would flush.
+    const float factor = ULPGRAD_FMA(x, t_lo, x);  // x*(1 + t_lo), one rounding
+    return detail::exp_times(t_hi, factor);
 }
 
 }  // namespace ulpgrad

@@ -95,5 +95,68 @@ namespace detail {
     return bit_pattern_to_float(m);
 }
 
+// v * 2^shift, exact and bit-level, with shift in [0, 23] chosen so the result is
+// normal. A normal or zero v comes back unchanged with shift 0. This is the hoist
+// half of the FTZ recipe: the arithmetic runs where -ftz=true cannot flush it.
+[[nodiscard]] ULPGRAD_HD inline float hoist_to_normal(float v, int* shift) noexcept {
+    const std::uint32_t bits = float_to_bit_pattern(v);
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if (magnitude == 0u || magnitude >= 0x00800000u) {  // zero, normal, inf, NaN
+        *shift = 0;
+        return v;
+    }
+    const int width = significant_bits(magnitude);  // 1 .. 23, magnitude != 0 here
+    *shift = 24 - width;
+    const std::uint32_t field = (magnitude << *shift) & 0x007FFFFFu;
+    return bit_pattern_to_float((bits & 0x80000000u) | 0x00800000u | field);
+}
+
+// a * b * 2^k with the significand product formed in [1, 4): no fp32 operation
+// takes or produces a subnormal, and scale_by_pow2 applies the power of two on
+// the bit pattern. A zero operand returns the signed zero of the product. The
+// zero test is on the bits: a compare with a subnormal operand is flushed too.
+[[nodiscard]] ULPGRAD_HD inline float multiply_scaled(float a, float b, int k) noexcept {
+    if ((float_to_bit_pattern(a) & 0x7FFFFFFFu) == 0u ||
+        (float_to_bit_pattern(b) & 0x7FFFFFFFu) == 0u) {
+        return a * b;  // +-0
+    }
+    int shift_a = 0;
+    int shift_b = 0;
+    const float an = hoist_to_normal(a, &shift_a);
+    const float bn = hoist_to_normal(b, &shift_b);
+    const std::uint32_t ia = float_to_bit_pattern(an);
+    const std::uint32_t ib = float_to_bit_pattern(bn);
+    const float ma = bit_pattern_to_float((ia & 0x007FFFFFu) | 0x3F800000u);  // [1, 2)
+    const float mb = bit_pattern_to_float((ib & 0x007FFFFFu) | 0x3F800000u);  // [1, 2)
+    const int ea = static_cast<int>((ia >> 23) & 0xFFu) - 127;
+    const int eb = static_cast<int>((ib >> 23) & 0xFFu) - 127;
+    const float product = ma * mb;  // [1, 4)
+    const float scaled = scale_by_pow2(product, ea + eb - shift_a - shift_b + k);
+    const std::uint32_t sign = (ia ^ ib) & 0x80000000u;
+    return bit_pattern_to_float(float_to_bit_pattern(scaled) | sign);  // +inf keeps the sign too
+}
+
+// a / b * 2^k with the quotient formed in (0.5, 2): b must be normal and
+// positive, a may be zero or subnormal, and the power of two is applied on the
+// bit pattern, so the subnormal grid is rounded once. The zero test is on the
+// bits: a compare with a subnormal operand is flushed too.
+[[nodiscard]] ULPGRAD_HD inline float divide_scaled(float a, float b, int k) noexcept {
+    if ((float_to_bit_pattern(a) & 0x7FFFFFFFu) == 0u) {
+        return a / b;  // +-0
+    }
+    int shift = 0;
+    const float an = hoist_to_normal(a, &shift);
+    const std::uint32_t ia = float_to_bit_pattern(an);
+    const std::uint32_t ib = float_to_bit_pattern(b);
+    const float ma = bit_pattern_to_float((ia & 0x007FFFFFu) | 0x3F800000u);
+    const float mb = bit_pattern_to_float((ib & 0x007FFFFFu) | 0x3F800000u);
+    const int ea = static_cast<int>((ia >> 23) & 0xFFu) - 127;
+    const int eb = static_cast<int>((ib >> 23) & 0xFFu) - 127;
+    const float quotient = ma / mb;  // (0.5, 2)
+    const float scaled = scale_by_pow2(quotient, ea - eb - shift + k);
+    const std::uint32_t sign = (ia ^ ib) & 0x80000000u;
+    return bit_pattern_to_float(float_to_bit_pattern(scaled) | sign);
+}
+
 }  // namespace detail
 }  // namespace ulpgrad

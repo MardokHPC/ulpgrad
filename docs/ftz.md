@@ -1,0 +1,210 @@
+# FTZ: the two directions, measured
+
+`-ftz=true` flushes subnormal **operands** and subnormal **results** of every fp32
+operation. The result direction was solved before M5: `scale_by_pow2` builds the
+power of two on the bit pattern, so `exp` and `exp2` keep their bound where
+`libdevice`'s `expf` collapses. M5 asked the other direction, and the answer is
+not a list of functions: it is a measurement, one recipe, and a test that
+compares the two compilations.
+
+The consumer this page answers for is the host/device pair: host GCC with
+`-O3 -march=native -ffp-contract=off`, device nvcc with `-ftz=true`.
+
+## The measurement
+
+Two device translation units include the same kernel header, `tests/device/ftz_off.cu`
+compiled with `-ftz=false` and `ftz_on.cu` with `-ftz=true`; `tests/device/ftz_check.cu`
+runs both in one process and compares the bits. Nothing but the flag can differ.
+Every one of the 13 functions runs on the union of the golden inputs — 112,813
+points, the same sample `exp_smoke` uses — and then on **every float32 subnormal
+argument**, both signs and the two zeros: 16,777,216 points.
+
+Each mismatching point is classified by which end of the function is subnormal:
+
+- **in_sub** — the argument `x` is subnormal; the hardware flushes an operand.
+- **out_sub** — the correctly rounded result is subnormal; it flushes a result.
+- **other** — neither end is subnormal; an intermediate was.
+
+A point can be both `in_sub` and `out_sub` (`erf` of a tiny argument), so the
+columns are counts, not a partition of the mismatches.
+
+### Before the fix, golden sample
+
+`off!=on` is the number of points where the two compilations differ. `max ULP` is
+the distance from the `-ftz=true` build to the mpmath reference; `over` is how
+many points exceed the bound declared in `tables.h`.
+
+| function | points | off!=on | in_sub | out_sub | other | max ULP | over |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `erf` | 112,813 | 6,720 | 6,720 | 5,967 | 0 | 9,463,461 | 519 |
+| `erfc` | 112,813 | 0 | 0 | 0 | 0 | 3 | 0 |
+| `exp` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `exp2` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `expm1` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `gelu_tanh` | 112,813 | 7,261 | 6,673 | 7,258 | 3 | 8,048,999 | 638 |
+| `log` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `log2` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `log1p` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `rsqrt` | 112,813 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `sigmoid` | 112,813 | 1,080 | 0 | 1,080 | 0 | 4,320,840 | 28 |
+| `silu` | 112,813 | 7,684 | 6,673 | 7,681 | 3 | 7,710,464 | 532 |
+| `tanh` | 112,813 | 6,720 | 6,720 | 6,720 | 0 | 8,386,774 | 516 |
+
+29,465 points differ in total. Eight functions were already safe; five were not,
+and only one of those (`sigmoid`) fails on the result side alone. The other four
+fail on the argument side.
+
+### Before the fix, subnormal sweep
+
+| function | points | off!=on | in_sub | out_sub | other | max delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `erf` | 16,777,216 | 16,777,214 | 16,777,214 | 14,868,420 | 0 | 9,465,529 |
+| `erfc` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `exp` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `exp2` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `expm1` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `gelu_tanh` | 16,777,216 | 16,777,212 | 16,777,212 | 16,777,212 | 0 | 4,194,304 |
+| `log` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `log2` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `log1p` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `rsqrt` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `sigmoid` | 16,777,216 | 0 | 0 | 0 | 0 | 0 |
+| `silu` | 16,777,216 | 16,777,212 | 16,777,212 | 16,777,212 | 0 | 4,194,304 |
+| `tanh` | 16,777,216 | 16,777,214 | 16,777,214 | 16,777,214 | 0 | 8,388,607 |
+
+67,108,852 points differ. `tanh` is the worst by construction: the flushed answer
+is zero against a result of `x`, which is the largest possible distance for a
+subnormal. `exp`, `exp2`, `expm1`, `erfc`, `log`, `log2`, `log1p`, `rsqrt` and
+`sigmoid` survive every subnormal argument — measured on every one of the
+16,777,216, not assumed from a list.
+
+Two details are worth naming because they shaped the fix:
+
+- **`exp_times` does not fail through its current callers.** Its product
+  `factor * y` can in principle be subnormal, but none of `gelu_tanh`, `erf`,
+  `erfc` and `silu` hands it a subnormal factor or a factor-times-`y` below
+  `2^-126` on any measured point. The multiply is still the operation the
+  invariant names, so it is gone, and the remeasurement shows it was a no-op:
+  same bits on every point.
+- **The three `other` points are a normal input whose quotient underflows.**
+  At `x = 0x00FFFFFF` (normal, just above `2^-126`) `gelu_tanh` and `silu` return
+  `2^-126`; the quotient `x/2` underflows and rounds back up to `2^-126`, so
+  neither the argument nor the result is subnormal and `-ftz=true` still flushes
+  the intermediate.
+
+## The fix: one recipe, three helpers
+
+The recipe is the one in `MASTERHANDOFF.md` §5.4: hoist the operation into the
+normal range on the bits, do the arithmetic there, scale back with
+`scale_by_pow2`, which rounds once on the subnormal grid. It lives in
+`include/ulpgrad/detail/bits.h` as three functions:
+
+| helper | what it does |
+|---|---|
+| `hoist_to_normal(v, &shift)` | `v * 2^shift`, exact and bit-level, with `shift` chosen so the result is normal |
+| `multiply_scaled(a, b, k)` | `a * b * 2^k` with the significand product formed in `[1, 4)` |
+| `divide_scaled(a, b, k)` | `a / b * 2^k` with the quotient formed in `(0.5, 2)`; `b` must be normal and positive |
+
+The callers, one line each:
+
+| function | before | after |
+|---|---|---|
+| `exp_times` | `scale_by_pow2(factor * y, k)` | `multiply_scaled(factor, y, k)` |
+| `sigmoid`, negative branch | `e / (1 + e)` | `divide_scaled(e, 1 + e, 0)` |
+| `silu`, middle branch | `x / (1 + e^-x)` | `divide_scaled(x, 1 + e^-x, 0)` |
+| `gelu_tanh`, same branch | `x / (1 + exp_times(...))` | `divide_scaled(x, 1 + exp_times(...), 0)` |
+| `erf`, `\|x\| < 1` | `x * p` | `multiply_scaled(x, p, 0)` |
+| `silu`, tail | `-exp_times(x, -x)` | `exp_times(x, x)` |
+| `gelu_tanh`, tail | `-exp_times(t_hi, -x(1+t_lo))` | `exp_times(t_hi, x(1+t_lo))` |
+| `tanh`, polynomial branch | `fma(x*square, tail, x)` | return `x` below `2^-126`, where `x^2` underflows and the polynomial is exactly `x` |
+
+Three traps were paid for here, and they are in `AGENTS.md`:
+
+- **A float compare flushes subnormal operands too.** `a == 0.0f` is *true* for a
+  subnormal `a` under `-ftz=true`, so a zero test in the helper returned zero for
+  every subnormal input. Zero tests are on the bit pattern now.
+- **A float negation flushes a subnormal result.** `-exp_times(...)` returned
+  `-0` for a subnormal pair, because the negation is a `neg.ftz.f32`. The sign
+  now rides on the bits: the factor carries it into `multiply_scaled`.
+- **`scale_by_pow2` is for a normal magnitude.** Its subnormal path assumes the
+  input is normal, so the helpers never hand it a subnormal; `hoist_to_normal`
+  is what puts the value where it belongs.
+
+## After the fix
+
+| sample | points per function | differing bits | out of bound |
+|---|---:|---:|---:|
+| golden, 13 files | 112,813 | **0** | **0** |
+| subnormal sweep | 16,777,216 | **0** | — |
+
+Every function keeps its declared bound under `-ftz=true`: `erf` 2, `erfc` 3,
+`exp` 1, `exp2` 1, `expm1` 1, `gelu_tanh` 4, `log` 1, `log2` 1, `log1p` 1,
+`rsqrt` 1, `sigmoid` 2, `silu` 2, `tanh` 2 ULP. The same table on Windows
+(nvcc 12.6.20, MSVC 14.44) and in WSL2 (nvcc 12.4.131, GCC 15.2.0), on the same
+RTX 2060 SUPER (`sm_75`, driver 610.88).
+
+The host numbers moved in exactly one place: `erf`'s exactly-rounded percentage,
+77.86 % → 77.80 % overall and 52.89 % → 52.77 % in the `[0, 1)` bucket, the same
+delta on both compilers. `max_ulp` did not move (2), no other function moved, and
+`data/error-bounds.json`, `data/error-bounds-gcc.json`, `tables.h` and
+`docs/error-tables.md` are the remeasured runs of 2026-12-10. The cause is the
+double rounding `multiply_scaled` accepts on purpose: the significand product is
+rounded in the normal range and the result is rounded again on the subnormal
+grid, where the old bare `x * p` did both in one hardware rounding. The bound is
+unchanged because the distance stays at 2 ULP; the count of exact points is the
+price of taking the product through the normal range.
+
+## The test
+
+`tests/device/run.bat --ftz` and `bash tests/device/run.sh --ftz` build the three
+translation units and run `ftz_check`:
+
+- two device builds, one flag apart, compared bit for bit on the golden sample;
+- the same comparison on all 16,777,216 subnormal arguments;
+- the bound against the reference under `-ftz=true`;
+- host against device, so the run also fails if the two ends of the library drift.
+
+Exit code 0 when all four hold, 1 otherwise, 77 without a GPU. The plain
+`run.bat` / `bash tests/device/run.sh` stay the golden parity check of M4.
+
+### Mutation control
+
+A test that passes because it compares nothing looks the same as a test that
+passes. Two fixes were reverted in a scratch copy and the same commands run:
+
+| mutation | `--ftz` | default check |
+|---|---|---|
+| `sigmoid` back to `e / (1 + e)` | **exit 1**, 1,080 golden points, 28 over bound | `PASS: 13 of 13` |
+| `tanh` subnormal guard removed | **exit 1**, 6,720 golden + 16,777,214 sweep points, 516 over bound | (not rerun) |
+
+The default check still passing on the mutated tree is the point: the M4 harness
+cannot see this failure, the FTZ harness does.
+
+## What this does not prove
+
+- **The sample, not the domain.** The golden sample is 112,813 points; the sweep
+  is exhaustive over subnormal arguments and silent about the other 4 billion
+  normal floats. A normal argument is covered because the golden files contain
+  one, not because anything enumerates them.
+- **One toolchain pair per platform.** nvcc 12.4.131 with GCC 15.2.0 in WSL2 and
+  nvcc 12.6.20 with MSVC 14.44 on Windows, `sm_75`, driver 610.88. Another CUDA
+  release is another measurement.
+- **`-ftz=true` is not `-ffast-math`.** This page says nothing about GCC's
+  `-ffast-math`, which also reassociates and changes the argument reduction; the
+  recipe is for the flush, not for a fast-math build.
+- **One rounding on the grid, measured.** `multiply_scaled` and `divide_scaled`
+  round the significand in the normal range and the grid afterwards; a tie that
+  sat between the two could differ from a single correctly rounded operation.
+  None does on the sample or on the sweep, which is a measurement, not a theorem.
+
+## Reproduction
+
+```bash
+# WSL2, Ubuntu, the consumer pair
+bash tests/device/run.sh --ftz            # 13 golden files + the subnormal sweep
+bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
+
+# Windows, MSVC host
+tests\device\run.bat --ftz
+tests\device\run.bat
+```

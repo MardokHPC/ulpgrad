@@ -32,6 +32,10 @@ nvcc -arch=sm_75 -std=c++17 -O2 \
 ./exp_smoke data/reference
 ```
 
+`bash tests/device/run.sh` is the same build and run in one command, with the
+output directory under `build/`; `bash tests/device/run.sh --ftz` is the FTZ
+check in [`ftz.md`](ftz.md).
+
 Output, unedited:
 
 ```text
@@ -168,8 +172,10 @@ nothing else.
   `cicc` emits different instructions for the same source; a new CUDA version is
   a re-measurement, not a re-read.
 - **`-ftz=false` on the device.** This is nvcc's default and the one these
-  numbers were taken with. Under `-ftz=true` the device flushes subnormals and
-  the parity table does not apply: that is the M5 measurement, not this one.
+  numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
+  this table does not apply to it: that is the separate measurement in
+  [`ftz.md`](ftz.md), where the same 13 functions agree bit for bit under both
+  flags on this sample and on every subnormal argument.
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
   not promised the number in `tables.h`, and the way to change that is to commit

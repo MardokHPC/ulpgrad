@@ -1,0 +1,57 @@
+#!/bin/bash
+# Device-side checks on Linux and WSL: the counterpart of run.bat.
+#
+#   tests/device/run.sh [--ftz] [reference-dir]
+#
+#   (no flag)  exp_smoke: host against device, bit for bit, on every point of
+#              the committed golden files, plus the declared bound on the device.
+#   --ftz      ftz_check: the same headers compiled -ftz=false and -ftz=true in
+#              one process, compared bit for bit on the golden sample and on
+#              every float32 subnormal argument, with the bound checked under
+#              -ftz=true.
+#
+# The host half is compiled with the flags the consumer uses, because that is
+# the pair the parity claim is about:
+#   -O3 -march=native -ffp-contract=off
+#
+# Exit code 0 pass, 1 failure, 77 no device (the caller treats it as skipped).
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+out="$repo/build/device"
+mkdir -p "$out"
+
+mode="plain"
+if [[ "${1:-}" == "--ftz" ]]; then
+    mode="ftz"
+    shift
+fi
+reference="${1:-$repo/data/reference}"
+
+nvcc_base=(-arch=sm_75 -std=c++17 -O2 "-I${repo}/include")
+host_flags="-O3 -march=native -ffp-contract=off"
+
+if [[ "$mode" == "plain" ]]; then
+    nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -o "$out/exp_smoke" \
+        "$here/exp_smoke.cu"
+    rc=0
+    "$out/exp_smoke" "$reference" || rc=$?
+else
+    # Two device translation units, one flag apart, plus the host main.
+    nvcc "${nvcc_base[@]}" -ftz=false --compiler-options "$host_flags" -c \
+        "$here/ftz_off.cu" -o "$out/ftz_off.o"
+    nvcc "${nvcc_base[@]}" -ftz=true --compiler-options "$host_flags" -c \
+        "$here/ftz_on.cu" -o "$out/ftz_on.o"
+    nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -c \
+        "$here/ftz_check.cu" -o "$out/ftz_check.o"
+    nvcc -arch=sm_75 "$out/ftz_off.o" "$out/ftz_on.o" "$out/ftz_check.o" -o "$out/ftz_check"
+    rc=0
+    "$out/ftz_check" "$reference" || rc=$?
+fi
+
+if [[ "$rc" -eq 77 ]]; then
+    echo "[ SKIPPED ] no CUDA device: compile check only"
+    exit 0
+fi
+exit "$rc"

@@ -18,15 +18,17 @@ namespace ulpgrad {
         return detail::bit_pattern_to_float(0x80000000u);  // -inf * 0 would be NaN
     }
     // x / (1 + e^-x): on this side e^-x never exceeds e^88, so there is no
-    // subnormal intermediate to lose bits in.
+    // subnormal intermediate to lose bits in. The quotient is formed with the
+    // numerator hoisted: a subnormal x, or a quotient that underflows, would be
+    // flushed by -ftz=true before the scaling.
     if (x >= -88.0f) {
-        return x / (1.0f + ulpgrad::exp(-x));
+        return detail::divide_scaled(x, 1.0f + ulpgrad::exp(-x), 0);
     }
     // Below -88, e^x is subnormal and 1 + e^x is exactly 1, so silu = x*e^x.
     // Multiplying the subnormal e^x by |x| would amplify its rounding by |x|
-    // (tens of ULP); apply |x| before the power of two instead, so the subnormal
-    // grid is rounded once.
-    return -detail::exp_times(x, -x);
+    // (tens of ULP); fold x in before the power of two instead, so the subnormal
+    // grid is rounded once and the sign rides on the bits, not on an fp32 negate.
+    return detail::exp_times(x, x);
 }
 
 }  // namespace ulpgrad

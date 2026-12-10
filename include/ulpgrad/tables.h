@@ -12,7 +12,7 @@ struct ErrorBound {
     long long points;
 };
 
-// Declared bound for erf, 10,956 points, 77.86% exactly rounded in the worst measurement.
+// Declared bound for erf, 10,956 points, 77.80% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
 //   GCC 15.2.0: 2 ulp
 constexpr int erf_max_ulp = 2;
