@@ -53,7 +53,14 @@ namespace detail {
 // A sign flip that no -ftz=true can flush: the bit pattern does not go through
 // an fp32 negation, which the hardware applies with the flush on.
 [[nodiscard]] ULPGRAD_HD inline float negate(float x) noexcept {
+#ifdef __CUDA_ARCH__
+    // ptx: nvcc turns this xor into neg.ftz.f32 for sm_100 and sm_120, and it flushes
+    std::uint32_t bits = float_to_bit_pattern(x);
+    asm("xor.b32 %0, %0, 0x80000000;" : "+r"(bits));
+    return bit_pattern_to_float(bits);
+#else
     return bit_pattern_to_float(float_to_bit_pattern(x) ^ 0x80000000u);
+#endif
 }
 
 // Position of the leading one in a non-zero magnitude field, in [1, 23].
