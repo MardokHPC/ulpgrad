@@ -84,8 +84,8 @@ PROVENANCE64 = (
 # only reproducible with the flags that produced it.
 MEASUREMENT_FLAGS = [
     ('MSVC', 'Release settings of `CMakeLists.txt` (`/O2`, x64 without FMA in the ISA)'),
-    ('GCC', '`-DCMAKE_CXX_FLAGS="-O3 -march=native -ffp-contract=off"`, the flags the '
-            'consumer model compiles with'),
+    ('GCC', '`-DCMAKE_CXX_FLAGS="-O3 -march=native -ffp-contract=off"`, the flags a '
+            'consumer build compiles with'),
 ]
 
 # One suite per public header. Kept here rather than derived from the function

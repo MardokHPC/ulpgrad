@@ -7,7 +7,7 @@ power of two on the bit pattern, so `exp` and `exp2` keep their bound where
 not a list of functions: it is a measurement, one recipe, and a test that
 compares the two compilations.
 
-The consumer this page answers for is the host/device pair: host GCC with
+The consumer this page answers for is a host GCC with device nvcc pair:
 `-O3 -march=native -ffp-contract=off`, device nvcc with `-ftz=true`.
 
 ## The measurement
