@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0] - 2026-12-11
+
+- `sin`, `cos` and `sincos` at 1 ULP each, with a two-stage reduction: a compensated Cody-Waite
+  below `|x| = 2^24` (exact two-products, every residual kept, `q` rounded from two words of `2/pi`)
+  and Payne-Hanek above it, on seven limbs of `2/pi`. The golden reference is at 70 decimal digits,
+  because a reduction at the edge of the range does not fit in 40. `sincos` returns the same bits as
+  `sin` and `cos`, and the harness learned to carry two results: schema 2 with one bound per output.
+- `atan2`, `asin` and `acos` at 2, 2 and 1 ULP: one `atan` core with a half-angle reduction above
+  0.5, `asin`/`acos` split at `|x| = 0.5`, constants as `hi + lo`. `atan2` is the first function
+  measured on two argument columns, so the harness takes its arity from the file instead of assuming
+  one argument.
+- `hypot` at 2 ULP without ever forming the squares: the larger magnitude is factored out, so the
+  intermediate stays in `[1, 2)` wherever the arguments sit, and `hypot(inf, NaN)` is an infinity by
+  IEEE 754-2019 9.2 — the one place in the library where a NaN payload does not win.
+- The `float64` line, opt-in: `ulpgrad::fp64::exp` and `ulpgrad::fp64::log` at 1 ULP each, in
+  `include/ulpgrad/fp64/`, with their own table (`tables64.h`), their own golden reference at 70
+  digits, their own measurement tool and their own device check. No `float32` header includes the
+  tree. The ULP distance is taken on unsigned 64-bit keys, because the span from `-inf` to `+inf` is
+  1.8e19 positions and an `int64` would wrap. `pow` is not part of the line.
+- Twenty `float32` functions and two `float64` ones. The thirteen bounds of 0.5.0 did not move, the
+  device check covers 193,441 `float32` golden points and 54,202 `float64` ones with host against
+  device bit for bit, the nineteen host suites are the fifteen of 0.5.0 plus four for the new line,
+  and every bound still holds under `-ftz=true`.
+
 ## [0.5.0] - 2026-12-10
 
 - No new function, and no declared bound moved: the thirteen bounds are the numbers 0.4.1 shipped.
