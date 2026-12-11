@@ -2,7 +2,8 @@
 #
 # Three active jobs:
 #   host-only      — the gate: configure, build and ctest with GCC on Linux and MSVC on
-#                    Windows. Fast feedback (~1 min) and the one that must stay green.
+#                    Windows. Fast feedback (~1 min) and the one that must stay green. It
+#                    also builds and runs examples/minimal.cpp, the block the README quotes.
 #   device-compile — compiles the public headers with nvcc and checks host/device parity.
 #                    Exists because the host suites structurally cannot catch a
 #                    `__device__`-only intrinsic reached from a `__host__ __device__`
@@ -12,10 +13,12 @@
 # slower honest job is cheaper than a fast lying one. If caching returns, it comes back with
 # a measured justification.
 #
-# What belongs in the matrix and what does not: the full matrix, GPU included, runs on a
-# release commit. The day-to-day loop is local — configure, build, ctest and the device check
-# on one GPU, one job at a time. A HIP or SYCL job appears only after docs/portability.md
-# exists and says what to compile.
+# What belongs in the matrix and what does not: no job here has a GPU. device-compile builds
+# the four device suites and the step after it exits 77 without a device, so a green CI says
+# the headers compile for sm_75, not that a binary ran. The run is local
+# (tests/device/run.bat), and the seven other architectures were run on real GPUs;
+# docs/portability.md is the record of both. A HIP or SYCL job appears only when someone has
+# the compiler and the device that say what it measures.
 
 name: CI
 
@@ -41,7 +44,7 @@ jobs:
       matrix:
         # Explicit entries, not a cross product: each one exists for a reason and the reason is here.
         include:
-          # Linux: the documented floor for the compilers we support (GCC 9+ ships with 22.04).
+          # Linux: the compiler the 22.04 image ships, GCC 11, the one CI runs.
           - os: ubuntu-22.04
           # Windows: MSVC. Installed by the toolchain action below, not assumed to be on the image.
           - os: windows-2022
@@ -62,11 +65,12 @@ jobs:
           cmake --version
           ninja --version
 
-      - name: Configure (Ninja, tests ON)
+      - name: Configure (Ninja, tests ON, the README example ON)
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=${{ env.CMAKE_BUILD_TYPE }}
           -DULPGRAD_BUILD_TESTS=ON
+          -DULPGRAD_BUILD_EXAMPLES=ON
 
       - name: Build
         run: cmake --build build

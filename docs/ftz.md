@@ -254,7 +254,7 @@ section the trig record and the M8 section the inverse-trig one.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 19 golden files + the subnormal sweeps
+bash tests/device/run.sh --ftz            # 18 golden files + the subnormal sweeps
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

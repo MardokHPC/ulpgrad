@@ -219,6 +219,24 @@ if(ULPGRAD_BUILD_TESTS)
     endif()
 endif()
 
+# The block README.md quotes, built and run: a code block that does not compile is prose.
+option(ULPGRAD_BUILD_EXAMPLES "Build examples/minimal.cpp, the block the README quotes" OFF)
+
+if(ULPGRAD_BUILD_EXAMPLES)
+    add_executable(ulpgrad_example_minimal examples/minimal.cpp)
+    target_link_libraries(ulpgrad_example_minimal PRIVATE ulpgrad::ulpgrad)
+    set_target_properties(ulpgrad_example_minimal PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+    ulpgrad_apply_warnings(ulpgrad_example_minimal)
+    # Registered only beside the suites, so the default configure keeps its 21 tests.
+    if(ULPGRAD_BUILD_TESTS)
+        add_test(NAME example_minimal COMMAND ulpgrad_example_minimal)
+    endif()
+endif()
+
 # The alpaka target: a separate CMake project in examples/alpaka, so its C++20
 # and CUDA requirements never reach the core. It fetches alpaka at a pinned
 # commit; the adapter header itself is header-only and installs with the rest.

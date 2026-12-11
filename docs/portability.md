@@ -11,8 +11,8 @@ executor measurement or bound depends on either.
 The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
-it. The compile matrices below were compiled, not run; the seven-GPU section is the one that
-runs the binaries, on rented hardware.
+it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
+runs the binaries, on hardware this machine does not have.
 
 ## Machine and toolchains
 
@@ -153,8 +153,8 @@ The four suites are built and run one container per architecture, in
 `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8): the host half is built inside the container
 with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, and the check reads
 `data/reference` from the mounted tree. This is the one table on this page whose numbers come from
-executing a device binary. The record is `data/modal-device-check.md`, with every second in
-`data/modal-device-check.json` beside it; all seven rows were measured at `718f5d5`.
+executing a device binary. The record is committed under `data/`, as a markdown table with the
+per-suite seconds beside it in JSON; all seven rows were measured at `718f5d5`.
 
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
@@ -171,7 +171,7 @@ Every row is green on every suite: `exp_smoke` 20 of 20 functions, `harness_self
 points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`. The two counts
 are the ones `README.md` and `docs/compiler-parity.md` quote, identical on all seven
 architectures because they are the same 193,441 golden points and the same 31,978
-two-argument points. Four passes, split by `--only`, produced the seven rows.
+two-argument points. Four passes produced the seven rows.
 
 ### nvcc 12.8 rewrites the sign xor for Blackwell
 
@@ -288,9 +288,9 @@ included, and the numbers are the same ones the scalar loop produces.
 - **alpaka on Windows** is blocked inside alpaka (`docs/alpaka.md`), and this page did
   not retest it. The CPU executor run is Linux/GCC only; MSVC + OpenMP is exactly the
   pairing the example avoids.
-- **Nothing on this machine ran a device binary.** The run-time bounds in the seven-GPU section
-  come from rented GPUs; the declared bound still lives in `data/error-bounds.json`,
-  measured here at `sm_75` on the RTX 2060 SUPER.
+- **Nothing on this machine ran a device binary.** The run-time numbers in the seven-GPU
+  section come from hardware this machine does not have; the declared bound still lives in
+  `data/error-bounds.json`, measured here at `sm_75` on the RTX 2060 SUPER.
 
 ## What this page needed
 
@@ -300,6 +300,5 @@ and the `ulpgrad_alpaka_all_functions` target; `docs/alpaka.md`, whose flags tab
 status row now name the options; `.github/workflows/ci.yml`, whose device compile step
 builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
 `AGENTS.md`.
-Later, the seven-GPU section brought `data/modal-device-check.json`,
-`data/modal-device-check.md` and the seven-line ptx xor in
-`include/ulpgrad/detail/bits.h`.
+Later, the seven-GPU section brought the run's script and its two records under `data/`, and the
+seven-line ptx xor in `include/ulpgrad/detail/bits.h`.

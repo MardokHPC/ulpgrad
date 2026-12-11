@@ -114,7 +114,9 @@ g++ -std=c++17 -O3 -march=native -ffp-contract={off,on,fast} -I include -o dump 
   evidence for that is `data/error-bounds.json` against
   `data/error-bounds-gcc.json`: every `max_ulp`, every bucket bound, every
   bucket's `worst_input` and every `exactly_rounded_pct` is the same number in
-  both, which a single differing bit anywhere in the sample would move.
+  both, which is consistent with bit-identical output but does not prove it: one differing bit
+  that leaves the point under the existing maximum, and out of the exactly-rounded count's last
+  printed digit, moves none of those fields. The four-way dump above is what proves the bits.
 
 GCC therefore contracts nothing here, with contraction enabled, on this target.
 That is the fact that makes `tables.h` able to declare one number for both.

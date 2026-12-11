@@ -58,7 +58,7 @@ rounding.
 
 | Requirement | Detail |
 |---|---|
-| Compiler | C++17: MSVC 2019+, GCC 9+, Clang 10+ |
+| Compiler | C++17. What has actually been built: MSVC 19.44 (VS 2022, toolset 14.44), GCC 11 on Ubuntu 22.04 in CI, GCC 15.2.0 in WSL2, nvcc 11.8 / 12.4.131 / 12.6.20 / 12.8.93 for the device half, clang 21.1.8 to objects only. No minimum version is promised: none of the older ones is built anywhere |
 | Build system | CMake 3.18+ |
 | GPU (optional) | CUDA 11.8+ on Linux; **CUDA 12.4+ on Windows**, because MSVC 14.44's STL headers refuse older CUDA with `STL1002` and `--allow-unsupported-compiler` does not bypass a guard that lives in the STL. The tests never need a GPU |
 | Dependencies | none at link time; GoogleTest is fetched only when `ULPGRAD_BUILD_TESTS=ON` |
@@ -74,7 +74,16 @@ ctest --test-dir build --output-on-failure
 
 ## Minimal example
 
+[`examples/minimal.cpp`](examples/minimal.cpp) is this block, line for line: the calls live in
+`all_of_them(float x, float y)` and a `main` prints their sum, so the names are declared and the
+statements are inside a function. CI compiles that file with `/W4 /WX` on MSVC and with
+`-Wall -Wextra -Wpedantic -Werror` on GCC, and runs it on both jobs, so the code on this page cannot
+drift from code that builds.
+
 ```cpp
+// examples/minimal.cpp: the block README.md quotes, compiled by CI on both host jobs.
+#include <cstdio>
+
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/fp64/exp.h>
@@ -89,32 +98,44 @@ ctest --test-dir build --output-on-failure
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
 
-// float32: twenty functions, every header compiles for host and device
-float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
-float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
-float exm1 = ulpgrad::expm1(x);      // e^x - 1 without the cancellation: 1e-30 comes back exact
-float rsq  = ulpgrad::rsqrt(x);      // no division, no SFU: three Newton steps on an even exponent
-float ln   = ulpgrad::log(x);        // one reduction, one atanh series
-float lg2  = ulpgrad::log2(x);       // the same series, scaled by log2(e)
-float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
-float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
-float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the negative tail never overflows
-float sw   = ulpgrad::silu(x);       // x*sigmoid(x), the tail scaled once so its subnormal stays tight
-float ge   = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
-float ef   = ulpgrad::erf(x);        // odd, and +-0 in gives +-0 out
-float ec   = ulpgrad::erfc(x);       // its own fits: `1 - erf` would cancel eight bits at x = 2
-float sn   = ulpgrad::sin(x);        // 1 ULP: the reduction is what buys it, not the polynomial
-float cs   = ulpgrad::cos(x);        // the same reduction, the other polynomial
-float sn2, cs2;
-ulpgrad::sincos(x, &sn2, &cs2);      // one reduction, both answers, bit-identical to sin and cos
-float at   = ulpgrad::atan2(y, x);   // the angle of the point (x, y), quadrant decided on the bits
-float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
-float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
-float hy   = ulpgrad::hypot(x, y);   // the larger magnitude factored out: x^2 + y^2 is never formed
+float all_of_them(float x, float y) {
+    // float32: twenty functions, every header compiles for host and device
+    float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
+    float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
+    float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
+    float rsq  = ulpgrad::rsqrt(x);      // no division, no SFU: three Newton steps, even exponent
+    float ln   = ulpgrad::log(x);        // one reduction, one atanh series
+    float lg2  = ulpgrad::log2(x);       // the same series, scaled by log2(e)
+    float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
+    float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
+    float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the tail never overflows
+    float sw   = ulpgrad::silu(x);       // x*sigmoid(x), tail scaled once, subnormal stays tight
+    float ge   = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
+    float ef   = ulpgrad::erf(x);        // odd, and +-0 in gives +-0 out
+    float ec   = ulpgrad::erfc(x);       // its own fits: `1 - erf` would cancel eight bits at x = 2
+    float sn   = ulpgrad::sin(x);        // 1 ULP: the reduction is what buys it, not the polynomial
+    float cs   = ulpgrad::cos(x);        // the same reduction, the other polynomial
+    float sn2 = 0.0f, cs2 = 0.0f;        // declared first: sincos writes them
+    ulpgrad::sincos(x, &sn2, &cs2);      // one reduction, both answers, same bits as sin and cos
+    float at   = ulpgrad::atan2(y, x);   // the angle of (x, y), quadrant decided on the bits
+    float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
+    float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
+    float hy   = ulpgrad::hypot(x, y);   // larger magnitude factored out: x^2 + y^2 never formed
 
-// float64, opt-in: two functions, their own table
-double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
-double dlg = ulpgrad::fp64::log(1.0);  // +0
+    // float64, opt-in: two functions, their own table
+    double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
+    double dlg = ulpgrad::fp64::log(1.0);  // +0
+
+    // one sum so that no result is an unused local under /W4 /WX or -Werror
+    return ex + ex2 + exm1 + rsq + ln + lg2 + ln1p + th + sg + sw + ge + ef + ec + sn + cs + sn2 +
+           cs2 + at + as + ac + hy + static_cast<float>(dex) + static_cast<float>(dlg);
+}
+
+int main() {
+    std::printf("sum of the twenty-three results at (0.5, -0.75): %.9g\n",
+                static_cast<double>(all_of_them(0.5f, -0.75f)));
+    return 0;
+}
 ```
 
 Twenty `float32` calls, two `float64` ones, one comment each. The declared bound of every function is
@@ -242,9 +263,9 @@ libdevice column from NVIDIA's documentation, which is why only one of the two i
 Side by side with the incumbent. The `libdevice` column is the maximum ULP NVIDIA documents for the
 same function in the CUDA Programming Guide, appendix *Mathematical Functions*, "Single-Precision
 Mathematical Standard Library Functions with Maximum ULP Error"
-([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions);
-CUDA 13.x carries the same numbers and no `sincosf` row). They are not measured here: check them
-against your toolkit's table.
+([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions)).
+They are not measured here: check them against your toolkit's table, which is the one place in this
+README a number comes from a document instead of a run.
 
 | Function | ulpgrad | `libdevice` | |
 |---|---:|---:|---|
@@ -297,11 +318,11 @@ kind of reference, on the host and on an RTX 2060 SUPER (sm_75). Method, per-buc
 reproduction commands: [`experiments/m0_exp/REPORT.md`](experiments/m0_exp/REPORT.md) and
 [`experiments/m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
-| Function | Domain | Max ULP, `-ftz=false` | Max ULP, `-ftz=true` | Exactly rounded |
+| Function | Domain | Max ULP, `-ftz=false` | Max ULP, `-ftz=true` | Exactly rounded, `-ftz=false` |
 |---|---|---|---|---|
 | `exp` | `[-30, 30]` plus structural and border points | **1** | **1** | 93.94 % |
-| `libdevice expf` | same sample | 2 | **8,388,582** | 69.89 % |
-| `__expf` | same sample | 63 | **8,388,518** | 13.87 % |
+| `libdevice expf` | same sample | 2 | **8,388,582** | 69.92 % |
+| `__expf` | same sample | 63 | **8,388,518** | 13.89 % |
 
 Two things in that table are the whole project:
 
@@ -412,10 +433,10 @@ Kept because it is the part that shows the work is measured rather than asserted
   there. Deleting `ref.bin` surfaced a path bug in the reference generator immediately. Deleting the
   input is now part of verifying a pipeline.
 - **The first `erfc` fits were unusable in a way 40-digit arithmetic cannot see.** The Remez residual
-  was 1e-11 and the rendered polynomial measured 885 ULP: the fit was fine, the *basis* was not,
-  because a degree-12 monomial in `x` over `[2, 4)` has coefficients of order 1e5 and float32 keeps
-  seven digits. Centring the variable on the range (`x - 3`, an exact subtraction) and pinning the
-  one constant that dominates (`1/sqrt(pi)` in the tail, with the fit carried by the residual) is
+  was 1e-11 and the rendered polynomial measured hundreds of ULP: the fit was fine, the *basis* was
+  not, because a degree-12 monomial in `x` over `[2, 4)` has coefficients of order 1e5 and float32
+  keeps seven digits. Centring the variable on the range (`x - 3`, an exact subtraction) and pinning
+  the one constant that dominates (`1/sqrt(pi)` in the tail, with the fit carried by the residual) is
   what made the rendered coefficients mean what the fit said. A residual measured at 40 digits is a
   statement about the fit, never about the code that ships it.
 - **A three-term Cody-Waite is not accurate enough for a float32 sine, and the error budget that says
@@ -442,7 +463,8 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **19 host suites, 189 cases**, runnable without a GPU in well under a second.
+- **19 host suites, 190 cases**, runnable without a GPU: the whole `ctest` run is one to two seconds
+  on the i7-8700K with MSVC Release, from 0.9 s warm to 1.8 s with the binaries and golden files cold.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
   questions separately on **every point of the twenty golden files** — 193,441 points, 20
   functions, and the totals the harness prints at the end of the run: **3,131,753 parity
@@ -493,6 +515,32 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
   `experiments/m0_gpu/run.bat`, `experiments/m3_fit/` (both word sizes),
   `experiments/m10_fp64/`, `tools/gen_table.py`.
+
+### The same numbers on seven architectures
+
+`sm_75` is the machine the bounds are measured on, not the only one the check has run on. The same
+four device suites have run on seven GPUs, across Turing, Ampere, Ada, Hopper and Blackwell:
+
+| arch | GPU | suites | driver |
+|---|---|---|---|
+| `sm_75` | Tesla T4 | 4/4 PASS | 620.70.06 |
+| `sm_80` | NVIDIA A100-SXM4-40GB | 4/4 PASS | 620.70.10 |
+| `sm_86` | NVIDIA A10 | 4/4 PASS | 620.70.06 |
+| `sm_89` | NVIDIA L4 | 4/4 PASS | 620.70.06 |
+| `sm_90` | NVIDIA H100 80GB HBM3 | 4/4 PASS | 620.70.06 |
+| `sm_100` | NVIDIA B200 | 4/4 PASS | 620.70.06 |
+| `sm_120` | NVIDIA RTX PRO 6000 Blackwell Server Edition | 4/4 PASS | 620.70.06 |
+
+Every row prints the same totals — 3,131,753 parity comparisons, 202,969 bound comparisons, 0
+mismatches. The declared bounds do not move with the architecture: they stay the `sm_75`
+measurement, because these runs say the code answers the same bits on those cards, not that the
+error was re-measured there. [`docs/portability.md`](docs/portability.md) has the matrix and what
+is still unverified.
+
+`sm_100` and `sm_120` are why `detail::negate` writes its sign flip as inline `xor.b32`: for
+Blackwell nvcc 12.8 turns the plain bit xor into `neg.ftz.f32`, which flushes a subnormal operand,
+and the first pass of this check read 3/4 on those two architectures while `sm_75` to `sm_90` were
+green.
 
 ## Limitations
 
@@ -559,12 +607,20 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   points — those patterns are in the golden sample, and the bound is still measured on the sample,
   never on the sweep. A different GPU, a different CUDA version or a different compiler may move the
   numbers, and the harness exists so that finding out costs one command instead of an argument.
-- **Measured on NVIDIA, only on NVIDIA.** Every number here comes from an RTX 2060 SUPER (`sm_75`)
-  with nvcc: no AMD or Intel hardware is behind it and none was rented. The headers are written to
-  compile off CUDA (`config.h`, `ULPGRAD_HD`, the bit casts), but compiling is not measuring. If you
-  build it with `hipcc` or `icpx` and run `tests/device/run.sh` (or `tests\device\run.bat`), an issue
-  with the command, the device and the output — device, driver, runtime, first mismatch — is a report
-  worth having, and the one this project cannot produce itself.
+- **Two kinds of hardware, and neither is the whole market.** Every bound in `tables.h` is measured on
+  this machine: an RTX 2060 SUPER (`sm_75`, driver 610.88) with MSVC 19.44 and nvcc 12.6.20 on
+  Windows, and with GCC 15.2.0 and nvcc 12.4.131 in WSL2. The device check has also run on seven
+  GPUs — a T4, an A100, an A10, an L4, an H100, a B200 and an RTX PRO 6000 — which says the code is
+  bit-identical on Turing, Ampere, Ada, Hopper and Blackwell; it does not re-derive the declared
+  numbers, which stay the `sm_75` measurement.
+- **What is still not verified.** AMD and Intel devices and CPU vector maths: no `hipcc` or `icpx`
+  build exists, so the headers are written to compile off CUDA but that is a claim about `config.h`,
+  not a measurement — if you build it with one of them and run `tests/device/run.sh` (or
+  `tests\device\run.bat`), an issue with the command, the device and the output is worth having.
+  `sm_103` and `sm_121`, which need CUDA 12.9 and have no hardware here. Clang, which compiles the
+  device translation units to objects and never links them, because the WSL install ships no
+  `clang-linker-wrapper`. CUDA 11.8, which is the toolkit of the CI compile job and is not installed
+  on this machine, so its compile lines are reproduced with 12.6 at the same `sm_75`.
 
 ## Repository structure
 
@@ -612,8 +668,10 @@ ulpgrad/
 │   ├── error-tables.md       # generated: the table a human reads, both word sizes
 │   ├── fp64.md               # the fp64 line: keys, method, limits, reproduction
 │   ├── ftz.md                # -ftz=true: the measurement, the recipe, the test
-│   └── functions.md          # per-function notes: where each bound is spent, and the worst input
+│   ├── functions.md          # per-function notes: where each bound is spent, and the worst input
+│   └── portability.md        # what compiles for which arch, the seven GPUs, the alpaka executors
 ├── examples/
+│   ├── minimal.cpp           # the block the README quotes, compiled and run by CI
 │   ├── alpaka/               # the adapter's example: `exp` and `log`, bits printed
 │   └── cuda/
 │       ├── gelu.cu           # one kernel, a double reference, the max ULP printed
@@ -658,7 +716,7 @@ ulpgrad/
 │       ├── run.bat           # Windows: plain check (both word sizes), or --ftz
 │       └── run.sh            # Linux/WSL: the same two modes, consumer host flags
 ├── tools/
-│   ├── check_release.py      # VERSION, the CMake version, the README tag and the CHANGELOG agree
+│   ├── check_release.py      # VERSION, CMake, README tag and CHANGELOG agree, plus the counts
 │   ├── measure_bounds.cpp    # runs the float32 library, writes data/error-bounds.json
 │   ├── measure_bounds_fp64.cpp    # the same for fp64, writes data/error-bounds-fp64.json
 │   ├── measurement.h         # the statistics of one golden file (float32)
