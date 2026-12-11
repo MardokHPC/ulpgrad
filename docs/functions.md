@@ -1,0 +1,153 @@
+# Function notes
+
+Each bound in [the error table](error-tables.md) is spent somewhere: a reduction, a quotient, a way of
+carrying a pair. This file says where, and which input decides the number. It is not a second table —
+`include/ulpgrad/tables.h` and `error-tables.md` are generated from one measurement and remain the
+only copy of every bound.
+
+## `rsqrt`
+
+`rsqrt` is the one function whose bound is not a sample: the reduction maps every input to a mantissa
+in `[1, 4)` and the final scaling is an exact exponent-field move, so the error was enumerated over
+all `2^24` mantissas — 16,777,216 points, max 1 ULP, 87.01 % exactly rounded. The row for `rsqrt` in
+[the error table](error-tables.md#rsqrt) is the same claim measured through the committed reference,
+specials included.
+
+## `log`, `log2`, `log1p`
+
+`log`, `log2` and `log1p` are 1 ULP, and one of the three sources that used to cost the logs a second
+ULP is gone. The series argument `s = (m-1)/(m+1)` has an exact numerator and a **rounded**
+denominator; its residual is the two-sum leftover of that very addition, so `log(m)` pays back
+`-t*d_lo/(2m)` into the series correction with a degree-2 reciprocal — four operations, no second
+division. What is left is the division's own half ULP, which a compensated quotient would recover, and
+the rounding at the result's scale. Measured: at most 1 ULP in every bucket, and `log` went from
+93.44 % to 94.47 % exactly rounded, `log2` from 92.50 % to 93.84 %.
+
+## `expm1`
+
+`expm1` is 1 ULP because it never forms `e^x` and subtracts one: the result is
+`(2^k - 1) + 2^k·r·Q(r)`, a single fma over the reduction's own tail, so the near-zero arguments
+stay exact instead of cancelling. Measured: 1 ULP in every bucket, 92.21 % exactly rounded.
+
+## `tanh`
+
+`tanh` declares 2 ULP, for a different reason, and its worst input in the table names it:
+`x = -0.5073`, just above the 0.5 split. Above the threshold `tanh` is built on this library's
+`exp2`, and `tanh` keeps `(1-t^2)/2` of the exponential's 1 ULP — 0.39 at that point — on top of
+its own division rounding. The polynomial branch measures 1 ULP on its own. A 1 ULP `tanh` needs a
+compensated exponential, not a better polynomial.
+
+## `gelu_tanh`
+
+`gelu_tanh` declares 4 ULP, and the bucket table says where it is spent. The approximation is
+`x*sigma(t)` with `t = 2*sqrt(2/pi)*(x + 0.044715*x^3)`, and in the negative tail
+`dg/g = (1-sigma)*dt = dt`: the **absolute** error of `t` becomes the relative error of the result.
+One float32 `t` therefore costs `|t|*2^-24` per rounding — 228 ULP at `t ~ -88`, measured over
+every float32 of `[-16, -0.5)` — which is why the header carries `t` as `t_hi + t_lo` and folds `t_lo`
+into the exponential's factor with one fma. That removes the argument error: the folded tail, every
+float32 from the cut down, measures 2 ULP. What is left is the exponential. Above the cut
+`x/(1+e^-t)` transmits the 1 ULP of `exp_times` with weight `1-sigma = 1`, so that side reaches
+3 ULP, and 4 in the three patterns just above the cut. Those patterns are in the golden sample.
+Getting below that needs a compensated exponential, exactly as a 1 ULP `tanh` does. Every free
+product is an `ULPGRAD_FMA` with a zero addend: without that, nvcc contracts one of them into a
+residual sum and the compensation dies on the device while the host keeps it.
+
+## `erf`, `erfc`
+
+`erf` and `erfc` are 2 and 3 ULP, and the distance between those two numbers is the design. They are
+two sets of fits, not one function and its complement: at `x = 2`, `erfc` computed as `1 - erf`
+cancels eight bits, so a 1 ULP `erf` lands as roughly a hundred ULP of a value of 0.0047. `erfc`
+therefore has its own polynomial per range — `[0, 1/2)` and `[1/2, 1)` directly in `x`, `[1, 2)` and
+`[2, 4)` as `e^{-x^2}·F(x)`, and `[4, 10.05)` as `x·e^{x^2}·erfc(x)` fitted in `1/x^2` and divided by
+`x`. `erf` is `x·P(x^2)` below 1 and `1 - erfc(x)` above it, where that complement *is* safe: there
+the absolute error of `erfc` is at most its own value, 0.157, against a result of at least 0.843, so
+it costs a fraction of a ULP instead of hundreds.
+
+The tail is the second trap, and it is the one `gelu_tanh` taught. `d(e^{-x^2})/e = -d(x^2)`, so one
+float32 `x^2` at `x = 10` — ULP 7.6e-6 — is 64 ULP of the result, in the range where that result is
+subnormal. `x^2` is carried as hi+lo and the low part is folded into the factor the exponential
+carries, exactly as `gelu.h` folds `t_lo`, so the subnormal grid is rounded once and the factor is
+rounded in before the power of two. Two more things came out of the measurement rather than out of
+the plan: the polynomial variables are centred (`x - 3` on `[2, 4)`, an exact subtraction), because a
+degree-12 monomial fit in `x` over that range has coefficients of order 1e5 and rendering them to
+float32 alone measured **885 ULP**; and the tail's constant is pinned to `float32(1/sqrt(pi))` with
+the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP — on
+every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
+
+## `sin`, `cos`, `sincos`
+
+`sin`, `cos` and `sincos` are 1 ULP, and the polynomial is not what buys it. The reduction is.
+`x - q·(pi/2)` is the hard part of a sine: for a float32 argument the fractional part can be as small
+as `2^-25`, and an operation that rounds an intermediate of size `q·2^-24` is invisible against a
+result of 0.5 and enormous against a result of `2^-25` — both are real inputs. The first design, a
+three-term Cody-Waite in the usual `x - q·p0 - q·p1 - q·p2` form, measured **18,351 ULP** at
+`x = 105032.867` in the scratch model of the session that designed it, and the shape of the failure
+is the lesson, not the number. The header therefore carries the reduction as a pair: every product
+with `q` is an exact two-product, every subtraction keeps its residual, and the last two lines fold
+those residuals back in. The quotient itself is rounded from two words of `2/pi`, because one float32
+product at `|q| = 2^23` is off by a whole unit, and a wrong `q` leaves `r` near `3·pi/4`, where no
+polynomial fitted on `pi/4` is accurate.
+
+Above `|x| = 2^24` the quotient no longer fits in a float32 significand and the bits of `2/pi` do the
+multiplication: the Payne-Hanek stage multiplies the 24-bit significand by 224 bits of `2/pi`, so
+`x·2/pi` is known to `2^-96` over the whole range, and the fraction below the point is taken to 64
+bits and normalised — that is what keeps a small `r` small. The boundary is a measured choice, not a
+declared one: the golden sample walks the float32 nearest `n·(pi/2)` in every binade, both sides of
+`2^24` and of the small-argument guard at `2^-13`, and the device check runs the same points.
+
+The golden reference is the one place where 40 digits are not enough. The reduction of the reference
+has to know `1/pi` to the argument's exponent plus the 24 bits of the result, and the float32
+argument reaches `2^128`: `sin`, `cos` and `sincos` are written at 70 digits (about 232 bits) and
+every large point was recomputed at 140 digits before committing them — the float32 words agree.
+
+The polynomials are a pair fitted on `|r| <= 0.883`, a hair past `pi/4` because a quotient at a
+half-integer may round to either neighbour: `sin(r) = r + r·z·S(z)` and `cos(r) = 1 + z·C(z)` in
+`z = r^2`, so the fit models the 10 % (sine) and 30 % (cosine) of the result the correction carries,
+and its roundings are damped by that much. `sincos` is the first two-output entry of the measurement
+and of the golden format: one reduction, both polynomials, and its two outputs are bit-identical to
+`sin` and `cos` on every golden point, which the suite checks. FTZ changes no bit: below `2^-13` the
+guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
+subnormal where the polynomials see it.
+
+## `atan2`, `asin`, `acos`
+
+`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and `atan2` is the first row whose argument is a pair.
+`atan2(y, x)` is the angle of the point `(x, y)`: the ratio `min(|y|,|x|) / max(|y|,|x|)` is formed
+once, through the same FTZ hoist as the rest of the library (`ratio_in_unit`), and `atan` of it is
+`t·P(t²)` only below `tan(pi/8)`; above it the identity `atan(t) = pi/4 + atan((t-1)/(t+1))` folds
+the argument back under the split, which is what keeps the polynomial short and its coefficient
+renderings off the last point. The quadrant is decided before any arithmetic, on the bit patterns:
+`-ftz=true` flushes the operand of a float compare, so `|y| <= |x|` on two subnormal magnitudes would
+compare `0 <= 0`. The signed zeros are values, not limits — `atan2(-0, -0)` is `-pi`, `atan2(-0, +0)`
+is `-0` — and they are a table in `tests/test_inverse_trig.cpp`, not a comment. `pi`, `pi/2` and
+`pi/4` are carried as `hi + lo` pairs: an angle near an axis is the constant minus a small
+correction, and one float32 of `pi` puts its own half ULP into every such result.
+
+`asin` and `acos` split at `0.5`: below it the polynomial runs on `|x| <= 0.5`, above it
+`s = sqrt((1-|x|)/2)` brings the argument back into that interval and the answer is `pi/2 - 2·asin(s)`
+for `asin`, `2·asin(s)` or `pi - 2·asin(s)` for `acos`. This is the form that keeps the *relative*
+error bounded where the derivative is unbounded: the subtraction `1-|x|` is exact by Sterbenz, the
+square root is correctly rounded, and the factor of two is exact; `acos` never uses `pi/2 - asin`
+near 1, where that subtraction would cancel. The golden sample walks `1 - 2^-k` for every `k`, and
+the values just outside `[-1, 1]`, where the contract is the canonical quiet NaN.
+
+## `hypot`
+
+`hypot` is 2 ULP and it is the second row whose argument is a pair. `x²+y²` is never formed: the
+larger magnitude comes out as a factor and the answer is `a·sqrt(1+(b/a)^2)`, so the intermediate is
+bounded by `[1, 2)` and by `sqrt(2)` no matter where the arguments sit. Both steps that could flush
+or overflow go through the bits: the ratio `b/a` through `ratio_in_unit` (it can be subnormal when the
+arguments are far apart), the product through `multiply_scaled` (the result can be subnormal when both
+arguments are), and the ordering `|x| >= |y|` and the `2^-24` guard on the ratio are comparisons on
+the patterns, because `-ftz=true` flushes a subnormal operand of a float compare. Below a ratio of
+`2^-24` the guard returns the larger magnitude: `(b/a)^2` is then under half an ulp of 1 and the
+square root cannot move the answer. The special cases are the standard's, and the order matters:
+an infinite argument makes the result `+inf` **before** a NaN is looked at (IEEE 754-2019 9.2), which
+is the one place in the library where a payload does not win — `hypot(inf, NaN)` is `inf`.
+
+## The worst inputs
+
+The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
+`-0.53761470` (2 ULP, just above the split), `atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
+just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add up (2 ULP), `hypot` at
+`(-9.47e20, -4.53e21)` — a ratio of 0.209. No bucket grows with the argument.

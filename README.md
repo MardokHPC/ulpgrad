@@ -11,36 +11,42 @@
 > high-precision reference and lives in [`docs/error-tables.md`](docs/error-tables.md); the build fails
 > if the committed table and the measurement disagree.
 
-`ulpgrad` is a header-only C++17 library of approximate `float32` math functions. One header compiles
-on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test rather than
-a sentence in a README.
+`ulpgrad` is a header-only C++17 library of approximate `float32` math functions: twenty of them,
+from `exp`, `log` and `rsqrt` to the trigonometric pairs, the inverse trigonometric ones and
+`hypot`. One header compiles on the CPU and on the GPU, it has no link dependencies, and the accuracy
+claim is a test rather than a sentence in a README.
 
-> **Status: v0.6.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`, `log`, `log2`, `log1p` in
-> `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and
-> `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf` with its complement
-> `erfc` in `ulpgrad/erf.h`, `sin`, `cos` and `sincos` in `ulpgrad/trig.h`, `atan2`, `asin`
-> and `acos` in `ulpgrad/inverse_trig.h`, and `hypot` in `ulpgrad/hypot.h`, with the declared bounds
-> in `ulpgrad/tables.h` and the table in [`docs/error-tables.md`](docs/error-tables.md), both
-> generated from one measurement against a committed golden reference.
->
-> A `float64` line is opt-in and separate: `ulpgrad::fp64::exp` and `ulpgrad::fp64::log` in
-> `ulpgrad/fp64/`, with their own golden reference, their own measurement and `fp64/tables64.h`. No
-> `float32` header includes it. See [the FP64 line](#fp64-line-opt-in).
+`float64` is a second line in the same repository, opt-in and separate: `ulpgrad::fp64::exp` and
+`ulpgrad::fp64::log` on `double`, with their own golden reference, their own measurement and their own
+table. No `float32` header includes it, and it is two functions on a second word size, not a second
+library: [the FP64 line](#fp64-line-opt-in) says the rest.
+
+> **Status: v0.6.0.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
+> `log`, `log2` and `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in
+> `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf`
+> with its complement `erfc` in `ulpgrad/erf.h`, `sin`, `cos` and `sincos` in `ulpgrad/trig.h`,
+> `atan2`, `asin` and `acos` in `ulpgrad/inverse_trig.h`, and `hypot` in `ulpgrad/hypot.h`, with the
+> declared bounds in `ulpgrad/tables.h` and the table in
+> [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
+> committed golden reference. The `float64` line ships as `ulpgrad/fp64/exp.h` and
+> `ulpgrad/fp64/log.h` with `fp64/tables64.h`, on the same terms.
 
 ## When to use it
 
 | You want | Use |
 |---|---|
-| IEEE correctness and published derivations, GPU only | `expf` / `logf` from libdevice |
-| Maximum speed, error that grows with the argument | `__expf` (`2 + floor(1.16·\|x\|)` ULP, up to 57 in `[32, 64)`) |
-| **A bound that still holds under `-ftz=true` where libdevice's `expf` does not, identical on CPU and GPU** | **ulpgrad** |
+| IEEE semantics and published derivations, GPU only | `expf` / `logf` from libdevice |
+| Maximum speed, error that grows with the argument | `__expf` and the other fast intrinsics |
+| **A bound you can state in a review, identical on CPU and GPU, that still holds under `-ftz=true`** | **ulpgrad** |
 | Correctly rounded (0.5 ULP) everywhere | `double` + cast, or MPFR on the CPU |
 | A complete vectorised CPU/GPU math library | SLEEF / LLVM libmvec |
 
 `ulpgrad` does not try to replace libdevice. It fills the gap between "`__expf` in a hot loop and no
-idea what it costs you" and "adopt an entire math library for two functions": a small header with a
-bound you can state in a review, that CI refuses to let drift, and that survives `-ftz=true` — which
-is where `libdevice`'s own `expf` does not.
+idea what it costs you" and "adopt an entire math library for the handful of functions your kernel
+actually calls": a small header with a bound you can state in a review, that CI refuses to let drift,
+and that survives `-ftz=true` — which is where `libdevice`'s own `expf` does not. The
+[comparison table](#error-table) says which functions beat libdevice and which only match it; the
+numbers are not repeated here.
 
 `silu` sits next to `sigmoid` because it is thin (`x*sigmoid(x)`); `gelu_tanh` has a header of its
 own because it is not: the tanh approximation's argument needs a hi+lo pair to stay inside its bound.
@@ -71,25 +77,48 @@ ctest --test-dir build --output-on-failure
 ```cpp
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fp64/exp.h>
+#include <ulpgrad/fp64/log.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tanh.h>
+#include <ulpgrad/trig.h>
 
-float y = ulpgrad::exp(x);      // one function, one bound: 1 ULP flat, host and device
-float z = ulpgrad::exp2(k);     // the binary one: reduction is exact, so the same bound for less work
-float m = ulpgrad::expm1(x);    // e^x - 1 without the cancellation: 1e-30 comes back exact
-float r = ulpgrad::rsqrt(x);    // no division, no SFU: three Newton steps on an even exponent
-float l = ulpgrad::log1p(x);    // the one to use for log(1 + x): 1e-30 comes back exact
-float t = ulpgrad::tanh(x);     // polynomial below 0.5, one exp2 and one division above it
-float s = ulpgrad::sigmoid(x);  // 1/(1+e^-x): two branches, so the negative tail never overflows
-float u = ulpgrad::silu(x);     // x*sigmoid(x), the tail scaled once so its subnormal stays tight
-float g = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
-float e = ulpgrad::erf(x);      // 2 ULP, odd, and +-0 in gives +-0 out
-float c = ulpgrad::erfc(x);     // its own fits: `1 - erf` would cancel eight bits at x = 2
+// float32: twenty functions, every header compiles for host and device
+float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
+float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
+float exm1 = ulpgrad::expm1(x);      // e^x - 1 without the cancellation: 1e-30 comes back exact
+float rsq  = ulpgrad::rsqrt(x);      // no division, no SFU: three Newton steps on an even exponent
+float ln   = ulpgrad::log(x);        // one reduction, one atanh series
+float lg2  = ulpgrad::log2(x);       // the same series, scaled by log2(e)
+float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
+float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
+float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the negative tail never overflows
+float sw   = ulpgrad::silu(x);       // x*sigmoid(x), the tail scaled once so its subnormal stays tight
+float ge   = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
+float ef   = ulpgrad::erf(x);        // odd, and +-0 in gives +-0 out
+float ec   = ulpgrad::erfc(x);       // its own fits: `1 - erf` would cancel eight bits at x = 2
+float sn   = ulpgrad::sin(x);        // 1 ULP: the reduction is what buys it, not the polynomial
+float cs   = ulpgrad::cos(x);        // the same reduction, the other polynomial
+float sn2, cs2;
+ulpgrad::sincos(x, &sn2, &cs2);      // one reduction, both answers, bit-identical to sin and cos
+float at   = ulpgrad::atan2(y, x);   // the angle of the point (x, y), quadrant decided on the bits
+float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
+float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
+float hy   = ulpgrad::hypot(x, y);   // the larger magnitude factored out: x^2 + y^2 is never formed
+
+// float64, opt-in: two functions, their own table
+double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
+double dlg = ulpgrad::fp64::log(1.0);  // +0
 ```
+
+Twenty `float32` calls, two `float64` ones, one comment each. The declared bound of every function is
+in the [error table](#error-table), so this example repeats only the numbers that explain a choice.
 
 ## A complete kernel
 
@@ -159,6 +188,18 @@ find_package(ulpgrad CONFIG REQUIRED)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
 
+## alpaka adapter (opt-in)
+
+`include/ulpgrad/alpaka/math_impl.h` lets a kernel that already runs under
+[alpaka](https://github.com/alpaka-group/alpaka) 3 call ulpgrad without changing alpaka or the core.
+It specializes alpaka's internal math functors for `float` — `Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`,
+`Erf` — and stops there: `alpaka::math::exp(float)` is dispatched by a trait of alpaka on an api type
+of alpaka, which an adapter may not specialize, so the other fourteen functions are called directly,
+as `ulpgrad::sin` or `ulpgrad::hypot`. It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake
+3.25+), while the core stays C++17, CMake 3.18 and free of any alpaka header. `examples/alpaka/` is
+the runnable proof on the CPU and CUDA backends; [`docs/alpaka.md`](docs/alpaka.md) has the pinned
+commit, the flags and the measured output.
+
 ## API reference
 
 | Header | Symbols | Status |
@@ -178,6 +219,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/trig.h` | `sin`, `cos`, `sincos` — compensated Cody-Waite below `2^24`, Payne-Hanek above, one polynomial pair | done |
 | `ulpgrad/sigmoid.h` | `sigmoid` — `1/(1+e^-x)`, two branches so the tail does not overflow | done |
 | `ulpgrad/silu.h` | `silu` — `x·sigmoid(x)`, the tail scaled once so the subnormal stays tight | done |
+| `ulpgrad/alpaka/math_impl.h` | `ulpgrad::alpaka::MathImpl` — six `float` functors for alpaka 3, the rest called directly | done, opt-in |
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
 | `ulpgrad/pow.h` | `pow`, with the full IEEE special-case table | not built: the one function left in the declared scope, and its table is a milestone of its own |
 | `ulpgrad/fp64/detail/fp64_bits.h` | 64-bit bit casts, `monotone_key64` and `ulp_distance64` (unsigned), `scale_by_pow2` | done, opt-in |
@@ -191,11 +233,11 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 
 The shipped table is [`docs/error-tables.md`](docs/error-tables.md), generated from
 `data/error-bounds.json` and `data/error-bounds-gcc.json`, which are real runs of the headers in this
-repository against the golden reference in `data/reference/`. `ulpgrad::exp_max_ulp`,
-`ulpgrad::exp2_max_ulp` and `ulpgrad::rsqrt_max_ulp` in `include/ulpgrad/tables.h` are that same
-number -- the maximum over the two compilers -- and `tests/test_table_freshness.cpp` fails if the
-header and either measurement disagree. That file is the only table: this README does not repeat
-it, so a per-function number has exactly one owner.
+repository against the golden reference in `data/reference/`. Every `*_max_ulp` in
+`include/ulpgrad/tables.h` is that same number -- the maximum over the two compilers -- and
+`tests/test_table_freshness.cpp` fails if the header and either measurement disagree. The per-bucket
+numbers have one owner, that table: the comparison below reads its ulpgrad column from it and its
+libdevice column from NVIDIA's documentation, which is why only one of the two is measured here.
 
 Side by side with the incumbent (`libdevice` figures are the ones NVIDIA documents in the CUDA Math
 API for each function; check them against your toolkit's table, they are not measured here):
@@ -229,137 +271,26 @@ controls are in [`docs/ftz.md`](docs/ftz.md).
 For scale, the documented figure for `libdevice expf` under `-ftz=true` is not a number at all:
 8,388,582 ULP measured on the M0 sample, because FTZ flushes the subnormal results.
 
-`rsqrt` is the one function whose bound is not a sample: the reduction maps every input to a
-mantissa in `[1, 4)` and the final scaling is an exact exponent-field move, so the error was
-enumerated over all `2^24` mantissas — 16,777,216 points, max 1 ULP, 87.01 % exactly rounded. The
-golden row above is the same claim measured through the committed reference, specials included.
+Where each bound is spent — the reduction it needs, the quotient it pays for, the input that
+decides it — is [`docs/functions.md`](docs/functions.md), one section per function or group, with the
+worst inputs at the end:
 
-`log`, `log2` and `log1p` are 1 ULP, and one of the three sources that used to cost the logs a second
-ULP is gone. The series argument `s = (m-1)/(m+1)` has an exact numerator and a **rounded**
-denominator; its residual is the two-sum leftover of that very addition, so `log(m)` pays back
-`-t*d_lo/(2m)` into the series correction with a degree-2 reciprocal — four operations, no second
-division. What is left is the division's own half ULP, which a compensated quotient would recover, and
-the rounding at the result's scale. Measured: at most 1 ULP in every bucket, and `log` went from
-93.44 % to 94.47 % exactly rounded, `log2` from 92.50 % to 93.84 %.
+| Function | Design note |
+|---|---|
+| `rsqrt` | [enumerated over all `2^24` mantissas, not sampled](docs/functions.md#rsqrt) |
+| `log`, `log2`, `log1p` | [one reduction, one atanh series, the denominator's residual paid back](docs/functions.md#log-log2-log1p) |
+| `expm1` | [never forms `e^x` and subtracts one](docs/functions.md#expm1) |
+| `tanh` | [one `exp2` and one division, and the exponential's ULP they keep](docs/functions.md#tanh) |
+| `gelu_tanh` | [`t` as hi+lo, because the tail pays absolute error as relative](docs/functions.md#gelu_tanh) |
+| `erf`, `erfc` | [two sets of fits, not a function and its complement](docs/functions.md#erf-erfc) |
+| `sin`, `cos`, `sincos` | [the reduction is what buys the ULP, not the polynomial](docs/functions.md#sin-cos-sincos) |
+| `atan2`, `asin`, `acos` | [one atan core, a half-angle reduction, constants as hi+lo](docs/functions.md#atan2-asin-acos) |
+| `hypot` | [the larger magnitude factored out, both ends of the range](docs/functions.md#hypot) |
+| `fp64::exp`, `fp64::log` | [the float32 algorithms one word size up](docs/fp64.md) |
 
-`expm1` is 1 ULP because it never forms `e^x` and subtracts one: the result is
-`(2^k - 1) + 2^k·r·Q(r)`, a single fma over the reduction's own tail, so the near-zero arguments
-stay exact instead of cancelling. Measured: 1 ULP in every bucket, 92.21 % exactly rounded.
-
-`tanh` declares 2 ULP, for a different reason, and its worst input in the table names it:
-`x = -0.5068`, one ULP above the branch. Above the threshold `tanh` is built on this library's
-`exp2`, and `tanh` keeps `(1-t^2)/2` of the exponential's 1 ULP — 0.39 at that point — on top of
-its own division rounding. The polynomial branch measures 1 ULP on its own. A 1 ULP `tanh` needs a
-compensated exponential, not a better polynomial.
-
-`gelu_tanh` declares 4 ULP, and the bucket table says where it is spent. The approximation is
-`x*sigma(t)` with `t = 2*sqrt(2/pi)*(x + 0.044715*x^3)`, and in the negative tail
-`dg/g = (1-sigma)*dt = dt`: the **absolute** error of `t` becomes the relative error of the result.
-One float32 `t` therefore costs `|t|*2^-24` per rounding — 228 ULP at `t ~ -88`, measured over
-every float32 of `[-16, -0.5)` — which is why the header carries `t` as `t_hi + t_lo` and folds `t_lo` into
-the exponential's factor with one fma. That removes the argument error: the folded tail, every
-float32 from the cut down, measures 2 ULP. What is left is the exponential. Above the cut
-`x/(1+e^-t)` transmits the 1 ULP of `exp_times` with weight `1-sigma = 1`, so that side reaches
-3 ULP, and 4 in the three patterns just above the cut (1,065 of the 41.9 million floats on the
-negative side are above 2). Those patterns are in the golden sample. Getting below that needs a
-compensated exponential, exactly as a 1 ULP `tanh` does. Every free product is an `ULPGRAD_FMA`
-with a zero addend: without that, nvcc contracts one of them into a residual sum and the
-compensation dies on the device while the host keeps it.
-
-`erf` and `erfc` are 2 and 3 ULP, and the distance between those two numbers is the design. They are
-two sets of fits, not one function and its complement: at `x = 2`, `erfc` computed as `1 - erf`
-cancels eight bits, so a 1 ULP `erf` lands as roughly a hundred ULP of a value of 0.0047. `erfc`
-therefore has its own polynomial per range — `[0, 1/2)` and `[1/2, 1)` directly in `x`, `[1, 2)` and
-`[2, 4)` as `e^{-x^2}·F(x)`, and `[4, 10.05)` as `x·e^{x^2}·erfc(x)` fitted in `1/x^2` and divided by
-`x`. `erf` is `x·P(x^2)` below 1 and `1 - erfc(x)` above it, where that complement *is* safe: there
-the absolute error of `erfc` is at most its own value, 0.157, against a result of at least 0.843, so
-it costs a fraction of a ULP instead of hundreds.
-
-The tail is the second trap, and it is the one `gelu_tanh` taught. `d(e^{-x^2})/e = -d(x^2)`, so one
-float32 `x^2` at `x = 10` — ULP 7.6e-6 — is 64 ULP of the result, in the range where that result is
-subnormal. `x^2` is carried as hi+lo and the low part is folded into the factor the exponential
-carries, exactly as `gelu.h` folds `t_lo`, so the subnormal grid is rounded once and the factor is
-rounded in before the power of two. Two more things came out of the measurement rather than out of
-the plan: the polynomial variables are centred (`x - 3` on `[2, 4)`, an exact subtraction), because a
-degree-12 monomial fit in `x` over that range has coefficients of order 1e5 and rendering them to
-float32 alone measured **885 ULP**; and the tail's constant is pinned to `float32(1/sqrt(pi))` with
-the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP — on
-every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
-
-`sin`, `cos` and `sincos` are 1 ULP, and the polynomial is not what buys it. The reduction is. `x -
-q·(pi/2)` is the hard part of a sine: for a float32 argument the fractional part can be as small as
-`2^-25`, and an operation that rounds an intermediate of size `q·2^-24` is invisible against a
-result of 0.5 and enormous against a result of `2^-25` — both are real inputs. The first design, a
-three-term Cody-Waite in the usual `x - q·p0 - q·p1 - q·p2` form, measured **18,351 ULP** at
-`x = 105032.867` in the scratch model of this session, and the shape of the failure is the lesson,
-not the number. The header therefore carries the reduction as a pair: every product with `q` is an
-exact two-product, every subtraction keeps its residual, and the last two lines fold those residuals
-back in. The quotient itself is rounded from two words of `2/pi`, because one float32 product at
-`|q| = 2^23` is off by a whole unit, and a wrong `q` leaves `r` near `3·pi/4`, where no polynomial
-fitted on `pi/4` is accurate.
-
-Above `|x| = 2^24` the quotient no longer fits in a float32 significand and the bits of `2/pi` do the
-multiplication: the Payne-Hanek stage multiplies the 24-bit significand by 224 bits of `2/pi`, so
-`x·2/pi` is known to `2^-96` over the whole range, and the fraction below the point is taken to 64
-bits and normalised — that is what keeps a small `r` small. The boundary is a measured choice, not a
-declared one: the golden sample walks the float32 nearest `n·(pi/2)` in every binade, both sides of
-`2^24` and of the small-argument guard at `2^-13`, and the device check runs the same points.
-
-The golden reference is the one place where 40 digits are not enough. The reduction of the reference
-has to know `1/pi` to the argument's exponent plus the 24 bits of the result, and the float32
-argument reaches `2^128`: `sin`, `cos` and `sincos` are written at 70 digits (about 232 bits) and
-every large point was recomputed at 140 digits before committing them — the float32 words agree.
-
-The polynomials are a pair fitted on `|r| <= 0.883`, a hair past `pi/4` because a quotient at a
-half-integer may round to either neighbour: `sin(r) = r + r·z·S(z)` and `cos(r) = 1 + z·C(z)` in
-`z = r^2`, so the fit models the 10 % (sine) and 30 % (cosine) of the result the correction carries,
-and its roundings are damped by that much. `sincos` is the first two-output entry of the measurement
-and of the golden format: one reduction, both polynomials, and its two outputs are bit-identical to
-`sin` and `cos` on every golden point, which the suite checks. FTZ changes no bit: below `2^-13` the
-guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
-subnormal where the polynomials see it.
-
-`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and `atan2` is the first row whose argument is a pair.
-`atan2(y, x)` is the angle of the point `(x, y)`: the ratio `min(|y|,|x|) / max(|y|,|x|)` is formed
-once, through the same FTZ hoist as the rest of the library (`ratio_in_unit`), and `atan` of it is
-`t·P(t²)` only below `tan(pi/8)`; above it the identity `atan(t) = pi/4 + atan((t-1)/(t+1))` folds
-the argument back under the split, which is what keeps the polynomial short and its coefficient
-renderings off the last point. The quadrant is decided before any arithmetic, on the bit patterns:
-`-ftz=true` flushes the operand of a float compare, so `|y| <= |x|` on two subnormal magnitudes would
-compare `0 <= 0`. The signed zeros are values, not limits — `atan2(-0, -0)` is `-pi`, `atan2(-0, +0)`
-is `-0` — and they are a table in `tests/test_inverse_trig.cpp`, not a comment. `pi`, `pi/2` and
-`pi/4` are carried as `hi + lo` pairs: an angle near an axis is the constant minus a small
-correction, and one float32 of `pi` puts its own half ULP into every such result.
-
-`asin` and `acos` split at `0.5`: below it the polynomial runs on `|x| <= 0.5`, above it
-`s = sqrt((1-|x|)/2)` brings the argument back into that interval and the answer is `pi/2 - 2·asin(s)`
-for `asin`, `2·asin(s)` or `pi - 2·asin(s)` for `acos`. This is the form that keeps the *relative*
-error bounded where the derivative is unbounded: the subtraction `1-|x|` is exact by Sterbenz, the
-square root is correctly rounded, and the factor of two is exact; `acos` never uses `pi/2 - asin`
-near 1, where that subtraction would cancel. The golden sample walks `1 - 2^-k` for every `k`, and
-the values just outside `[-1, 1]`, where the contract is the canonical quiet NaN.
-
-`hypot` is 2 ULP and it is the second row whose argument is a pair. `x²+y²` is never formed: the
-larger magnitude comes out as a factor and the answer is `a·sqrt(1+(b/a)^2)`, so the intermediate is
-bounded by `[1, 2)` and by `sqrt(2)` no matter where the arguments sit. Both steps that could flush
-or overflow go through the bits: the ratio `b/a` through `ratio_in_unit` (it can be subnormal when the
-arguments are far apart), the product through `multiply_scaled` (the result can be subnormal when both
-arguments are), and the ordering `|x| >= |y|` and the `2^-24` guard on the ratio are comparisons on
-the patterns, because `-ftz=true` flushes a subnormal operand of a float compare. Below a ratio of
-`2^-24` the guard returns the larger magnitude: `(b/a)^2` is then under half an ulp of 1 and the
-square root cannot move the answer. The special cases are the standard's, and the order matters:
-an infinite argument makes the result `+inf` **before** a NaN is looked at (IEEE 754-2019 9.2), which
-is the one place in the library where a payload does not win — `hypot(inf, NaN)` is `inf`.
-
-The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
-`-0.53761470` (2 ULP, just above the split), `atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
-just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add up (2 ULP), `hypot` at
-`(-9.47e20, -4.53e21)` — a ratio of 0.209. No bucket grows with the argument.
-
-That is the measurement a consumer runs. The larger sample below is the M0 spike that justified the
-design, on 1,009,863 points against the same kind of reference, on the host and on an RTX 2060 SUPER
-(sm_75). Method, per-bucket breakdown and reproduction commands:
-[`experiments/m0_exp/REPORT.md`](experiments/m0_exp/REPORT.md) and
+The M0 spike below is the larger sample that justified the design: 1,009,863 points against the same
+kind of reference, on the host and on an RTX 2060 SUPER (sm_75). Method, per-bucket breakdown and
+reproduction commands: [`experiments/m0_exp/REPORT.md`](experiments/m0_exp/REPORT.md) and
 [`experiments/m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
 | Function | Domain | Max ULP, `-ftz=false` | Max ULP, `-ftz=true` | Exactly rounded |
@@ -395,7 +326,7 @@ const double z = ulpgrad::fp64::log(1.0);   // +0
 
 | Function | Max ULP | Exactly rounded | Worst input | vs `libdevice` |
 |---|---:|---:|---|---|
-| `fp64::exp` | **1** | 95.73 % | `0xBFC3310729DA03DC` (-0.1466) | `exp` documented at 2, better |
+| `fp64::exp` | **1** | 95.73 % | `0xBFC3310729DA03DC` (-0.1499) | `exp` documented at 2, better |
 | `fp64::log` | **1** | 98.36 % | `0x3FE5921C386CD4A8` (0.6740) | `log` documented at 1, equal |
 
 Measured on 33,525 and 20,677 golden points, the maximum over MSVC 35229 and GCC 15.2.0, and the
@@ -560,7 +491,7 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 ## Limitations
 
 - **The bound is measured, not proven.** `1 ULP` holds on 1,009,863 sample points, roughly one point
-  every 6e-5 in the reduced argument. A pathological input sitting on a rounding tie could still reach
+  every 6e-5 of the argument. A pathological input sitting on a rounding tie could still reach
   2 ULP. Nothing here is an exhaustive verification, and the README will never claim otherwise.
 - **`float32` is the product; `float64` is an opt-in appendix with two functions.** `exp` and `log`
   are shipped in `ulpgrad/fp64/`, 1 ULP each against a 70-digit golden reference, and nothing else:
@@ -573,15 +504,15 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   `exp.h`, and every function built on it remeasured — not a better polynomial; the polynomial is
   already a rounding.
 - **The CPU is not where this wins.** Platform `expf` already achieves 1 ULP on this sample and is
-  faster. The product is the flat bound, the identical result on both targets, and, for `exp` and
-  `exp2`, a bound that holds under `-ftz=true` where libdevice's own `expf` does not.
+  faster. The product is the flat bound, the identical result on both targets, and twenty bounds that
+  still hold under `-ftz=true`, which is where libdevice's own `expf` does not.
 - **It is not faster than `__expf`, and it will not be.** Two SFU instructions cannot be beaten by a
   polynomial. If your kernel is arithmetic-bound on `exp`, `__expf` with 63 ULP is the honest choice.
-- **`log`, `log2` and `log1p` are 1 ULP, not 0.5.** The honest reason is in `## Error table`: the
-  atanh series argument is a correctly rounded division, and its own half ULP is not recovered —
-  doing so needs a compensated quotient, i.e. a second division in the hottest function of the
-  header. The other half ULP, the one the rounded denominator used to cost, is recovered and paid
-  back for four operations.
+- **`log`, `log2` and `log1p` are 1 ULP, not 0.5.** The honest reason is in the
+  [function notes](docs/functions.md#log-log2-log1p): the atanh series argument is a correctly rounded
+  division, and its own half ULP is not recovered — doing so needs a compensated quotient, i.e. a
+  second division in the hottest function of the header. The other half ULP, the one the rounded
+  denominator used to cost, is recovered and paid back for four operations.
 - **`tanh`, `sigmoid` and `silu` are 2 ULP.** For `tanh` the 2 comes from the `exp2` it is built
   on, not from its polynomial, which is at 1 ULP. `sigmoid` spends its budget in the one division of
   `1/(1+e^-x)`; folding it into `tanh` as `0.5*(1+tanh(x/2))` would add a cancellation on top instead
@@ -667,7 +598,8 @@ ulpgrad/
 │   ├── compiler-parity.md    # GCC x nvcc: the parity run and the product audit
 │   ├── error-tables.md       # generated: the table a human reads, both word sizes
 │   ├── fp64.md               # the fp64 line: keys, method, limits, reproduction
-│   └── ftz.md                # -ftz=true: the measurement, the recipe, the test
+│   ├── ftz.md                # -ftz=true: the measurement, the recipe, the test
+│   └── functions.md          # per-function notes: where each bound is spent, and the worst input
 ├── examples/
 │   ├── alpaka/               # the adapter's example: `exp` and `log`, bits printed
 │   └── cuda/

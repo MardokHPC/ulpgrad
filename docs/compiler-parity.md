@@ -255,7 +255,7 @@ text from two systems: the comparison is on the pattern, and normalising the lin
 endings is the whole of it.)
 The two committed measurements are identical per record again -- `max_ulp`, every
 bucket, every `worst_input`, `exactly_rounded_pct` -- with `exp` at 1 ULP at
-`0xBFC3310729DA03DC` (-0.1466) and `log` at 1 ULP at `0x3FE5921C386CD4A8` (0.6740),
+`0xBFC3310729DA03DC` (-0.1499) and `log` at 1 ULP at `0x3FE5921C386CD4A8` (0.6740),
 on both compilers. Device pairs taken on 2026-12-10, the host-against-host dump on
 2026-12-11.
 
