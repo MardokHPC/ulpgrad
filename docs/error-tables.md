@@ -757,9 +757,11 @@ The rounding of the reference is done on the significand, never through
 
 A separate, opt-in line in the same repository: its own headers under
 `include/ulpgrad/fp64/`, its own table (`include/ulpgrad/fp64/tables64.h`),
-its own golden files at 70 decimal digits (schema 3) and its own measurement
-(`tools/measure_bounds_fp64.cpp`, schema 2). No float32 header includes it,
-and `pow` is not part of it: it is the most expensive table of special cases
+its own golden files in `data/reference64/`, whose rows carry the third schema
+(70 decimal digits, read by `kSchema64`), and its own measurement
+(`tools/measure_bounds_fp64.cpp`), which writes the float32 measurement's JSON
+layout, schema 2, into `data/error-bounds-fp64.json`. No float32 header includes
+it, and `pow` is not part of it: it is the most expensive table of special cases
 in the library and it is not in this milestone.
 
 The distance is taken on `ulp_distance64`, the unsigned 64-bit image of the

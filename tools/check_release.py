@@ -1,20 +1,61 @@
 #!/usr/bin/env python3
-"""Release hygiene: the version has one owner and three places that quote it.
+"""Release hygiene: the version, and the numbers the documents quote.
 
-Compares the VERSION file, the version CMake derives from it, the tag the README
-tells a consumer to fetch, and the newest released heading in CHANGELOG.md.
-Exit 0 when they agree, 1 when one of them has drifted. No dependencies.
+Version: compares the VERSION file, the version CMake derives from it, the tag the
+README tells a consumer to fetch, and the newest released heading in CHANGELOG.md.
+Then the same idea for the prose: the case count in README.md against the TEST()
+macros in tests/, every name in the README's structure tree against the tree
+itself, the README's minimal example against examples/minimal.cpp, and the key
+numbers against the artifacts they come from (the golden files, the float32
+measurement, the seven-GPU run). Last, a guard: no path of this machine in any
+tracked file, since the tree ships and the paths do not. Exit 0 when they agree,
+1 when one of them has drifted. No dependencies.
+
+What the number check does not do: it proves the number each artifact produces is
+cited somewhere, which catches a re-measurement that leaves the old figure in the
+text. It cannot know which number a sentence "meant", so a hand-edited figure
+next to a correct one elsewhere is not caught.
 
 Run with no argument for the standalone check; ctest passes PROJECT_VERSION so
 the comparison uses the number CMake actually configured with.
 """
 
+import json
+import os
+import platform
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
+TEST_CASE = re.compile(r"\bTEST\(")
+TEST_SUITE = re.compile(r"ulpgrad_add_test\(")
+README_COUNTS = re.compile(r"(\d+)\s+host suites,\s*(\d+)\s+cases")
+TREE_ENTRY = re.compile(r"(?:\u251c|\u2514)\u2500\u2500 ")
+# The thirteen functions of the FTZ and compiler-parity tables: the trig block and the two
+# two-argument files have their own sample, which is why they are not part of the 112,813.
+FTZ_FUNCTIONS = (
+    "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log", "log2",
+    "log1p", "rsqrt", "sigmoid", "silu", "tanh",
+)
+# Fragments of this machine's paths. `Desktop` is the folder form, not the vendor string in
+# Nsight Compute's install path, which is not personal and is quoted in the M0 report. The
+# pieces are assembled so that this file does not contain the patterns: it scans itself.
+WIN = "\\"
+PERSONAL_PATHS = (
+    "Users/" + "Simone",
+    "Users" + WIN + "Simone",
+    "/home/" + "simone",
+    "/mnt/c/" + "Users",
+    "Documents/" + "LAVORO",
+    "Q-" + "CORP",
+    WIN + "Desktop" + WIN,
+    "/" + "Desktop" + "/",
+)
+# Skipped for speed only: the golden CSVs are hex pairs, no path can be in them.
+SCAN_SKIP = ("data/reference/", "data/reference64/")
 
 
 def read(name):
@@ -22,6 +63,209 @@ def read(name):
     if not path.is_file():
         return None
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+def fenced_block(text, heading):
+    """The first fenced block of a markdown section, its fences removed."""
+    lines = text.splitlines()
+    try:
+        start = lines.index(heading)
+    except ValueError:
+        return None
+    block = []
+    inside = False
+    for line in lines[start:]:
+        if line.lstrip().startswith("```"):
+            if inside:
+                return block
+            inside = True
+            continue
+        if inside:
+            block.append(line.rstrip())
+    return None
+
+
+def doc_pages():
+    """README and docs/: every page a reader can quote a number from."""
+    pages = [ROOT / "README.md"] + sorted((ROOT / "docs").glob("*.md"))
+    return [(path.name, path.read_text(encoding="utf-8", errors="replace")) for path in pages]
+
+
+def golden_rows(directory):
+    """Points per golden file: a data row is non-blank and does not start with '#'."""
+    rows = {}
+    for path in sorted((ROOT / directory).glob("*.csv")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        rows[path.stem] = sum(
+            1 for line in text.splitlines() if line.strip() and not line.startswith("#")
+        )
+    return rows
+
+
+def case_count(problems):
+    """README: '<n> host suites, <m> cases' against the build and the TEST() macros."""
+    readme = read("README.md") or ""
+    match = README_COUNTS.search(readme)
+    if match is None:
+        problems.append("README.md no longer states '<n> host suites, <m> cases'")
+        return
+    suites, cases = int(match.group(1)), int(match.group(2))
+    built = len(TEST_SUITE.findall(read("CMakeLists.txt") or ""))
+    found = 0
+    for name in sorted(os.listdir(ROOT / "tests")):
+        if name.endswith(".cpp"):
+            found += len(TEST_CASE.findall(read("tests/" + name) or ""))
+    if (suites, cases) != (built, found):
+        problems.append(
+            "README.md says %d suites and %d cases, the tree builds %d suites and %d TEST() cases"
+            % (suites, cases, built, found)
+        )
+    else:
+        print("OK   README suites and cases          %d suites, %d cases" % (suites, cases))
+
+
+def structure_paths(problems):
+    """Every name in the README's repository tree exists in the tree."""
+    block = fenced_block(read("README.md") or "", "## Repository structure")
+    if block is None:
+        problems.append("README.md has no fenced '## Repository structure' tree")
+        return
+    present = set()
+    for _, dirs, files in os.walk(ROOT):
+        dirs[:] = [name for name in dirs if name != ".git" and not name.startswith("build")]
+        present.update(dirs)
+        present.update(files)
+    names, missing = [], []
+    for line in block:
+        if TREE_ENTRY.search(line) is None:
+            continue
+        for token in line.split("\u2500\u2500 ", 1)[1].split("#", 1)[0].split():
+            names.append(token.rstrip("/"))
+    for name in names:
+        found = (ROOT / name).exists() if "/" in name else name in present
+        if not found:
+            missing.append(name)
+    if missing:
+        problems.append(
+            "README.md structure cites %d name(s) that are not in the tree: %s"
+            % (len(missing), ", ".join(sorted(missing)))
+        )
+    else:
+        print("OK   README structure                 %d names, all present" % len(names))
+
+
+def minimal_example(problems):
+    """The block under '## Minimal example' is examples/minimal.cpp, which CI builds."""
+    source = read("examples/minimal.cpp")
+    if source is None:
+        problems.append("examples/minimal.cpp is missing: the README quotes it and CI builds it")
+        return
+    block = fenced_block(read("README.md") or "", "## Minimal example")
+    if not block:
+        problems.append("README.md has no fenced example under '## Minimal example'")
+    elif block != [line.rstrip() for line in source.splitlines()]:
+        problems.append(
+            "README.md's minimal example and examples/minimal.cpp have drifted apart"
+        )
+    else:
+        print("OK   README minimal example           %d lines, examples/minimal.cpp" % len(block))
+
+
+def quoted_numbers(problems):
+    """The key numbers a page prints equal the artifact they come from."""
+    rows = golden_rows("data/reference")
+    bounds = json.loads(read("data/error-bounds.json") or "{}")
+    device_run = json.loads(read("data/modal-device-check.json") or "{}")
+    if not rows or not bounds or not device_run:
+        problems.append("an artifact the quoted numbers come from is missing")
+        return
+    parity = {
+        entry.get("parity_comparisons") for entry in device_run.get("architectures", [])
+    } - {None}
+    if len(parity) != 1:
+        problems.append(
+            "data/modal-device-check.json has %d different parity totals, expected one"
+            % len(parity)
+        )
+        return
+    union = sum(rows[name] for name in FTZ_FUNCTIONS if name in rows)
+    values = (
+        ("parity comparisons", parity.pop()),
+        ("bound comparisons", sum(function["points"] for function in bounds["functions"])),
+        ("golden points", sum(rows.values())),
+        ("FTZ sample points", union),
+        ("FTZ bit comparisons", len(FTZ_FUNCTIONS) * union),
+    )
+    pages = doc_pages()
+    for label, value in values:
+        printed = format(value, ",")
+        cited = [name for name, text in pages if printed in text]
+        if cited:
+            print("OK   %-31s %14s  %s" % (label, printed, cited[0]))
+        else:
+            problems.append(
+                "%s: the artifacts give %s and no page cites that number" % (label, printed)
+            )
+
+
+def tracked_files():
+    """The paths git tracks, split on NUL so a space in a name cannot cut one in two."""
+    try:
+        result = subprocess.run(("git", "ls-files", "-z"), cwd=str(ROOT), capture_output=True)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return [name for name in result.stdout.decode("utf-8", "replace").split("\0") if name]
+
+
+def personal_paths(problems):
+    """No path of this machine in a tracked file: the tree ships, the paths do not.
+
+    Reads the working-tree bytes of every tracked path, so a file that is `git add`ed and
+    not committed is caught before the commit. data/reference*/ is skipped for speed only:
+    those CSVs are hex pairs and hold no path. The machine name is added at run time rather
+    than written here, where it would be the leak this check exists to find.
+    """
+    files = tracked_files()
+    if files is None:
+        print("SKIP personal paths                  git ls-files is not available")
+        return
+    host = platform.node().strip()
+    patterns = list(PERSONAL_PATHS) + ([host] if len(host) >= 5 else [])
+    lowered = [(pattern, pattern.lower()) for pattern in patterns]
+    scanned = skipped = 0
+    hits = []
+    for name in files:
+        if name.startswith(SCAN_SKIP):
+            skipped += 1
+            continue
+        try:
+            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        scanned += 1
+        low = text.lower()
+        if not any(pattern in low for _, pattern in lowered):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            plain = line.lower()
+            for pattern, lowered_pattern in lowered:
+                if lowered_pattern in plain:
+                    hits.append((name, number, pattern))
+                    break
+    if hits:
+        for name, number, pattern in hits[:10]:
+            problems.append(
+                "personal path in a tracked file: %s:%d matches '%s'" % (name, number, pattern)
+            )
+        if len(hits) > 10:
+            problems.append("... and %d more personal paths in tracked files" % (len(hits) - 10))
+    else:
+        print(
+            "OK   personal paths                  %d files scanned, %d reference CSVs skipped"
+            % (scanned, skipped)
+        )
 
 
 def cmake_mechanism(cmake):
@@ -118,12 +362,19 @@ def main(argv):
             "CHANGELOG.md newest heading %s, VERSION is %s" % (headings[0], version)
         )
 
+    case_count(problems)
+    structure_paths(problems)
+    minimal_example(problems)
+    quoted_numbers(problems)
+    personal_paths(problems)
+
     for problem in problems:
         print("FAIL %s" % problem)
     if problems:
-        print("%d problem(s): the version has drifted." % len(problems))
+        print("%d problem(s): release hygiene." % len(problems))
         return 1
     print("version consistent: %s in VERSION, CMake, README and CHANGELOG." % version)
+    print("release consistent: the README counts, its structure and its numbers agree.")
     return 0
 
 

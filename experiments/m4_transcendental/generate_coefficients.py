@@ -622,7 +622,7 @@ def fit_tanh(verbose=True):
 #
 # The polynomial variables are chosen so that the float32 coefficients are
 # meaningful: a monomial fit in x over [2, 4] has coefficients of order 1e5 and
-# its rendering alone measured 885 ULP. Centred variables (x - 3, x - 1.5,
+# its rendering alone measured hundreds of ULP. Centred variables (x - 3, x - 1.5,
 # x - 0.75), each an exact subtraction by Sterbenz, bring that to 2.
 # --------------------------------------------------------------------------- #
 

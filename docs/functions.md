@@ -42,12 +42,13 @@ compensated exponential, not a better polynomial.
 `gelu_tanh` declares 4 ULP, and the bucket table says where it is spent. The approximation is
 `x*sigma(t)` with `t = 2*sqrt(2/pi)*(x + 0.044715*x^3)`, and in the negative tail
 `dg/g = (1-sigma)*dt = dt`: the **absolute** error of `t` becomes the relative error of the result.
-One float32 `t` therefore costs `|t|*2^-24` per rounding — 228 ULP at `t ~ -88`, measured over
-every float32 of `[-16, -0.5)` — which is why the header carries `t` as `t_hi + t_lo` and folds `t_lo`
-into the exponential's factor with one fma. That removes the argument error: the folded tail, every
-float32 from the cut down, measures 2 ULP. What is left is the exponential. Above the cut
-`x/(1+e^-t)` transmits the 1 ULP of `exp_times` with weight `1-sigma = 1`, so that side reaches
-3 ULP, and 4 in the three patterns just above the cut. Those patterns are in the golden sample.
+One float32 `t` therefore costs `|t|*2^-24` per rounding — hundreds of ULP at `t ~ -88`, measured
+over every float32 of `[-16, -0.5)` — which is why the header carries `t` as `t_hi + t_lo` and
+folds `t_lo` into the exponential's factor with one fma. That removes the argument error: the
+folded tail, every float32 from the cut down, measures 2 ULP. What is left is the exponential.
+Above the cut `x/(1+e^-t)` transmits the 1 ULP of `exp_times` with weight `1-sigma = 1`, so that
+side reaches 3 ULP, and 4 in the three patterns just above the cut. Those patterns are in the
+golden sample.
 Getting below that needs a compensated exponential, exactly as a 1 ULP `tanh` does. Every free
 product is an `ULPGRAD_FMA` with a zero addend: without that, nvcc contracts one of them into a
 residual sum and the compensation dies on the device while the host keeps it.
@@ -70,9 +71,9 @@ carries, exactly as `gelu.h` folds `t_lo`, so the subnormal grid is rounded once
 rounded in before the power of two. Two more things came out of the measurement rather than out of
 the plan: the polynomial variables are centred (`x - 3` on `[2, 4)`, an exact subtraction), because a
 degree-12 monomial fit in `x` over that range has coefficients of order 1e5 and rendering them to
-float32 alone measured **885 ULP**; and the tail's constant is pinned to `float32(1/sqrt(pi))` with
-the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP — on
-every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
+float32 alone measured hundreds of ULP; and the tail's constant is pinned to `float32(1/sqrt(pi))`
+with the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP
+— on every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
 
 ## `sin`, `cos`, `sincos`
 
@@ -80,9 +81,9 @@ every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it
 `x - q·(pi/2)` is the hard part of a sine: for a float32 argument the fractional part can be as small
 as `2^-25`, and an operation that rounds an intermediate of size `q·2^-24` is invisible against a
 result of 0.5 and enormous against a result of `2^-25` — both are real inputs. The first design, a
-three-term Cody-Waite in the usual `x - q·p0 - q·p1 - q·p2` form, measured **18,351 ULP** at
+three-term Cody-Waite in the usual `x - q·p0 - q·p1 - q·p2` form, measured thousands of ULP at
 `x = 105032.867` in the scratch model of the session that designed it, and the shape of the failure
-is the lesson, not the number. The header therefore carries the reduction as a pair: every product
+is the lesson, not the figure. The header therefore carries the reduction as a pair: every product
 with `q` is an exact two-product, every subtraction keeps its residual, and the last two lines fold
 those residuals back in. The quotient itself is rounded from two words of `2/pi`, because one float32
 product at `|q| = 2^23` is off by a whole unit, and a wrong `q` leaves `r` near `3·pi/4`, where no

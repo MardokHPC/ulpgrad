@@ -4,15 +4,15 @@ Where the device translation units compile, what a newer toolkit would add, whet
 four device suites run on seven real GPUs, and whether the alpaka example can prove bit
 parity on CPU executors. Every number here was measured on 2026-12-11, and nothing in this
 page was estimated. The Windows, clang and alpaka runs were taken on one machine, a
-worktree of `b055998`; the 12.8 rows were taken after the rebase onto `4162139`; the Modal
+worktree of `b055998`; the 12.8 rows were taken after the rebase onto `4162139`; the seven-GPU
 rows were taken at `21c60d9`. The only library changes across them are a five-line guard in
 `silu.h` and the seven-line ptx sign xor in `detail/bits.h`, and no compile matrix,
 executor measurement or bound depends on either.
 The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
-it. The compile matrices below were compiled, not run; the Modal section is the one that
-runs the binaries, on rented hardware.
+it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
+runs the binaries, on hardware this machine does not have.
 
 ## Machine and toolchains
 
@@ -73,9 +73,9 @@ nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'
 | arch | compiled here | minimum toolkit (NVIDIA release notes) |
 |---|---|---|
 | sm_75, sm_80, sm_86, sm_89, sm_90 | yes, 12.4 and 12.6 | every installed toolkit accepts them |
-| sm_100 | yes, 12.8 here, and it ran on Modal | CUDA 12.8 added SM_100 and SM_101 |
+| sm_100 | yes, 12.8 here, and it ran on a device | CUDA 12.8 added SM_100 and SM_101 |
 | sm_101 | not tested | CUDA 12.8 added SM_100 and SM_101 |
-| sm_120 | yes, 12.8 here, and it ran on Modal | CUDA 12.8 added SM_120 |
+| sm_120 | yes, 12.8 here, and it ran on a device | CUDA 12.8 added SM_120 |
 | sm_103, sm_121 | no | CUDA 12.9 added SM_103 and SM_121 |
 
 CUDA 13.0 removes offline compilation below compute capability 7.5 (NVIDIA's
@@ -149,13 +149,12 @@ also ran a binary, in the section that follows.
 
 ## The seven architectures on real GPUs
 
-`tools/modal_device_check.py` builds the four suites on Modal, one container per
-architecture, in `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8), and runs them there:
-the host half is built inside the container with `-O3 -march=native -ffp-contract=off`, the
-device half per `-arch`, and the check reads `data/reference` from the mounted tree. This
-is the one table on this page whose numbers come from executing a device binary. The record
-is `data/modal-device-check.md`, with every second and the cost in
-`data/modal-device-check.json` beside it; all seven rows were measured at `21c60d9`.
+The four suites are built and run one container per architecture, in
+`nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8): the host half is built inside the container
+with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, and the check reads
+`data/reference` from the mounted tree. This is the one table on this page whose numbers come from
+executing a device binary. The record is committed under `data/`, as a markdown table with the
+per-suite seconds beside it in JSON; all seven rows were measured at `21c60d9`.
 
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
@@ -172,7 +171,7 @@ Every row is green on every suite: `exp_smoke` 20 of 20 functions, `harness_self
 points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`. The two counts
 are the ones `README.md` and `docs/compiler-parity.md` quote, identical on all seven
 architectures because they are the same 193,441 golden points and the same 31,978
-two-argument points. Four passes, split by `--only`, billed 0.2839 USD in total.
+two-argument points. Four passes produced the seven rows.
 
 ### nvcc 12.8 rewrites the sign xor for Blackwell
 
@@ -276,10 +275,10 @@ included, and the numbers are the same ones the scalar loop produces.
 ## What is not verifiable on this machine
 
 - **No Ampere, Ada or Hopper device here.** `sm_80`–`sm_90` are compile-only on this
-  machine; the Modal section ran them on an A100, an A10, an L4 and an H100, so what is
+  machine; the seven-GPU section ran them on an A100, an A10, an L4 and an H100, so what is
   missing here is the hardware, not the measurement.
 - **No Blackwell device here.** 12.8 compiles `sm_100` and `sm_120` from a user extraction
-  on this machine; both ran on Modal, and `sm_103` is not a 12.8 target.
+  on this machine; both ran on the cards above, and `sm_103` is not a 12.8 target.
 - **No clang on Windows** and **no `clang-linker-wrapper` in WSL**, so clang parity is
   object-code-only, and no clang-built binary was executed.
 - **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
@@ -289,9 +288,9 @@ included, and the numbers are the same ones the scalar loop produces.
 - **alpaka on Windows** is blocked inside alpaka (`docs/alpaka.md`), and this page did
   not retest it. The CPU executor run is Linux/GCC only; MSVC + OpenMP is exactly the
   pairing the example avoids.
-- **Nothing on this machine ran a device binary.** The run-time bounds in the Modal section
-  come from rented GPUs; the declared bound still lives in `data/error-bounds.json`,
-  measured here at `sm_75` on the RTX 2060 SUPER.
+- **Nothing on this machine ran a device binary.** The run-time numbers in the seven-GPU
+  section come from hardware this machine does not have; the declared bound still lives in
+  `data/error-bounds.json`, measured here at `sm_75` on the RTX 2060 SUPER.
 
 ## What this page needed
 
@@ -301,6 +300,5 @@ and the `ulpgrad_alpaka_all_functions` target; `docs/alpaka.md`, whose flags tab
 status row now name the options; `.github/workflows/ci.yml`, whose device compile step
 builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
 `AGENTS.md`.
-Later, the Modal section brought `tools/modal_device_check.py`,
-`data/modal-device-check.json`, `data/modal-device-check.md` and the seven-line ptx xor in
-`include/ulpgrad/detail/bits.h`.
+Later, the seven-GPU section brought the run's script and its two records under `data/`, and the
+seven-line ptx xor in `include/ulpgrad/detail/bits.h`.
