@@ -1,15 +1,18 @@
 # Portability of the device checks
 
-Where the device translation units compile, what a newer toolkit would add, and whether
-the alpaka example can prove bit parity on CPU executors. Every number here was measured
-on one machine on 2026-12-11, and nothing in this page was estimated. The Windows, clang
-and alpaka runs were taken on a worktree of `b055998`; the 12.8 rows were taken after the
-rebase onto `4162139`. The only library change between the two is a five-line guard in
-`silu.h`, which no matrix or executor measurement depends on.
+Where the device translation units compile, what a newer toolkit would add, whether the
+four device suites run on seven real GPUs, and whether the alpaka example can prove bit
+parity on CPU executors. Every number here was measured on 2026-12-11, and nothing in this
+page was estimated. The Windows, clang and alpaka runs were taken on one machine, a
+worktree of `b055998`; the 12.8 rows were taken after the rebase onto `4162139`; the Modal
+rows were taken at `21c60d9`. The only library changes across them are a five-line guard in
+`silu.h` and the seven-line ptx sign xor in `detail/bits.h`, and no compile matrix,
+executor measurement or bound depends on either.
 The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
-it. The binaries were compiled, not run: no GPU was used for this page.
+it. The compile matrices below were compiled, not run; the Modal section is the one that
+runs the binaries, on rented hardware.
 
 ## Machine and toolchains
 
@@ -70,9 +73,9 @@ nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'
 | arch | compiled here | minimum toolkit (NVIDIA release notes) |
 |---|---|---|
 | sm_75, sm_80, sm_86, sm_89, sm_90 | yes, 12.4 and 12.6 | every installed toolkit accepts them |
-| sm_100 | yes, 12.8 (compile-only, no device) | CUDA 12.8 added SM_100 and SM_101 |
+| sm_100 | yes, 12.8 here, and it ran on Modal | CUDA 12.8 added SM_100 and SM_101 |
 | sm_101 | not tested | CUDA 12.8 added SM_100 and SM_101 |
-| sm_120 | yes, 12.8 (compile-only, no device) | CUDA 12.8 added SM_120 |
+| sm_120 | yes, 12.8 here, and it ran on Modal | CUDA 12.8 added SM_120 |
 | sm_103, sm_121 | no | CUDA 12.9 added SM_103 and SM_121 |
 
 CUDA 13.0 removes offline compilation below compute capability 7.5 (NVIDIA's
@@ -139,9 +142,53 @@ extraction:
 | sm_120 | 3.49 | 2.46 | 2.27 | 5.74 | 13.96 |
 
 `sm_103` is not a 12.8 target: the compiler answers `nvcc fatal : Unsupported gpu
-architecture 'sm_103'`, so that row stays open for 12.9. Everything above is compile-only,
-and these seconds are not comparable with the Windows table: different OS, different host
-compiler (GCC 13.4 against MSVC 19.44), different filesystem.
+architecture 'sm_103'`, so that row stays open for 12.9. These rows are compile-only here,
+and their seconds are not comparable with the Windows table: different OS, different host
+compiler (GCC 13.4 against MSVC 19.44), different filesystem. The same two architectures
+also ran a binary, in the section that follows.
+
+## The seven architectures on real GPUs
+
+`tools/modal_device_check.py` builds the four suites on Modal, one container per
+architecture, in `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8), and runs them there:
+the host half is built inside the container with `-O3 -march=native -ffp-contract=off`, the
+device half per `-arch`, and the check reads `data/reference` from the mounted tree. This
+is the one table on this page whose numbers come from executing a device binary. The record
+is `data/modal-device-check.md`, with every second and the cost in
+`data/modal-device-check.json` beside it; all seven rows were measured at `21c60d9`.
+
+| arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
+|---|---|---|---|---|---|---|---|
+| sm_75 | Tesla T4 | 7.5 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.7 |
+| sm_80 | NVIDIA A100-SXM4-40GB | 8.0 | 620.70.10 | 4/4 PASS | 3,131,753 | 202,969 | 49.0 |
+| sm_86 | NVIDIA A10 | 8.6 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 20.2 |
+| sm_89 | NVIDIA L4 | 8.9 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.0 |
+| sm_90 | NVIDIA H100 80GB HBM3 | 9.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.9 |
+| sm_100 | NVIDIA B200 | 10.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 12.1 |
+| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.1 |
+
+Every row is green on every suite: `exp_smoke` 20 of 20 functions, `harness_selfcheck` 1 of
+1, `fp64_smoke` 2 of 2, and `ftz_check` ending in `Totals: 0 golden + 0 sweep mismatching
+points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`. The two counts
+are the ones `README.md` and `docs/compiler-parity.md` quote, identical on all seven
+architectures because they are the same 193,441 golden points and the same 31,978
+two-argument points. Four passes, split by `--only`, billed 0.2839 USD in total.
+
+### nvcc 12.8 rewrites the sign xor for Blackwell
+
+The first pass of this check read 3/4 on `sm_100` and `sm_120` while `sm_75` to `sm_90` were
+green. `ftz_check` failed with 4,423 golden and 8,388,607 sweep mismatching points, 249
+points outside the bound, `atan2` 159 of them: at `y=0x803DB06C x=0x3F0345DE` the two
+builds answered `0x80784D5E` and `0x80000000`, and `asin` answered `-0` for the smallest
+negative subnormal `0x807FFFFF`. The header flips the sign by xoring the bit pattern, which
+is an integer operation on `sm_75` to `sm_90`; for `sm_100` and `sm_120` nvcc 12.8
+canonicalises that xor into `neg.ftz.f32`, the fp32 negation, and that instruction flushes
+a subnormal operand. The fix is in `include/ulpgrad/detail/bits.h`: `detail::negate` writes
+the `xor.b32` as inline ptx under `__CUDA_ARCH__`, where no later pass can turn it back
+into a float negate, and the host path keeps the plain xor. Nothing else moved: `sm_75` to
+`sm_90` answered the same bits before and after, and the seven rows above are measured with
+the patch. A consumer of 12.8 building for `sm_100` or `sm_120` gets the ptx path without
+asking.
 
 ## CI and the local script
 
@@ -228,10 +275,11 @@ included, and the numbers are the same ones the scalar loop produces.
 
 ## What is not verifiable on this machine
 
-- **No Ampere, Ada or Hopper device.** `sm_80`–`sm_90` are compile-only; the runtime
-  bound remains measured at `sm_75` only.
-- **No Blackwell device.** 12.8 compiles `sm_100` and `sm_120` from a user extraction,
-  but no binary was run, and `sm_103` is not even a 12.8 target.
+- **No Ampere, Ada or Hopper device here.** `sm_80`–`sm_90` are compile-only on this
+  machine; the Modal section ran them on an A100, an A10, an L4 and an H100, so what is
+  missing here is the hardware, not the measurement.
+- **No Blackwell device here.** 12.8 compiles `sm_100` and `sm_120` from a user extraction
+  on this machine; both ran on Modal, and `sm_103` is not a 12.8 target.
 - **No clang on Windows** and **no `clang-linker-wrapper` in WSL**, so clang parity is
   object-code-only, and no clang-built binary was executed.
 - **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
@@ -241,8 +289,9 @@ included, and the numbers are the same ones the scalar loop produces.
 - **alpaka on Windows** is blocked inside alpaka (`docs/alpaka.md`), and this page did
   not retest it. The CPU executor run is Linux/GCC only; MSVC + OpenMP is exactly the
   pairing the example avoids.
-- **No device binary was run**, so nothing here says anything about the ULP bounds at
-  run time on any architecture; that number still lives in `data/error-bounds.json`.
+- **Nothing on this machine ran a device binary.** The run-time bounds in the Modal section
+  come from rented GPUs; the declared bound still lives in `data/error-bounds.json`,
+  measured here at `sm_75` on the RTX 2060 SUPER.
 
 ## What this page needed
 
@@ -252,3 +301,6 @@ and the `ulpgrad_alpaka_all_functions` target; `docs/alpaka.md`, whose flags tab
 status row now name the options; `.github/workflows/ci.yml`, whose device compile step
 builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
 `AGENTS.md`.
+Later, the Modal section brought `tools/modal_device_check.py`,
+`data/modal-device-check.json`, `data/modal-device-check.md` and the seven-line ptx xor in
+`include/ulpgrad/detail/bits.h`.
