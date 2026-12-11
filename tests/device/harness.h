@@ -268,8 +268,18 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
 // that ran on no file is a hole, not a pass.
 inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally>& tallies) {
     int failures = 0;
+    long long parity_points = 0;
+    long long parity_mismatches = 0;
+    long long bound_points = 0;
+    long long bound_bit_points = 0;
     for (int s = 0; s < slot_count; ++s) {
         const SlotTally& tally = tallies[static_cast<std::size_t>(s)];
+        parity_points += tally.parity_points;
+        parity_mismatches += tally.parity_mismatches;
+        for (int o = 0; o < slots[s].outputs; ++o) {
+            bound_points += tally.output[o].bound_points;
+            bound_bit_points += tally.output[o].bit_points;
+        }
         bool ok = tally.files > 0 && tally.parity_mismatches == 0;
         for (int o = 0; o < slots[s].outputs; ++o) {
             const OutputTally& output = tally.output[o];
@@ -306,6 +316,11 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
                         slots[s].name, slots[s].arity);
         }
     }
+    // The count a document may quote: what this run compared, parity and bound apart.
+    std::printf("total: %lld parity comparisons, %lld mismatch  |  %lld bound comparisons"
+                " (%lld by ulp, %lld bit for bit)\n",
+                parity_points, parity_mismatches, bound_points + bound_bit_points, bound_points,
+                bound_bit_points);
     std::printf("%s: %d of %d functions within parity and bound\n",
                 failures == 0 ? "PASS" : "FAIL", slot_count - failures, slot_count);
     return failures;

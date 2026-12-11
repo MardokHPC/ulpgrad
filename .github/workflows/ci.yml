@@ -114,7 +114,7 @@ jobs:
         # Exit code 77 is the suite's "no device" answer, the same convention the
         # host-only suites use for their device-dependent cases. The golden
         # reference directory is an argument, not a compiled-in path: the check
-        # reads every point of the thirteen CSVs and compares the device against the
+        # reads every point of the twenty CSVs and compares the device against the
         # host bit for bit and against the reference within the declared bound.
         run: |
           set +e

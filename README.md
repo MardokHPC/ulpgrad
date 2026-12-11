@@ -239,8 +239,12 @@ repository against the golden reference in `data/reference/`. Every `*_max_ulp` 
 numbers have one owner, that table: the comparison below reads its ulpgrad column from it and its
 libdevice column from NVIDIA's documentation, which is why only one of the two is measured here.
 
-Side by side with the incumbent (`libdevice` figures are the ones NVIDIA documents in the CUDA Math
-API for each function; check them against your toolkit's table, they are not measured here):
+Side by side with the incumbent. The `libdevice` column is the maximum ULP NVIDIA documents for the
+same function in the CUDA Programming Guide, appendix *Mathematical Functions*, "Single-Precision
+Mathematical Standard Library Functions with Maximum ULP Error"
+([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions);
+CUDA 13.x carries the same numbers and no `sincosf` row). They are not measured here: check them
+against your toolkit's table.
 
 | Function | ulpgrad | `libdevice` | |
 |---|---:|---:|---|
@@ -254,14 +258,14 @@ API for each function; check them against your toolkit's table, they are not mea
 | `sincos` | 1 / 1 | 2 | better |
 | `asin` | 2 | 2 | equal |
 | `acos` | 1 | 2 | better |
-| `atan2` | 2 | 2 | equal |
+| `atan2` | 2 | 3 | better |
 | `hypot` | 2 | 3 | better |
 | `log` | 1 | 1 | equal |
 | `log2` | 1 | 1 | equal |
 | `log1p` | 1 | 1 | equal |
 | `tanh` | 2 | 2 | equal |
 
-Nine better, seven equal, none worse. And every function keeps its bound under `-ftz=true`: the same
+Ten better, six equal, none worse. And every function keeps its bound under `-ftz=true`: the same
 headers compiled with the flag and without agree **bit for bit** on all 193,441 golden points and on
 **every float32 subnormal argument** — 16,777,216 points per one-argument function — plus
 402,653,184 two-argument pairs that put every subnormal in either position of `atan2` and `hypot`, on
@@ -326,7 +330,7 @@ const double z = ulpgrad::fp64::log(1.0);   // +0
 
 | Function | Max ULP | Exactly rounded | Worst input | vs `libdevice` |
 |---|---:|---:|---|---|
-| `fp64::exp` | **1** | 95.73 % | `0xBFC3310729DA03DC` (-0.1499) | `exp` documented at 2, better |
+| `fp64::exp` | **1** | 95.73 % | `0xBFC3310729DA03DC` (-0.1499) | `exp` documented at 1, equal |
 | `fp64::log` | **1** | 98.36 % | `0x3FE5921C386CD4A8` (0.6740) | `log` documented at 1, equal |
 
 Measured on 33,525 and 20,677 golden points, the maximum over MSVC 35229 and GCC 15.2.0, and the
@@ -441,13 +445,15 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - **19 host suites, 189 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
   questions separately on **every point of the twenty golden files** — 193,441 points, 20
-  functions, 3,454,679 comparisons. *Parity*: the device result equals the host result bit for bit,
-  so a differing bit fails the build. *Bound*: the device result stays within the number declared in
-  `tables.h`, measured against the same mpmath reference the host suite uses. NaN patterns are
-  compared bit for bit, never on the ULP metric. `atan2` and `hypot` run on their two columns; the
-  kernel is told the file's arity, so it never reads a column that was not uploaded. It exits 77
-  without a GPU, so CI compiles it anywhere, and the reference directory is a command-line argument
-  rather than a compiled-in path.
+  functions, and the totals the harness prints at the end of the run: **3,131,753 parity
+  comparisons and 202,969 bound ones**. *Parity*: the device result equals the host result bit for
+  bit, so a differing bit fails the build. *Bound*: the device result stays within the number
+  declared in `tables.h`, measured against the same mpmath reference the host suite uses. NaN
+  patterns are compared bit for bit, never on the ULP metric. Every one-argument function runs on
+  every one-argument file — 161,463 points, which `sincos` counts twice — while `atan2` and `hypot`
+  run on their two columns only, 31,978 points each; the kernel is told the file's arity, so it
+  never reads a column that was not uploaded. It exits 77 without a GPU, so CI compiles it anywhere,
+  and the reference directory is a command-line argument rather than a compiled-in path.
 - **A second device check for the fp64 line** (`tests/device/fp64_smoke.cu`): its own translation
   unit, because two binary64 functions compile slower and use more registers than the twenty float32
   ones, and the line is opt-in. Same two questions: host against device bit for bit, and the device
@@ -553,6 +559,12 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   points — those patterns are in the golden sample, and the bound is still measured on the sample,
   never on the sweep. A different GPU, a different CUDA version or a different compiler may move the
   numbers, and the harness exists so that finding out costs one command instead of an argument.
+- **Measured on NVIDIA, only on NVIDIA.** Every number here comes from an RTX 2060 SUPER (`sm_75`)
+  with nvcc: no AMD or Intel hardware is behind it and none was rented. The headers are written to
+  compile off CUDA (`config.h`, `ULPGRAD_HD`, the bit casts), but compiling is not measuring. If you
+  build it with `hipcc` or `icpx` and run `tests/device/run.sh` (or `tests\device\run.bat`), an issue
+  with the command, the device and the output — device, driver, runtime, first mismatch — is a report
+  worth having, and the one this project cannot produce itself.
 
 ## Repository structure
 
@@ -591,6 +603,7 @@ ulpgrad/
 │   ├── error-bounds-gcc.json # generated: the GCC float32 measurement, same sample
 │   ├── error-bounds-fp64.json     # generated: the fp64 measurement (MSVC)
 │   ├── error-bounds-fp64-gcc.json # generated: the fp64 measurement (GCC)
+│   ├── benchmarks.json       # the benchmark numbers the README table is generated from
 │   ├── reference/            # golden float32 reference: one CSV per function
 │   └── reference64/          # golden binary64 reference: one CSV per fp64 function
 ├── docs/
@@ -627,6 +640,7 @@ ulpgrad/
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp
 │   ├── test_table_freshness.cpp
+│   ├── test_reference_csv.cpp  # the golden reader itself: schema 2 and 3, arity, outputs
 │   ├── test_fp64_bits.cpp    # keys, distances, scaling
 │   ├── test_fp64_exp.cpp     # golden bound and the two thresholds
 │   ├── test_fp64_log.cpp     # golden bound, the branch, the subnormal reduction
@@ -639,20 +653,25 @@ ulpgrad/
 │       ├── ftz_kernel.h      # the table, included by the two device halves
 │       ├── ftz_off.cu        # the table compiled -ftz=false
 │       ├── ftz_on.cu         # the table compiled -ftz=true
+│       ├── harness.h         # the driver both suites share: slots, upload, parity, bound, totals
+│       ├── harness_selfcheck.cu  # the two-argument, two-output path, on a fixture
 │       ├── run.bat           # Windows: plain check (both word sizes), or --ftz
 │       └── run.sh            # Linux/WSL: the same two modes, consumer host flags
 ├── tools/
+│   ├── check_release.py      # VERSION, the CMake version, the README tag and the CHANGELOG agree
 │   ├── measure_bounds.cpp    # runs the float32 library, writes data/error-bounds.json
 │   ├── measure_bounds_fp64.cpp    # the same for fp64, writes data/error-bounds-fp64.json
 │   ├── measurement.h         # the statistics of one golden file (float32)
 │   ├── measurement64.h       # the same on binary64 and 64-bit distances
 │   ├── measurement_env.h     # the machine identity both tools write into their JSON
 │   ├── reference_csv.h       # the only reader of schema 2 and schema 3
-│   └── gen_table.py          # JSON -> tables.h, tables64.h and docs/error-tables.md
+│   ├── gen_table.py          # JSON -> tables.h, tables64.h and docs/error-tables.md
+│   └── local-ci.bat          # configure, build and ctest with the local MSVC, one command
 ├── experiments/find_toolchain.bat
 ├── .github/workflows/ci.yml
 ├── CMakeLists.txt
-├── README.md  CHANGELOG.md  CONTRIBUTING.md  LICENSE
+├── .clang-format  .editorconfig  .gitattributes  .gitignore
+├── README.md  CHANGELOG.md  CONTRIBUTING.md  LICENSE  VERSION
 ```
 
 ## License

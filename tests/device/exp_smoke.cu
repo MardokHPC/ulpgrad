@@ -149,5 +149,16 @@ int main(int argc, char** argv) {
         std::printf("[ SKIPPED ] no CUDA device available\n");
         return 77;
     }
+    // Who ran this: a report from a backend this project does not own has to name its device.
+    cudaDeviceProp properties{};
+    int driver = 0;
+    int runtime = 0;
+    if (cudaGetDeviceProperties(&properties, 0) == cudaSuccess) {
+        cudaDriverGetVersion(&driver);
+        cudaRuntimeGetVersion(&runtime);
+        std::printf("device: %s, sm_%d%d, CUDA driver %d.%d, runtime %d.%d\n", properties.name,
+                    properties.major, properties.minor, driver / 1000, (driver % 1000) / 10,
+                    runtime / 1000, (runtime % 1000) / 10);
+    }
     return ulpgrad_harness::check(argv[1], kSlots, kSlotCount, launch);
 }

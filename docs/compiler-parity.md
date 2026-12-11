@@ -219,10 +219,24 @@ two uploaded columns exactly as `atan2` does:
 | MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 193,441 points |
 | GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 193,441 points |
 
-The parity rows sum to 3,454,679 bit comparisons per pair (every output on every
-golden point of every arity-matching file: `atan2` and `hypot` each run on both
-two-argument files, and `sincos` counts its two results twice), and the two
-committed measurements are identical per record again — `max_ulp`, every bucket,
+The harness prints what it compared, so that line is the number and not a sum done by hand:
+3,131,753 parity comparisons and 202,969 bound ones, zero mismatches on either question.
+
+```text
+total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)
+```
+
+(The totals are from this tree on 2026-12-11, nvcc 12.6.20 with the MSVC 2022 host compiler on the
+RTX 2060 SUPER. They count points, not results, so a different pair of compilers does not move them.)
+
+Every output on every golden point of every arity-matching file: the 19 one-argument outputs run on
+all 161,463 one-argument points — 161,463 each, `sincos` counting its two results twice — and `atan2`
+and `hypot` run on the 31,978 two-argument points, the two two-argument files and nothing else,
+because a two-argument slot cannot be evaluated on a one-argument point. The 3,454,679 an earlier
+version of this paragraph carried put `atan2` and `hypot` on all 193,441 points: 322,926 comparisons
+that never happened.
+
+The two committed measurements are identical per record again — `max_ulp`, every bucket,
 every `worst_input`, `exactly_rounded_pct` — with `hypot` at 2 ULP on both
 compilers and the same worst input `0xE24D441E 0xE375BE91`. The audit gains one
 free product in `hypot.h` and pins it: `ULPGRAD_FMA(ratio, ratio, 1.0f)` is the

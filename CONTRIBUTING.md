@@ -54,3 +54,7 @@ These are not negotiable; each one is load-bearing.
 Include the GPU model, driver and CUDA version, the compiler and its version, the CMake flags, and a
 minimal reproducer. For a wrong result, include the exact input bits and the value you expected
 against a reference you can name.
+
+A report from a backend the project does not measure — AMD with `hipcc`, Intel with `icpx` — is a
+useful contribution, not noise: [the README](README.md#limitations) says what is and is not measured,
+and that output is the only way this repository learns about it.

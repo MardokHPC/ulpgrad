@@ -44,7 +44,7 @@ filesystem (`~/ulpgrad-m3`): building through `/mnt/c` works but pays the 9p fil
 
 ```bash
 # inside WSL: copy the branch into the Linux filesystem, .git not needed
-cd /mnt/c/Users/Simone/Documents/LAVORO/Q-CORP/ulpgrad-private
+cd /mnt/c/src/ulpgrad
 mkdir -p ~/ulpgrad-m3
 tar -cf - --exclude=.git --exclude='build' --exclude='build-*' . | (cd ~/ulpgrad-m3 && tar -xf -)
 cd ~/ulpgrad-m3/examples/alpaka
