@@ -429,10 +429,21 @@ TEST(Silu, ZerosKeepTheirSignAndInfinitiesFollowTheLimit) {
 }
 
 TEST(Silu, DeepNegativeTailRoundsToNegativeZero) {
-    // Below about -104 the magnitude falls under half the smallest subnormal, and
-    // the sign still has to be the argument's.
+    // The magnitude falls under half the smallest subnormal, and the sign still has
+    // to be the argument's. -1e30 and -FLT_MAX are the points whose x*inv_ln2 has no
+    // int to land in: the tail answers a signed zero before that cast can see them.
     expect_bits(ulpgrad::silu(-200.0f), kNegZero);
+    expect_bits(ulpgrad::silu(-1.0e30f), kNegZero);
     expect_bits(ulpgrad::silu(from_bits(kLargestFinite | 0x80000000u)), kNegZero);
+    expect_bits(ulpgrad::silu(from_bits(kNegInf)), kNegZero);
+}
+
+TEST(Silu, UnderflowBoundaryIsExactOnBothSides) {
+    // 0x42D95214 is the first magnitude whose x*e^x sits under half the smallest
+    // subnormal, so it rounds to zero to even; one pattern below it is exactly one
+    // quantum of the subnormal grid: the two answers are the whole tail, split.
+    expect_bits(ulpgrad::silu(from_bits(0xC2D95214u)), kNegZero);
+    expect_bits(ulpgrad::silu(from_bits(0xC2D95213u)), kMinSubnormal | 0x80000000u);
 }
 
 // ----------------------------------------------------------------------------- //

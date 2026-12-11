@@ -50,7 +50,10 @@ target_compile_features(ulpgrad INTERFACE cxx_std_17)
 # rewrites data/error-bounds.json. Not installed and not a test: it is the input
 # of the generated table, so CI has to keep it compiling, but the artifacts it
 # produces are committed and the tests verify them.
-add_executable(ulpgrad_measure_bounds tools/measure_bounds.cpp)
+# EXCLUDE_FROM_ALL: a consumer that pulls this project in with add_subdirectory()
+# does not build it, and the maintainer asks for it by name:
+#   cmake --build build --target ulpgrad_measure_bounds
+add_executable(ulpgrad_measure_bounds EXCLUDE_FROM_ALL tools/measure_bounds.cpp)
 target_link_libraries(ulpgrad_measure_bounds PRIVATE ulpgrad::ulpgrad)
 set_target_properties(ulpgrad_measure_bounds PROPERTIES
     CXX_STANDARD 17
@@ -68,8 +71,9 @@ target_compile_definitions(ulpgrad_measure_bounds PRIVATE
 
 # The fp64 line has its own measurement tool because it has its own table and its
 # own golden files: the same JSON schema, one word size further, so gen_table.py
-# reads both without a second parser.
-add_executable(ulpgrad_measure_fp64 tools/measure_bounds_fp64.cpp)
+# reads both without a second parser. Excluded from the default build like the
+# float32 tool, and built by name with the same `--target`.
+add_executable(ulpgrad_measure_fp64 EXCLUDE_FROM_ALL tools/measure_bounds_fp64.cpp)
 target_link_libraries(ulpgrad_measure_fp64 PRIVATE ulpgrad::ulpgrad)
 set_target_properties(ulpgrad_measure_fp64 PROPERTIES
     CXX_STANDARD 17

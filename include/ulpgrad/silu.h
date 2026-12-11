@@ -28,6 +28,11 @@ namespace ulpgrad {
     // Multiplying the subnormal e^x by |x| would amplify its rounding by |x|
     // (tens of ULP); fold x in before the power of two instead, so the subnormal
     // grid is rounded once and the sign rides on the bits, not on an fp32 negate.
+    // Past 0x42D95214 (-108.66) |x*e^x| is under half the smallest subnormal, and a
+    // bit test cannot be flushed by -ftz=true nor reach the int cast in exp_times.
+    if ((bits & 0x7FFFFFFFu) >= 0x42D95214u) {
+        return detail::bit_pattern_to_float(bits & 0x80000000u);
+    }
     return detail::exp_times(x, x);
 }
 
