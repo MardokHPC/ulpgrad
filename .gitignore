@@ -71,3 +71,5 @@ tools/verifica_memoria.py
 tools/hooks/
 # VERSION is tracked, not listed here: it ships and is the single owner of the version.
 # --- end QMan ---
+# Device run script, not tracked in this tree.
+tools/modal_device_check.py

@@ -3,8 +3,8 @@
 Where the device translation units compile, what a newer toolkit would add, and whether
 the alpaka example can prove bit parity on CPU executors. Every number here was measured
 on one machine on 2026-12-11, and nothing in this page was estimated. The Windows, clang
-and alpaka runs were taken on a worktree of `b055998`; the 12.8 rows were taken after the
-rebase onto `4162139`. The only library change between the two is a five-line guard in
+and alpaka runs were taken on a worktree of `fbf3c52`; the 12.8 rows were taken after the
+rebase onto `3a579b8`. The only library change between the two is a five-line guard in
 `silu.h`, which no matrix or executor measurement depends on.
 The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
