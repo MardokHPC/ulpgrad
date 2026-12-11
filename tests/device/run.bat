@@ -63,6 +63,23 @@ if errorlevel 1 exit /b 1
 
 harness_selfcheck.exe "%~dp0..\..\tests\data"
 set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+  popd
+  endlocal & exit /b %RC%
+)
+
+rem The fp64 line is a separate translation unit: two binary64 functions cost the
+rem device more registers than the twenty float32 ones, and they are opt-in.
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_smoke.exe fp64_smoke.cu
+if errorlevel 1 exit /b 1
+
+fp64_smoke.exe "%~dp0..\..\data\reference64"
+set "RC=%errorlevel%"
+if "%RC%"=="77" (
+  echo [ SKIPPED ] no CUDA device: fp64 compile check only
+  popd
+  endlocal & exit /b 0
+)
 popd
 endlocal & exit /b %RC%
 

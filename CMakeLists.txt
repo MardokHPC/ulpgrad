@@ -66,6 +66,21 @@ target_compile_definitions(ulpgrad_measure_bounds PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
 )
 
+# The fp64 line has its own measurement tool because it has its own table and its
+# own golden files: the same JSON schema, one word size further, so gen_table.py
+# reads both without a second parser.
+add_executable(ulpgrad_measure_fp64 tools/measure_bounds_fp64.cpp)
+target_link_libraries(ulpgrad_measure_fp64 PRIVATE ulpgrad::ulpgrad)
+set_target_properties(ulpgrad_measure_fp64 PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+ulpgrad_apply_warnings(ulpgrad_measure_fp64)
+target_compile_definitions(ulpgrad_measure_fp64 PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
+)
+
 # Warnings are not attached to `ulpgrad`: it is INTERFACE, nothing is compiled
 # with it, and an INTERFACE target cannot take PRIVATE options. Consumers keep
 # their own policy; every target this project compiles goes through the helper.
@@ -167,6 +182,14 @@ if(ULPGRAD_BUILD_TESTS)
     # suites through the include path above; this suite is where the two-argument,
     # two-output path they only reach in M7 is actually exercised.
     ulpgrad_add_test(test_reference_csv tests/test_reference_csv.cpp)
+
+    # The fp64 line: opt-in headers, a schema-3 golden file and a table of their
+    # own. The bit suite is here because the keys are the claim that changes at 64
+    # bits -- an int64 distance would wrap from -inf to +inf.
+    ulpgrad_add_test(test_fp64_bits tests/test_fp64_bits.cpp)
+    ulpgrad_add_test(test_fp64_exp tests/test_fp64_exp.cpp)
+    ulpgrad_add_test(test_fp64_log tests/test_fp64_log.cpp)
+    ulpgrad_add_test(test_fp64_table_freshness tests/test_fp64_table_freshness.cpp)
 
     # Release hygiene: the version in VERSION, in what project() reads, in the
     # README's GIT_TAG and in the newest CHANGELOG heading. Optional on purpose:

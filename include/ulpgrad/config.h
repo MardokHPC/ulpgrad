@@ -16,6 +16,14 @@
 #define ULPGRAD_FMA(a, b, c) std::fmaf((a), (b), (c))
 #endif
 
+// The same for the fp64 line: `std::fmaf` does not take a double, and the float
+// form would silently demote the operands through the float overload.
+#ifdef __CUDA_ARCH__
+#define ULPGRAD_FMA64(a, b, c) __fma_rn((a), (b), (c))
+#else
+#define ULPGRAD_FMA64(a, b, c) std::fma((a), (b), (c))
+#endif
+
 #if defined(_MSC_VER) && !defined(__clang__)
 #define ULPGRAD_FORCE_INLINE __forceinline
 #else

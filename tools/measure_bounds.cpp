@@ -28,6 +28,7 @@
 // and every NaN *result* matched the pattern the reference generator promised.
 
 #include "measurement.h"
+#include "measurement_env.h"
 #include "reference_csv.h"
 
 #include "ulpgrad/erf.h"
@@ -113,84 +114,12 @@ std::string worst_text(const std::uint32_t* inputs, int arity) {
     return text;
 }
 
-// The identity every measurement carries into data/error-bounds*.json. The MSVC
-// form is the one the committed canonical measurement already contains, so a
-// re-run on the same toolset reproduces it byte for byte.
-std::string compiler_description() {
-#if defined(_MSC_VER)
-    return "MSVC " + std::to_string(_MSC_FULL_VER % 100000);
-#elif defined(__clang__)
-    return "Clang " + std::to_string(__clang_major__ * 100 + __clang_minor__);
-#elif defined(__GNUC__)
-    return "GCC " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__) + "." +
-           std::to_string(__GNUC_PATCHLEVEL__);
-#else
-    return "unknown";
-#endif
-}
-
-#if !defined(_WIN32)
-// /proc/cpuinfo, "model name". A measurement without the CPU it ran on cannot be
-// reproduced or explained, and PROCESSOR_IDENTIFIER exists only on Windows.
-std::string cpu_model_name() {
-    std::ifstream stream("/proc/cpuinfo");
-    std::string line;
-    while (std::getline(stream, line)) {
-        const std::size_t at = line.find("model name");
-        if (at == std::string::npos) {
-            continue;
-        }
-        const std::size_t colon = line.find(':', at);
-        if (colon == std::string::npos) {
-            continue;
-        }
-        std::size_t begin = colon + 1;
-        while (begin < line.size() && (line[begin] == ' ' || line[begin] == '\t')) {
-            ++begin;
-        }
-        std::size_t end = line.size();
-        while (end > begin && (line[end - 1] == '\r' || line[end - 1] == ' ' ||
-                               line[end - 1] == '\t')) {
-            --end;
-        }
-        return line.substr(begin, end - begin);
-    }
-    return "unknown";
-}
-#endif
-
-std::string cpu_name() {
-#if defined(_WIN32)
-    const char* cpu = std::getenv("PROCESSOR_IDENTIFIER");
-    return (cpu != nullptr) ? cpu : "unknown";
-#else
-    return cpu_model_name();
-#endif
-}
-
-const char* os_name() {
-#if defined(_WIN32)
-    return "Windows";
-#elif defined(__linux__)
-    return "Linux";
-#elif defined(__APPLE__)
-    return "macOS";
-#else
-    return "unknown";
-#endif
-}
-
-const char* architecture() {
-#if defined(_M_X64) || defined(__x86_64__)
-    return "x64";
-#elif defined(_M_ARM64) || defined(__aarch64__)
-    return "arm64";
-#elif defined(__i386__) || defined(_M_IX86)
-    return "x86";
-#else
-    return "unknown";
-#endif
-}
+// The identity of the machine, from tools/measurement_env.h: the same block is
+// written into the fp64 measurement, and two copies of it would drift.
+using ulpgrad_report::architecture;
+using ulpgrad_report::compiler_description;
+using ulpgrad_report::cpu_name;
+using ulpgrad_report::os_name;
 
 void emit_json(std::FILE* out, const std::vector<ulpgrad_reference::File>& files,
                const std::vector<ulpgrad_measure::Result>& results) {

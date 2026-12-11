@@ -45,6 +45,11 @@ F32_INF = 0x7F800000
 F32_MAX = 0x7F7FFFFF
 F32_MIN_SUB = 0x00000001
 
+F64_INF = 0x7FF0000000000000
+F64_MAX = 0x7FEFFFFFFFFFFFFF
+F64_MIN_SUB = 0x0000000000000001
+F64_QNAN = 0x7FF8000000000000
+
 
 # --------------------------------------------------------------------------- #
 # bits <-> float
@@ -67,6 +72,29 @@ def is_nan_bits(bits):
 
 def is_inf_bits(bits):
     return (bits & 0x7FFFFFFF) == F32_INF
+
+
+# --------------------------------------------------------------------------- #
+# bits <-> double, float64 (the fp64 line)
+# --------------------------------------------------------------------------- #
+
+
+def bits_to_float64(bits):
+    """Reinterpret a uint64 bit pattern as a Python float (binary64, exact)."""
+    return struct.unpack('<d', struct.pack('<Q', int(bits)))[0]
+
+
+def float64_to_bits(value):
+    """Reinterpret a Python float as a uint64 bit pattern (exact)."""
+    return struct.unpack('<Q', struct.pack('<d', float(value)))[0]
+
+
+def is_nan_bits64(bits):
+    return ((bits & F64_INF) == F64_INF) and (bits & 0x000FFFFFFFFFFFFF) != 0
+
+
+def is_inf_bits64(bits):
+    return (bits & 0x7FFFFFFFFFFFFFFF) == F64_INF
 
 
 # --------------------------------------------------------------------------- #
@@ -133,6 +161,38 @@ def round_to_f32_bits(value):
     if exp > 127:
         return sign | F32_INF                  # overflow to infinity
     return sign | ((exp + 127) << 23) | (q & 0x7FFFFF)
+
+
+def round_to_f64_bits(value):
+    """Round an exact mpf to the nearest binary64 (RNE); return the raw 64 bits.
+
+    The fp64 counterpart of :func:`round_to_f32_bits`, same rule: the rounding is
+    done on the significand, never by ``float()``, so a value that sits exactly on
+    a tie is not rounded twice on its way to the answer.
+    """
+    if mpmath.isnan(value):
+        raise ValueError('NaN has no correctly rounded bit pattern')
+    if mpmath.isinf(value):
+        return F64_INF if value > 0 else (F64_INF | 0x8000000000000000)
+    if value == 0:
+        return 0
+    sign = 0x8000000000000000 if value < 0 else 0
+    magnitude = abs(value)
+    mant, expo = mpmath.frexp(magnitude)       # magnitude = mant * 2**expo
+    exp = expo - 1                             # 2**exp <= magnitude < 2**(exp+1)
+    if exp < -1022:
+        # Subnormal: magnitude = q * 2**-1074 with q in [0, 2**52).
+        q = _round_half_even(mpmath.ldexp(mant, expo + 1074))
+        if q >= (1 << 52):
+            return sign | 0x0010000000000000   # rounded up to the smallest normal
+        return sign | q
+    q = _round_half_even(mpmath.ldexp(mant, 53))   # 53-bit significand
+    if q == (1 << 53):
+        q >>= 1
+        exp += 1
+    if exp > 1023:
+        return sign | F64_INF                  # overflow to infinity
+    return sign | ((exp + 1023) << 52) | (q & 0xFFFFFFFFFFFFF)
 
 
 # --------------------------------------------------------------------------- #
@@ -207,6 +267,77 @@ def selftest(verbose=True):
         if round_to_f32_bits(mp.mpf(float(d))) != float_to_bits(np.float32(d)):
             bad += 1
     check('agreement with numpy on 50k float64 inputs (%d mismatches)' % bad, bad == 0)
+
+
+def selftest64(verbose=True):
+    """The same four checks for :func:`round_to_f64_bits`, on binary64."""
+    def check(name, ok):
+        if not ok:
+            raise AssertionError('selftest64 failed: ' + name)
+        if verbose:
+            print('  ok  ' + name)
+
+    mp = mpmath
+
+    state = 0x5EED5EED5EED5EED
+    bad = 0
+    for _ in range(200000):
+        state = (state * LCG_MUL + LCG_INC) & MASK64
+        bits = state
+        if is_nan_bits64(bits):
+            continue
+        if round_to_f64_bits(mp.mpf(bits_to_float64(bits))) != bits:
+            bad += 1
+    check('idempotence on 200k random float64 patterns (%d mismatches)' % bad, bad == 0)
+
+    bad = 0
+    ties = 0
+    state = 0x1234ABCD1234ABCD
+    for _ in range(20000):
+        state = (state * LCG_MUL + LCG_INC) & MASK64
+        b = (state & 0x000FFFFFFFFFFFFF) | 0x3FE0000000000000   # normal, exponent -1
+        if b >= F64_MAX:
+            continue
+        v0 = mp.mpf(bits_to_float64(b))
+        v1 = mp.mpf(bits_to_float64(b + 1))
+        mid = (v0 + v1) / 2
+        even = b if (b & 1) == 0 else b + 1
+        if round_to_f64_bits(mid) != even:
+            bad += 1
+        lo = mid - mp.mpf(2) ** (-120) * v0
+        hi = mid + mp.mpf(2) ** (-120) * v0
+        if round_to_f64_bits(lo) != b:
+            bad += 1
+        if round_to_f64_bits(hi) != b + 1:
+            bad += 1
+        ties += 1
+    check('ties-to-even on %d float64 midpoints' % ties, bad == 0)
+
+    # 2**1024 has 1025 bits: the boundary sums are exact only above that, and the
+    # default 40 digits of this module would round the operand before it is tested.
+    with mp.workdps(400):
+        p1024 = mp.mpf(2) ** 1024
+        half_ulp_max = mp.mpf(2) ** 970            # half the distance DBL_MAX -> 2**1024
+        check('2**1024 - 2**970 - eps -> DBL_MAX',
+              round_to_f64_bits(p1024 - half_ulp_max - 1) == F64_MAX)
+        check('2**1024 - 2**970 (tie) -> +inf',
+              round_to_f64_bits(p1024 - half_ulp_max) == F64_INF)
+        check('2**1024 - 2**970 + eps -> +inf',
+              round_to_f64_bits(p1024 - half_ulp_max + 1) == F64_INF)
+        check('2**-1074 -> smallest subnormal',
+              round_to_f64_bits(mp.mpf(2) ** -1074) == F64_MIN_SUB)
+        check('2**-1075 (tie) -> +0', round_to_f64_bits(mp.mpf(2) ** -1075) == 0)
+        check('2**-1075 + eps -> smallest subnormal',
+              round_to_f64_bits(mp.mpf(2) ** -1075 + mp.mpf(2) ** -1200) == F64_MIN_SUB)
+        check('-(2**-1074) -> -smallest subnormal',
+              round_to_f64_bits(-(mp.mpf(2) ** -1074)) == (0x8000000000000000 | F64_MIN_SUB))
+
+    doubles = np.random.default_rng(11).standard_normal(50000) * 1e300
+    bad = 0
+    for d in doubles:
+        if round_to_f64_bits(mp.mpf(float(d))) != float64_to_bits(d):
+            bad += 1
+    check('agreement with the pattern of 50k float64 values (%d mismatches)' % bad, bad == 0)
 
 
 # --------------------------------------------------------------------------- #

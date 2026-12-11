@@ -18,6 +18,11 @@
 //     # columns: input1_bits_hex,output1_bits_hex
 //     41907302,4c847871
 //
+// The fp64 line writes schema 3, which is the same file with 16 hex digits per
+// field, in `data/reference64/`. It is the *same parser* instantiated on a 64-bit
+// word, not a second one: two readers of one format diverge, and the one that
+// diverges is always the one nobody runs.
+//
 // The column names are derived from `arity` and `outputs`, never read as free
 // text: this file owns that rule and the `# columns:` line is a derived view of
 // it that is checked on load, so a hand-edited header cannot pass. A record is
@@ -28,7 +33,8 @@
 // diverge, and the one that diverges is always the one nobody runs.
 //
 // Usage:
-//   ulpgrad_reference::File file;
+//   ulpgrad_reference::File file;      // binary32
+//   ulpgrad_reference::File64 file64;  // binary64
 //   std::string error;
 //   if (!ulpgrad_reference::read(path, &file, &error)) { /* error says why */ }
 //
@@ -51,6 +57,7 @@ namespace ulpgrad_reference {
 // older number is refused: reading it as schema 2 would silently read the second
 // column of a two-argument file as its result.
 constexpr int kSchema = 2;
+constexpr int kSchema64 = 3;
 
 // What the harness can carry today: `sin`/`cos`/`sincos`/`atan2`/`hypot` need at
 // most two of each. A third is a compile error here rather than a wrong stride
@@ -58,33 +65,58 @@ constexpr int kSchema = 2;
 constexpr int kMaxArity = 2;
 constexpr int kMaxOutputs = 2;
 
+// What distinguishes the two word sizes: the schema number, the field width and
+// the hex reader. Everything else about the format is shared.
+template <typename Word>
+struct WordTraits;
+
+template <>
+struct WordTraits<std::uint32_t> {
+    using Word = std::uint32_t;
+    static constexpr int kSchema = ulpgrad_reference::kSchema;
+    static constexpr int kDigits = 8;
+};
+
+template <>
+struct WordTraits<std::uint64_t> {
+    using Word = std::uint64_t;
+    static constexpr int kSchema = ulpgrad_reference::kSchema64;
+    static constexpr int kDigits = 16;
+};
+
 // One parsed golden file.
-struct File {
+template <typename Traits>
+struct FileOf {
+    using Word = typename Traits::Word;
     std::string function;   // the CSV stem and the key in the generated table
     std::string reference;  // free text: which arithmetic produced the column
     std::string seed;       // free text: the sample generator's seed
-    int schema = 0;         // 2 for every file this reader accepts
+    int schema = 0;         // 2 for float32, 3 for float64
     int arity = 0;          // arguments per point
     int outputs = 0;        // results per point
     long long declared_points = -1;
     // Row-major, so a record is a contiguous slice of both vectors.
-    std::vector<std::uint32_t> inputs;    // row * arity + argument
-    std::vector<std::uint32_t> expected;  // row * outputs + output
+    std::vector<Word> inputs;    // row * arity + argument
+    std::vector<Word> expected;  // row * outputs + output
 
     std::size_t rows() const {
         return arity == 0 ? 0u : inputs.size() / static_cast<std::size_t>(arity);
     }
-    std::uint32_t input(std::size_t row, int argument) const {
+    Word input(std::size_t row, int argument) const {
         return inputs[row * static_cast<std::size_t>(arity) + static_cast<std::size_t>(argument)];
     }
-    std::uint32_t output(std::size_t row, int result) const {
+    Word output(std::size_t row, int result) const {
         return expected[row * static_cast<std::size_t>(outputs) + static_cast<std::size_t>(result)];
     }
 };
 
+using File = FileOf<WordTraits<std::uint32_t>>;
+using File64 = FileOf<WordTraits<std::uint64_t>>;
+
 // The `# columns:` line a file with this shape must carry. This function is the
 // owner of the naming rule; gen_golden.py builds the same string and a mismatch
-// fails the load.
+// fails the load. Both word sizes carry the same names: the width is the field
+// length, not part of the name.
 inline std::string column_names(int arity, int outputs) {
     std::string text;
     for (int i = 0; i < arity; ++i) {
@@ -115,11 +147,13 @@ inline std::string trimmed(const std::string& text) {
     return text.substr(first, last - first);
 }
 
-inline bool parse_hex(const std::string& text, std::uint32_t* out) {
-    if (text.empty() || text.size() > 8) {
+// One hex field of at most `digits` characters: a bit pattern is only a pattern
+// if the reader cannot overflow its word on the way in.
+inline bool parse_hex(const std::string& text, int digits, std::uint64_t* out) {
+    if (text.empty() || static_cast<int>(text.size()) > digits) {
         return false;
     }
-    std::uint32_t value = 0;
+    std::uint64_t value = 0;
     for (char c : text) {
         unsigned digit = 0;
         if (c >= '0' && c <= '9') {
@@ -162,9 +196,11 @@ inline std::string at(const std::string& source, int line_number, const std::str
 // Two entry points on purpose: the file path is read by the real callers, and the
 // text form lets a test describe a broken header without committing one file per
 // way of being broken.
-inline bool parse(const std::string& text, const std::string& source, File* file,
-                  std::string* error) {
-    *file = File();
+template <typename Traits>
+inline bool parse_of(const std::string& text, const std::string& source, FileOf<Traits>* file,
+                     std::string* error) {
+    using Word = typename Traits::Word;
+    *file = FileOf<Traits>();
     bool seen_schema = false;
     bool seen_arity = false;
     bool seen_outputs = false;
@@ -208,11 +244,11 @@ inline bool parse(const std::string& text, const std::string& source, File* file
             const std::string value = detail::trimmed(body.substr(colon + 1));
             if (key == "schema") {
                 long long number = 0;
-                if (!detail::parse_integer(value, &number) || number != kSchema) {
+                if (!detail::parse_integer(value, &number) || number != Traits::kSchema) {
                     *error = detail::at(source, line_number,
                                         "this reader understands schema " +
-                                            std::to_string(kSchema) + ", the file says '" + value +
-                                            "'");
+                                            std::to_string(Traits::kSchema) + ", the file says '" +
+                                            value + "'");
                     return false;
                 }
                 file->schema = static_cast<int>(number);
@@ -269,7 +305,7 @@ inline bool parse(const std::string& text, const std::string& source, File* file
         seen_record = true;
 
         const int field_count = file->arity + file->outputs;
-        std::uint32_t values[kMaxArity + kMaxOutputs];
+        std::uint64_t values[kMaxArity + kMaxOutputs];
         int seen = 0;
         std::size_t from = 0;
         while (true) {
@@ -281,7 +317,8 @@ inline bool parse(const std::string& text, const std::string& source, File* file
                                         " fields (arity + outputs)");
                 return false;
             }
-            if (!detail::parse_hex(stripped.substr(from, stop - from), &values[seen])) {
+            if (!detail::parse_hex(stripped.substr(from, stop - from), Traits::kDigits,
+                                   &values[seen])) {
                 *error = detail::at(source, line_number, "field " + std::to_string(seen + 1) +
                                                              " is not a hex bit pattern");
                 return false;
@@ -299,15 +336,15 @@ inline bool parse(const std::string& text, const std::string& source, File* file
             return false;
         }
         for (int i = 0; i < file->arity; ++i) {
-            file->inputs.push_back(values[i]);
+            file->inputs.push_back(static_cast<Word>(values[i]));
         }
         for (int j = 0; j < file->outputs; ++j) {
-            file->expected.push_back(values[file->arity + j]);
+            file->expected.push_back(static_cast<Word>(values[file->arity + j]));
         }
     }
 
     if (!seen_schema) {
-        *error = source + ": no '# schema: " + std::to_string(kSchema) + "' line";
+        *error = source + ": no '# schema: " + std::to_string(Traits::kSchema) + "' line";
         return false;
     }
     if (!seen_arity || !seen_outputs) {
@@ -348,7 +385,8 @@ inline bool parse(const std::string& text, const std::string& source, File* file
 
 // Reads one golden file. Every failure leaves `*file` empty and `*error` naming
 // the file and the line.
-inline bool read(const std::string& path, File* file, std::string* error) {
+template <typename Traits>
+inline bool read_of(const std::string& path, FileOf<Traits>* file, std::string* error) {
     std::ifstream stream(path, std::ios::in | std::ios::binary);
     if (!stream) {
         *error = "cannot open " + path;
@@ -356,7 +394,26 @@ inline bool read(const std::string& path, File* file, std::string* error) {
     }
     std::ostringstream buffer;
     buffer << stream.rdbuf();
-    return parse(buffer.str(), path, file, error);
+    return parse_of<Traits>(buffer.str(), path, file, error);
+}
+
+// The two entry points the callers use: schema 2 for float32, schema 3 for float64.
+inline bool parse(const std::string& text, const std::string& source, File* file,
+                  std::string* error) {
+    return parse_of<WordTraits<std::uint32_t>>(text, source, file, error);
+}
+
+inline bool read(const std::string& path, File* file, std::string* error) {
+    return read_of<WordTraits<std::uint32_t>>(path, file, error);
+}
+
+inline bool parse64(const std::string& text, const std::string& source, File64* file,
+                    std::string* error) {
+    return parse_of<WordTraits<std::uint64_t>>(text, source, file, error);
+}
+
+inline bool read64(const std::string& path, File64* file, std::string* error) {
+    return read_of<WordTraits<std::uint64_t>>(path, file, error);
 }
 
 }  // namespace ulpgrad_reference

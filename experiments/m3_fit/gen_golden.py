@@ -81,6 +81,15 @@ F32_MAX = 0x7F7FFFFF
 F32_MIN_SUB = 0x00000001
 F32_QNAN = 0x7FC00000
 
+# The fp64 line: same writer, one schema further. `kSchema64` is the number
+# tools/reference_csv.h reads a 64-bit file by, and the two formats never share a
+# directory: data/reference holds binary32 patterns, data/reference64 binary64.
+F64_INF = gr.F64_INF
+F64_MAX = gr.F64_MAX
+F64_MIN_SUB = gr.F64_MIN_SUB
+F64_QNAN = gr.F64_QNAN
+F64_DPS = 70
+
 DEFAULT_SEED = 0x5EED0003
 
 
@@ -295,7 +304,37 @@ def reference_one(xbits, func):
     return gr.round_to_f32_bits(value)
 
 
-def reference_row(arguments, func, outputs, infinity_outranks_nan=False):
+# The two word sizes, as the one table every rounding decision is read from:
+# None is float32, so the twelve committed files keep their behaviour byte for byte.
+PRECISIONS = {
+    32: {
+        'is_nan': gr.is_nan_bits,
+        'is_inf': gr.is_inf_bits,
+        'bits_to_value': gr.bits_to_float,
+        'value_to_bits': gr.float_to_bits,
+        'round': gr.round_to_f32_bits,
+        'nan': F32_QNAN,
+        'schema': 2,
+        'width': 8,
+        'depth': 'float32',
+        'selftest': gr.selftest,
+    },
+    64: {
+        'is_nan': gr.is_nan_bits64,
+        'is_inf': gr.is_inf_bits64,
+        'bits_to_value': gr.bits_to_float64,
+        'value_to_bits': gr.float64_to_bits,
+        'round': gr.round_to_f64_bits,
+        'nan': F64_QNAN,
+        'schema': 3,
+        'width': 16,
+        'depth': 'binary64',
+        'selftest': gr.selftest64,
+    },
+}
+
+
+def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precision=32):
     """One record: `outputs` result patterns for one point.
 
     `arguments` is one bit pattern per argument. The same contract as
@@ -307,23 +346,27 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False):
     makes hypot(+-inf, NaN) an infinity, so the payload short-circuit would ask
     for a NaN the header is not allowed to return. With the flag the reference
     function decides, and it decides an infinity first.
+
+    `precision` selects the word size of both the arguments and the results; the
+    fp64 line is 64 and nothing about the float32 path changes.
     """
+    rounding = PRECISIONS[precision]
     bits = [int(value) for value in arguments]
-    if not (infinity_outranks_nan and any(gr.is_inf_bits(value) for value in bits)):
+    if not (infinity_outranks_nan and any(rounding['is_inf'](value) for value in bits)):
         for value in bits:
-            if gr.is_nan_bits(value):
+            if rounding['is_nan'](value):
                 return [value] * outputs        # the payload reaches the result
-    values = func(*[gr.bits_to_float(value) for value in bits])
+    values = func(*[rounding['bits_to_value'](value) for value in bits])
     if outputs == 1:
         values = (values,)
     row = []
     for value in values:
         if mpmath.isnan(value):
-            row.append(F32_QNAN)
+            row.append(rounding['nan'])
         elif isinstance(value, float):
-            row.append(gr.float_to_bits(value))
+            row.append(rounding['value_to_bits'](value))
         else:
-            row.append(gr.round_to_f32_bits(value))
+            row.append(rounding['round'](value))
     return row
 
 
@@ -1341,6 +1384,174 @@ def hypot_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 line: exp and log, binary64
+#
+# Same driver, one word size up. The sample is stratified the same way, and the
+# strata are chosen by what the two algorithms spend: the reduction of `exp` is
+# exact only when k*ln2_hi is, so every k has its own border; the reduction of
+# `log` moves the mantissa at m = sqrt(2) and renormalises subnormals on the
+# bits, so those two boundaries are walked one pattern at a time.
+# --------------------------------------------------------------------------- #
+
+
+def uniform_bits64(n, seed, lo, hi):
+    """n binary64 values uniform in [lo, hi]; deterministic LCG, no numpy RNG."""
+    high = gr.lcg_u32(n, seed).astype(np.uint64)
+    low = gr.lcg_u32(n, seed ^ 0x9E3779B9).astype(np.uint64)
+    u = ((high << np.uint64(32)) | low).astype(np.float64) / 2.0 ** 64
+    return (lo + (hi - lo) * u).astype(np.float64).view(np.uint64)
+
+
+def log_uniform_bits64(n, seed, exponent_lo, exponent_hi):
+    """n binary64 values with an exponent uniform in [lo, hi] and a random mantissa."""
+    high = gr.lcg_u32(n, seed).astype(np.uint64)
+    low = gr.lcg_u32(n, seed ^ 0x517CC1B7).astype(np.uint64)
+    exponent = exponent_lo + np.floor(
+        (exponent_hi - exponent_lo + 1) * (((high << np.uint64(32)) | low).astype(np.float64)
+                                           / 2.0 ** 64)).astype(np.int64)
+    fraction = gr.lcg_u32(n, seed ^ 0x27220A95).astype(np.uint64) << np.uint64(20)
+    return (((exponent + 1023).astype(np.uint64) << np.uint64(52)) |
+            (fraction & np.uint64(0x000FFFFFFFFFFFFF))).astype(np.uint64)
+
+
+def dedupe64(seq):
+    """Unique patterns in first-seen order (a repeated point measures twice)."""
+    seen = set()
+    out = []
+    for bits in seq:
+        value = int(bits)
+        if value not in seen:
+            seen.add(value)
+            out.append(value)
+    return np.array(out, dtype=np.uint64)
+
+
+def subnormal_bits64(n, seed):
+    """n subnormal binary64 arguments, deterministic, both signs."""
+    high = gr.lcg_u32(n, seed).astype(np.uint64)
+    low = gr.lcg_u32(n, seed ^ 0x5EED5EED).astype(np.uint64)
+    magnitude = (((high << np.uint64(20)) | (low >> np.uint64(12))) &
+                 np.uint64(0x000FFFFFFFFFFFFF)) | np.uint64(1)
+    sign = np.where((high & np.uint64(1)) != 0, np.uint64(0x8000000000000000), np.uint64(0))
+    return (magnitude | sign).astype(np.uint64)
+
+
+def special_bits64():
+    """NaN payloads, infinities, both zeros, the finite extremes."""
+    return np.array([
+        0x7FF8000000000001,   # quiet NaN, non-zero payload
+        0x7FF0000000000001,   # signalling NaN, non-zero payload
+        0xFFF8000000000000,   # negative quiet NaN
+        0x7FF0000000000000,   # +inf
+        0xFFF0000000000000,   # -inf
+        0x0000000000000000,   # +0
+        0x8000000000000000,   # -0
+        F64_MAX,              # largest finite
+        F64_MIN_SUB,          # smallest positive subnormal
+        0x8000000000000001,   # smallest negative subnormal
+    ], dtype=np.uint64)
+
+
+def around64(bits, reach):
+    """The pattern and its neighbours within `reach`, as uint64 patterns."""
+    return [np.uint64((int(bits) + delta) % (1 << 64)) for delta in range(-reach, reach + 1)]
+
+
+def ref_exp64(x):
+    """exp(x) in mpmath, x an exact binary64 value."""
+    return mpmath.exp(mpmath.mpf(x))
+
+
+def ref_log64(x):
+    """ln(x): -inf at +-0, a NaN for a negative argument, +inf at +inf."""
+    if x == 0.0:
+        return mpmath.ninf
+    if x < 0.0:
+        return mpmath.nan
+    return mpmath.log(mpmath.mpf(x))
+
+
+def exp64_borders():
+    """k*ln2 and (k +- 1/2)*ln2 for every k the range has, +-2 patterns each.
+
+    The reduction of `exp` is exact because k*ln2_hi is, and the polynomial's
+    interval is [-ln2/2, ln2/2]: both facts live at these points, so the sample
+    walks them. k = 1024 and k = -1075 are the overflow and underflow thresholds,
+    which is why the two ends need no separate bisection here.
+    """
+    dps = mpmath.mp.dps
+    mpmath.mp.dps = F64_DPS
+    try:
+        ln2 = mpmath.log(2)
+        points = []
+        for k in range(-1076, 1025):
+            for center in (k * ln2, (k + mpmath.mpf('0.5')) * ln2,
+                           (k - mpmath.mpf('0.5')) * ln2):
+                points += around64(gr.round_to_f64_bits(center), 2)
+    finally:
+        mpmath.mp.dps = dps
+    return dedupe64(points)
+
+
+def log64_borders():
+    """Powers of two, the sqrt(2) switch, one and its neighbours, the two ends.
+
+    `log` reduces x to m in [sqrt(1/2), sqrt(2)) by touching the exponent field
+    alone; the switch is the fraction 0x6A09E667F3BCC and the subnormal onset is
+    0x0010000000000000, so both are walked on the patterns, not on values.
+    """
+    points = []
+    for k in range(-1074, 1024):
+        center = gr.round_to_f64_bits(mpmath.mpf(2) ** k)
+        points += around64(center, 2)
+    # The halving branch: fraction just below, at, and just above sqrt(2)-1.
+    sqrt2 = int(mpmath.floor((mpmath.sqrt(2) - 1) * mpmath.mpf(2) ** 52))
+    for exponent in range(-1022, 1024, 37):
+        for fraction in (sqrt2 - 1, sqrt2, sqrt2 + 1):
+            points.append(np.uint64(((exponent + 1023) << 52) | fraction))
+    points += around64(0x3FF0000000000000, 4)      # 1.0 and its neighbours
+    points += around64(0x0010000000000000, 4)      # smallest normal
+    points += around64(F64_MAX, 4)                 # largest finite
+    return dedupe64(points)
+
+
+def exp64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata of arguments for the binary64 exp: dense, wide, thresholds, subnormal."""
+    dense = uniform_bits64(uniform_dense, seed, -1.0, 1.0)
+    wide = log_uniform_bits64(uniform_wide, seed ^ 0x1234567, -745, 709)
+    negative = log_uniform_bits64(uniform_wide, seed ^ 0x7654321, -745, -1)
+    negative = negative | np.uint64(0x8000000000000000)
+    small = uniform_bits64(uniform_dense, seed ^ 0x0F0F0F0F, -1.0e-8, 1.0e-8)
+    subnormal = subnormal_bits64(subnormal_points, seed ^ 0x11111111)
+    return [
+        ('dense', dense),
+        ('wide', wide),
+        ('negative', negative),
+        ('small', small),
+        ('subnormal', subnormal),
+        ('borders', exp64_borders()),
+        ('specials', special_bits64()),
+    ]
+
+
+def log64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata of arguments for the binary64 log: positive, one boundary, subnormal."""
+    dense = uniform_bits64(uniform_dense, seed, 0.5, 2.0)
+    wide = log_uniform_bits64(uniform_wide, seed ^ 0x2468ACE, -1074, 1023)
+    near_one = uniform_bits64(uniform_dense, seed ^ 0x0BADF00D, 1.0 - 1.0e-6, 1.0 + 1.0e-6)
+    subnormal = subnormal_bits64(subnormal_points, seed ^ 0x22222222) & np.uint64(
+        0x7FFFFFFFFFFFFFFF)
+    return [
+        ('dense', dense),
+        ('wide', wide),
+        ('near-one', near_one),
+        ('subnormal', subnormal),
+        ('borders', log64_borders()),
+        ('specials', special_bits64()),
+    ]
+
+
 FUNCTIONS = {
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
     'asin': (ref_asin, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -1364,6 +1575,14 @@ FUNCTIONS = {
     'sincos': (ref_sincos, trig_sample, 1, 2, TRIG_DPS),
 }
 
+# The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)
+# and the file stems; the directory is what keeps the two formats apart, plus the
+# schema number in the header of each file.
+FP64_FUNCTIONS = {
+    'exp': (ref_exp64, exp64_sample, 1, 1, F64_DPS),
+    'log': (ref_log64, log64_sample, 1, 1, F64_DPS),
+}
+
 
 # --------------------------------------------------------------------------- #
 # output
@@ -1382,13 +1601,14 @@ def columns(arity, outputs):
     return ','.join(names)
 
 
-def write_csv(path, name, xbits, ref, seed, reference_note):
+def write_csv(path, name, xbits, ref, seed, reference_note, precision=32):
+    rounding = PRECISIONS[precision]
     xcols = xbits.reshape(xbits.shape[0], -1)
     rcols = ref.reshape(ref.shape[0], -1)
     arity = xcols.shape[1]
     outputs = rcols.shape[1]
     lines = [
-        '# schema: 2',
+        '# schema: %d' % rounding['schema'],
         '# generated by experiments/m3_fit/gen_golden.py',
         '# function: %s' % name,
         '# arity: %d' % arity,
@@ -1398,7 +1618,8 @@ def write_csv(path, name, xbits, ref, seed, reference_note):
         '# points: %d' % xcols.shape[0],
         '# columns: %s' % columns(arity, outputs),
     ]
-    body = [','.join('%08x' % value for value in row)
+    field = '%0' + str(rounding['width']) + 'x'
+    body = [','.join(field % value for value in row)
             for row in np.concatenate([xcols, rcols], axis=1).tolist()]
     with open(path, 'w', encoding='ascii', newline='\n') as handle:
         handle.write('\n'.join(lines) + '\n')
@@ -1407,7 +1628,9 @@ def write_csv(path, name, xbits, ref, seed, reference_note):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--function', choices=sorted(FUNCTIONS) + ['all'], default='all')
+    parser.add_argument('--function', default='all')
+    parser.add_argument('--precision', choices=['float32', 'float64'], default='float32',
+                        help='word size of the arguments and the results (default float32)')
     parser.add_argument('--seed', type=lambda text: int(text, 0), default=DEFAULT_SEED)
     parser.add_argument('--dense-points', type=int, default=3500)
     parser.add_argument('--wide-points', type=int, default=2500)
@@ -1415,43 +1638,55 @@ def main(argv=None):
     parser.add_argument('--dps', type=int, default=MP_DPS,
                         help='decimal digits of the reference; a function that needs more '
                              'keeps its own floor (trig: %d)' % TRIG_DPS)
-    parser.add_argument('--out-dir', default=os.path.join(REPO, 'data', 'reference'))
+    parser.add_argument('--out-dir', default=None)
     parser.add_argument('--skip-selftest', action='store_true')
     args = parser.parse_args(argv)
 
+    precision = 32 if args.precision == 'float32' else 64
+    rounding = PRECISIONS[precision]
+    table = FUNCTIONS if precision == 32 else FP64_FUNCTIONS
+    out_dir = args.out_dir
+    if out_dir is None:
+        out_dir = os.path.join(REPO, 'data', 'reference' if precision == 32 else 'reference64')
+    if args.function != 'all' and args.function not in table:
+        raise SystemExit('%s is not a %s function of this generator' % (args.function, args.precision))
+
     if not args.skip_selftest:
         mpmath.mp.dps = max(args.dps, MP_DPS)
-        print('self-test of the float32 rounding routine')
-        gr.selftest()
+        print('self-test of the %s rounding routine' % rounding['depth'])
+        rounding['selftest']()
 
-    os.makedirs(args.out_dir, exist_ok=True)
-    names = sorted(FUNCTIONS) if args.function == 'all' else [args.function]
+    os.makedirs(out_dir, exist_ok=True)
+    names = sorted(table) if args.function == 'all' else [args.function]
     for name in names:
         # A sixth field is the one function whose special cases break the
         # payload-first rule; the five-field entries are the default.
-        entry = FUNCTIONS[name]
+        entry = table[name]
         func, build, arity, outputs, minimum_dps = entry[:5]
         infinity_outranks_nan = entry[5] if len(entry) > 5 else False
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
         reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
-                          'float32' % (mpmath.__version__, digits))
+                          '%s' % (mpmath.__version__, digits, rounding['depth']))
         categories = build(args.seed, args.dense_points, args.wide_points,
                            args.subnormal_points)
-        xbits = np.concatenate([block for _, block in categories]).astype(np.uint32)
+        xbits = np.concatenate([block for _, block in categories]).astype(np.uint64
+                                                                          if precision == 64
+                                                                          else np.uint32)
         if xbits.ndim == 1:
             xbits = xbits.reshape(-1, 1)
         if xbits.shape[1] != arity:
             raise SystemExit('%s: the sample carries %d arguments, the table says %d'
                              % (name, xbits.shape[1], arity))
-        ref = np.empty((xbits.shape[0], outputs), dtype=np.uint32)
+        ref = np.empty((xbits.shape[0], outputs), dtype=np.uint64 if precision == 64
+                       else np.uint32)
         start = time.perf_counter()
         for i in range(xbits.shape[0]):
-            ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan)
+            ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan, precision)
         elapsed = time.perf_counter() - start
 
-        path = os.path.join(args.out_dir, name + '.csv')
-        write_csv(path, name, xbits, ref, args.seed, reference_note)
+        path = os.path.join(out_dir, name + '.csv')
+        write_csv(path, name, xbits, ref, args.seed, reference_note, precision)
         print('%-5s %6d points  %.1f s  categories: %s'
               % (name, xbits.shape[0], elapsed,
                  ', '.join('%s=%d' % (label, block.shape[0]) for label, block in categories)))

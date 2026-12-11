@@ -22,6 +22,10 @@ a sentence in a README.
 > and `acos` in `ulpgrad/inverse_trig.h`, and `hypot` in `ulpgrad/hypot.h`, with the declared bounds
 > in `ulpgrad/tables.h` and the table in [`docs/error-tables.md`](docs/error-tables.md), both
 > generated from one measurement against a committed golden reference.
+>
+> A `float64` line is opt-in and separate: `ulpgrad::fp64::exp` and `ulpgrad::fp64::log` in
+> `ulpgrad/fp64/`, with their own golden reference, their own measurement and `fp64/tables64.h`. No
+> `float32` header includes it. See [the FP64 line](#fp64-line-opt-in).
 
 ## When to use it
 
@@ -176,6 +180,12 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 | `ulpgrad/silu.h` | `silu` — `x·sigmoid(x)`, the tail scaled once so the subnormal stays tight | done |
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
 | `ulpgrad/pow.h` | `pow`, with the full IEEE special-case table | not built: the one function left in the declared scope, and its table is a milestone of its own |
+| `ulpgrad/fp64/detail/fp64_bits.h` | 64-bit bit casts, `monotone_key64` and `ulp_distance64` (unsigned), `scale_by_pow2` | done, opt-in |
+| `ulpgrad/fp64/detail/coefficients64.h` | binary64 coefficients and the two `exp` thresholds, hex pattern next to each | generated |
+| `ulpgrad/fp64/tables64.h` | `fp64::exp_max_ulp`, `fp64::log_max_ulp`, per-bucket `fp64::ErrorBound` rows | generated |
+| `ulpgrad/fp64/exp.h` | `fp64::exp` — exact Cody-Waite reduction, degree-12 fit of `expm1(r)/r`, one fma for the leading term | done, opt-in |
+| `ulpgrad/fp64/log.h` | `fp64::log` — one reduction, the atanh series, and the quotient's and denominator's residuals paid back in one correction | done, opt-in |
+| `ulpgrad/fp64/pow.h` | `fp64::pow` | not built: the special-case table is bigger than the function, and it is out of M10 |
 
 ## Error table
 
@@ -366,6 +376,55 @@ Two things in that table are the whole project:
   `libdevice expf` and `__expf` collapse to 8.4×10⁶ ULP at `x ≈ -87.34`. `ulpgrad` does not, because
   the final scaling is built on integer bit operations instead of a `mul.f32` that FTZ can flush.
 
+## FP64 line (opt-in)
+
+`ulpgrad::fp64` is a second, separate line in the same repository: `exp` and `log` on `double`, with
+the same method and their own everything — headers under `include/ulpgrad/fp64/`, golden files at 70
+decimal digits in `data/reference64/`, a measurement of their own
+(`tools/measure_bounds_fp64.cpp`) and the generated table `include/ulpgrad/fp64/tables64.h`. No
+`float32` header includes it, and `pow` is **not** part of it: its special-case table is larger than
+the function, and it was left out of the milestone on purpose.
+
+```cpp
+#include <ulpgrad/fp64/exp.h>
+#include <ulpgrad/fp64/log.h>
+
+const double y = ulpgrad::fp64::exp(0.5);   // 1 ULP, declared in fp64/tables64.h
+const double z = ulpgrad::fp64::log(1.0);   // +0
+```
+
+| Function | Max ULP | Exactly rounded | Worst input | vs `libdevice` |
+|---|---:|---:|---|---|
+| `fp64::exp` | **1** | 95.73 % | `0xBFC3310729DA03DC` (-0.1466) | `exp` documented at 2, better |
+| `fp64::log` | **1** | 98.36 % | `0x3FE5921C386CD4A8` (0.6740) | `log` documented at 1, equal |
+
+Measured on 33,525 and 20,677 golden points, the maximum over MSVC 35229 and GCC 15.2.0, and the
+device agrees with the host **bit for bit** on every point of both files (54,202 points, 0 parity
+mismatches, `tests/device/fp64_smoke.cu`). The per-bucket table is in
+[`docs/error-tables.md`](docs/error-tables.md), generated from `data/error-bounds-fp64.json` and
+`data/error-bounds-fp64-gcc.json`; the derived bounds are 1 ULP in every bucket of both functions.
+
+Three things are different at 64 bits, and each is a test:
+
+- **The keys are unsigned.** `monotone_key64` maps `-inf` to `0` and `+inf` to `0xFFE0000000000000`,
+  so the span is 1.8·10¹⁹ positions — more than `INT64_MAX`. A signed key would wrap on one side of
+  zero and a measured bound would come out smaller than the truth without failing anything.
+  `ulp_distance64` returns `std::uint64_t`, and `tests/test_fp64_bits.cpp` asserts the span against
+  `INT64_MAX` explicitly.
+- **`ULPGRAD_FMA` is a float macro.** `std::fmaf` silently demotes a `double`, so the line uses
+  `ULPGRAD_FMA64`, which is `__fma_rn` in the device pass and `std::fma` on the host — one rounding,
+  on both targets.
+- **`-ftz=true` has no counterpart here.** It is a property of the single-precision hardware; the
+  fp64 line is measured with the same flags as everything else, and the FTZ suite is float32 only.
+
+The two algorithms are the float32 ones, one word size up: `exp` reduces with a Cody-Waite split of
+`ln2` whose `hi` has 33 bits so that `k*ln2_hi` and `x - k*ln2_hi` are both exact, then evaluates
+`expm1(r)/r` with a degree-12 fit and folds the leading term into one `fma`. `log` reduces `x` to
+`m ∈ [sqrt(1/2), sqrt(2))` on the bits, evaluates `2 atanh(s)` with `s = t/(2+t)`, and pays back the
+three roundings the series cannot see — the denominator's, the quotient's and their product — in one
+additive correction before the single `fma` that applies `e·ln2`. Both coefficients and thresholds
+are generated: `python experiments/m10_fp64/generate_coefficients64.py`.
+
 ## Benchmarks
 
 RTX 2060 SUPER (sm_75), CUDA 12.6, driver 13.3, 16 Mi floats, 10 warmup + 50 measured iterations,
@@ -431,13 +490,24 @@ Kept because it is the part that shows the work is measured rather than asserted
   `pi/2` are for. The fix is compensation (two-products and exact residuals, folded back), not a
   wider polynomial. The same lesson in a smaller place: rounding `q` from one float32 product is off
   by a whole unit at `|q| = 2^23`, and a wrong `q` does not cost one ULP — it moves `r` by `pi/2`.
+- **The fp64 polynomial was emitted in the wrong order, and the compiler liked it.** `chebyfit`
+  returns the coefficients highest power first; `coefficients64.h` is written ascending to match the
+  float32 table, and the first Horner chain started at the constant instead of at the degree-12 term.
+  It compiled, it looked exactly like the float32 chain next to it, and it measured 2.6·10¹⁵ ULP —
+  the polynomial evaluated a smooth, plausible, completely wrong function. The golden reference
+  caught it in one run, which is the whole argument for measuring against something the code did not
+  produce.
+- **The fp64 `log` correction had the wrong sign and cost 3 ULP instead of 1.** The series evaluates
+  the rounded quotient `s`, the answer is at `t/(2+t)`, and the residual has to be *subtracted*; adding
+  it doubles the error instead of cancelling it. It showed up as 46 % exactly rounded in `[1, 2)` and
+  was found by the measurement, not by reading the formula three times.
 
 Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 [`m0_gpu/REPORT.md`](experiments/m0_gpu/REPORT.md).
 
 ## Quality
 
-- **15 host suites, 164 cases**, runnable without a GPU in well under a second.
+- **19 host suites, 189 cases**, runnable without a GPU in well under a second.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
   questions separately on **every point of the twenty golden files** — 193,441 points, 20
   functions, 3,454,679 comparisons. *Parity*: the device result equals the host result bit for bit,
@@ -447,6 +517,12 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   kernel is told the file's arity, so it never reads a column that was not uploaded. It exits 77
   without a GPU, so CI compiles it anywhere, and the reference directory is a command-line argument
   rather than a compiled-in path.
+- **A second device check for the fp64 line** (`tests/device/fp64_smoke.cu`): its own translation
+  unit, because two binary64 functions compile slower and use more registers than the twenty float32
+  ones, and the line is opt-in. Same two questions: host against device bit for bit, and the device
+  against the 70-digit reference, on all 54,202 points of both files — 108,404 parity comparisons,
+  0 mismatches, 1 ULP on `exp` and `log` against a declared 1. `run.bat` and `run.sh` run it after
+  the float32 check; it exits 77 without a GPU.
 - **A device check for FTZ** (`tests/device/ftz_check.cu`): the same headers compiled `-ftz=false`
   and `-ftz=true` in one process, compared bit for bit on the golden sample and on every float32
   subnormal argument, with the declared bound checked under `-ftz=true`; `atan2` and `hypot` get a
@@ -460,30 +536,37 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - **The declared bound is a test.** `tests/test_exp.cpp` reads the committed golden reference and fails
   if the measured maximum exceeds the number in `tables.h`; `tests/test_table_freshness.cpp` fails if
   the header and either committed measurement disagree. Editing any of them by hand breaks the build.
+  The same pair exists for fp64 (`tests/test_fp64_exp.cpp`, `tests/test_fp64_log.cpp`,
+  `tests/test_fp64_table_freshness.cpp`), against `fp64/tables64.h` and the two
+  `error-bounds-fp64*.json` files.
 - **The declared bound is per compiler, and the table carries the maximum.** `data/error-bounds.json`
   is the MSVC 35229 measurement on Windows x64; `data/error-bounds-gcc.json` is GCC 15.2.0 on Linux
   x64, built with the flags the consumer model uses (`-O3 -march=native -ffp-contract=off`). `tables.h`
   holds the maximum of the two, per function and per bucket, so a consumer is never promised a number
   that holds only on the compiler we happened to run. On the committed sample the two agree at every
   point, which is a measurement and not the mechanism: adding a compiler means committing its
-  measurement next to these two and re-deriving the table from the maximum.
+  measurement next to these two and re-deriving the table from the maximum. The fp64 pair is folded
+  the same way, from `data/error-bounds-fp64.json` and `data/error-bounds-fp64-gcc.json`.
 - The reference is a correctly rounded round-to-nearest-even computation in 40-digit `mpmath` (70 for
   `sin`, `cos`, `sincos`, `atan2`, `asin`, `acos` and `hypot`: angles near an axis are a constant minus
   a small correction, a sum of two squares has to be exact before it is rooted, and 40 digits leave
-  the reference's own rounding visible), with an explicit single rounding to `float32` — not a cast
-  through `double`, which would double round.
+  the reference's own rounding visible; 70 for the fp64 line, whose arguments reach 10³⁰⁸), with an
+  explicit single rounding to `float32` — or to `binary64` for fp64 — not a cast through a wider type,
+  which would double round.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
-  `experiments/m0_gpu/run.bat`, `experiments/m3_fit/`, `tools/gen_table.py`.
+  `experiments/m0_gpu/run.bat`, `experiments/m3_fit/` (both word sizes),
+  `experiments/m10_fp64/`, `tools/gen_table.py`.
 
 ## Limitations
 
 - **The bound is measured, not proven.** `1 ULP` holds on 1,009,863 sample points, roughly one point
   every 6e-5 in the reduced argument. A pathological input sitting on a rounding tie could still reach
   2 ULP. Nothing here is an exhaustive verification, and the README will never claim otherwise.
-- **`float32` is the product; `float64` is a planned, opt-in appendix.** The `float32` headers never
-  include a `float64` tree, and when that tree exists its bounds will live in a table of their own, so
-  the two claims never share a row. `float64` is a separate line with its own milestones, not a change
-  to this one. No `half`, no vector types.
+- **`float32` is the product; `float64` is an opt-in appendix with two functions.** `exp` and `log`
+  are shipped in `ulpgrad/fp64/`, 1 ULP each against a 70-digit golden reference, and nothing else:
+  no `pow`, no `expm1`, no `log1p`, no vectors, and no alpaka adapter for the line (the adapter
+  covers the six `float32` functors only). The bounds live in `fp64/tables64.h`, so the two claims
+  never share a row. No `half`, no vector types.
 - **`erfc` is 3 ULP in the tail, 1 to 2 everywhere else.** The decomposition is measured: two
   roundings build the factor (`P/x` and the `e^{-x^2·lo}` fold) and the exponential spends its own
   ULP, so the tail adds up to three of them. Getting to 2 would need a compensated exponential —
@@ -547,9 +630,16 @@ ulpgrad/
 ├── include/ulpgrad/
 │   ├── alpaka/
 │   │   └── math_impl.h       # opt-in alpaka 3 math implementation, C++20
-│   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FORCE_INLINE
+│   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FMA64, ULPGRAD_FORCE_INLINE
 │   ├── erf.h                 # erf, erfc, one fit per range
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
+│   ├── fp64/
+│   │   ├── exp.h             # fp64::exp, opt-in: exact reduction, degree-12 fit
+│   │   ├── log.h             # fp64::log, opt-in: atanh series with one correction
+│   │   ├── tables64.h        # generated: declared fp64 bounds, readable from code
+│   │   └── detail/
+│   │       ├── coefficients64.h  # generated: binary64 coefficients and thresholds
+│   │       └── fp64_bits.h   # 64-bit key and distance (unsigned), bit casts, scale_by_pow2
 │   ├── gelu.h                # gelu_tanh, the tanh approximation
 │   ├── hypot.h               # hypot, both ends of the range in one formula
 │   ├── inverse_trig.h        # atan2, asin, acos
@@ -566,13 +656,17 @@ ulpgrad/
 ├── cmake/
 │   └── ulpgrad-config.cmake.in
 ├── data/
-│   ├── error-bounds.json     # generated: the MSVC measurement the table is built from
-│   ├── error-bounds-gcc.json # generated: the GCC measurement, same sample
-│   └── reference/            # golden float32 reference: one CSV per function
+│   ├── error-bounds.json     # generated: the MSVC float32 measurement the table is built from
+│   ├── error-bounds-gcc.json # generated: the GCC float32 measurement, same sample
+│   ├── error-bounds-fp64.json     # generated: the fp64 measurement (MSVC)
+│   ├── error-bounds-fp64-gcc.json # generated: the fp64 measurement (GCC)
+│   ├── reference/            # golden float32 reference: one CSV per function
+│   └── reference64/          # golden binary64 reference: one CSV per fp64 function
 ├── docs/
 │   ├── alpaka.md             # alpaka 3 adapter: pin, flags, the run and its output
 │   ├── compiler-parity.md    # GCC x nvcc: the parity run and the product audit
-│   ├── error-tables.md       # generated: the table a human reads
+│   ├── error-tables.md       # generated: the table a human reads, both word sizes
+│   ├── fp64.md               # the fp64 line: keys, method, limits, reproduction
 │   └── ftz.md                # -ftz=true: the measurement, the recipe, the test
 ├── examples/
 │   ├── alpaka/               # the adapter's example: `exp` and `log`, bits printed
@@ -582,8 +676,9 @@ ulpgrad/
 ├── experiments/
 │   ├── m0_exp/               # host measurement: fit, reference, harness, report
 │   ├── m0_gpu/               # device measurement: throughput, ULP, parity, SASS, report
-│   ├── m3_fit/               # one-off tools: golden reference, exp2 coefficient fit
-│   └── m4_transcendental/    # coefficient and magic-constant search for rsqrt and the logs
+│   ├── m3_fit/               # the golden reference for both word sizes, exp2 fit
+│   ├── m4_transcendental/    # coefficient and magic-constant search for rsqrt and the logs
+│   └── m10_fp64/             # binary64 coefficients, thresholds, and the design emulator
 ├── tests/
 │   ├── test_main.cpp
 │   ├── test_config.cpp
@@ -600,17 +695,28 @@ ulpgrad/
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp
 │   ├── test_table_freshness.cpp
+│   ├── test_fp64_bits.cpp    # keys, distances, scaling
+│   ├── test_fp64_exp.cpp     # golden bound and the two thresholds
+│   ├── test_fp64_log.cpp     # golden bound, the branch, the subnormal reduction
+│   ├── test_fp64_table_freshness.cpp
+│   ├── error_bounds_json.h   # one scanner for both freshness suites
 │   └── device/
-│       ├── exp_smoke.cu      # compiles the real headers for sm_75, golden parity + bound
+│       ├── exp_smoke.cu      # compiles the real float32 headers for sm_75, golden parity + bound
+│       ├── fp64_smoke.cu     # the same for the two binary64 functions, own translation unit
 │       ├── ftz_check.cu      # -ftz=true against -ftz=false, golden sample + subnormal sweep
 │       ├── ftz_kernel.h      # the table, included by the two device halves
 │       ├── ftz_off.cu        # the table compiled -ftz=false
 │       ├── ftz_on.cu         # the table compiled -ftz=true
-│       ├── run.bat           # Windows: plain check, or --ftz
+│       ├── run.bat           # Windows: plain check (both word sizes), or --ftz
 │       └── run.sh            # Linux/WSL: the same two modes, consumer host flags
 ├── tools/
-│   ├── measure_bounds.cpp    # runs the library, writes data/error-bounds.json
-│   └── gen_table.py          # JSON -> tables.h + docs/error-tables.md
+│   ├── measure_bounds.cpp    # runs the float32 library, writes data/error-bounds.json
+│   ├── measure_bounds_fp64.cpp    # the same for fp64, writes data/error-bounds-fp64.json
+│   ├── measurement.h         # the statistics of one golden file (float32)
+│   ├── measurement64.h       # the same on binary64 and 64-bit distances
+│   ├── measurement_env.h     # the machine identity both tools write into their JSON
+│   ├── reference_csv.h       # the only reader of schema 2 and schema 3
+│   └── gen_table.py          # JSON -> tables.h, tables64.h and docs/error-tables.md
 ├── experiments/find_toolchain.bat
 ├── .github/workflows/ci.yml
 ├── CMakeLists.txt

@@ -46,6 +46,13 @@ if [[ "$mode" == "plain" ]]; then
             -o "$out/harness_selfcheck" "$here/harness_selfcheck.cu"
         "$out/harness_selfcheck" "$repo/tests/data" || rc=$?
     fi
+    if [[ "$rc" -eq 0 || "$rc" -eq 77 ]]; then
+        # The fp64 line is its own translation unit; data/reference64 is committed
+        # next to the float32 files and is what the device is measured against.
+        nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -o "$out/fp64_smoke" \
+            "$here/fp64_smoke.cu"
+        "$out/fp64_smoke" "$repo/data/reference64" || rc=$?
+    fi
 else
     # Two device translation units, one flag apart, plus the host main.
     nvcc "${nvcc_base[@]}" -ftz=false --compiler-options "$host_flags" -c \

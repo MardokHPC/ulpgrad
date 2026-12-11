@@ -1,0 +1,66 @@
+{
+  "schema": 2,
+  "precision": "float64",
+  "generated_by": "tools/measure_bounds_fp64.cpp",
+  "date": "Dec 10 2026",
+  "machine": {
+    "os": "Windows",
+    "arch": "x64",
+    "cpu": "Intel64 Family 6 Model 158 Stepping 10, GenuineIntel",
+    "compiler": "MSVC 35229"
+  },
+  "functions": [
+    {
+      "name": "exp",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64",
+      "seed": "0x5EED0003",
+      "points": 33525,
+      "measured_points": 33520,
+      "nan_inputs": 5,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0xBFC3310729DA03DC",
+      "exactly_rounded_pct": 95.73,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 11327, "exactly_rounded_pct": 98.19, "worst_input": "0xBFC3310729DA03DC"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 33, "exactly_rounded_pct": 93.94, "worst_input": "0xBFF0A2B23F3BAB72"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 63, "exactly_rounded_pct": 93.65, "worst_input": "0xC00E7F9C1E980FAA"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 122, "exactly_rounded_pct": 95.08, "worst_input": "0xC01FE2804E87B34A"},
+        {"range": "[8, 16)", "max_ulp": 1, "points": 231, "exactly_rounded_pct": 93.07, "worst_input": "0x40226F4703900000"},
+        {"range": "[16, 32)", "max_ulp": 1, "points": 462, "exactly_rounded_pct": 94.81, "worst_input": "0xC03ED8552A93F893"},
+        {"range": "[32, 64)", "max_ulp": 1, "points": 920, "exactly_rounded_pct": 94.78, "worst_input": "0xC04F5D6ABC8DD5EB"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 20362, "exactly_rounded_pct": 94.47, "worst_input": "0xC08625F1A5DA9C17"}
+      ]
+    },
+    {
+      "name": "log",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64",
+      "seed": "0x5EED0003",
+      "points": 20677,
+      "measured_points": 20611,
+      "nan_inputs": 10,
+      "nan_outputs": 56,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0x3FE5921C386CD4A8",
+      "exactly_rounded_pct": 98.36,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 10133, "exactly_rounded_pct": 99.08, "worst_input": "0x3FE5921C386CD4A8"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 4071, "exactly_rounded_pct": 94.08, "worst_input": "0x3FF6E0A59CED89A9"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 5, "exactly_rounded_pct": 100.00, "worst_input": "0x0000000000000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 6, "exactly_rounded_pct": 100.00, "worst_input": "0x0000000000000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 5, "exactly_rounded_pct": 100.00, "worst_input": "0x0000000000000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 7, "exactly_rounded_pct": 100.00, "worst_input": "0x0000000000000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 5, "exactly_rounded_pct": 100.00, "worst_input": "0x0000000000000000"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 6379, "exactly_rounded_pct": 99.95, "worst_input": "0x41170AE0F1A00000"}
+      ]
+    }
+  ]
+}

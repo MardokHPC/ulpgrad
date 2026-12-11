@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8 and M9 sections at the end carry the same two pairs to twenty functions and
-193,441 points.
+M7, M8, M9 and M10 sections at the end carry the same two pairs to twenty float32
+functions and 193,441 points, and the fp64 line to its own two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -232,11 +232,59 @@ is not a bare multiply either: it is `multiply_scaled`, which forms the
 significands in `[1, 4)` and applies the power of two on the bit pattern, so there
 is nothing for the compiler to contract and nothing for `-ftz=true` to flush.
 
+## M10: the fp64 line
+
+The sample is two golden files of its own and 54,202 points since M10 --
+`data/reference64/exp.csv` with 33,525 and `data/reference64/log.csv` with 20,677,
+schema 3, 70 decimal digits -- and the same two pairs were run on it, through their
+own device check (`tests/device/fp64_smoke.cu`, a separate translation unit: two
+binary64 functions are not worth compiling into the run every float32 function pays
+for):
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 54,202 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 54,202 points |
+
+Both functions run on both files, so each pair is 108,404 bit comparisons. The two
+CPU compilers were also compared **directly against each other**: every result
+pattern of both files dumped from a `/O2` MSVC build and from a GCC build with the
+consumer flags, then compared line by line -- 108,404 patterns, none different. (The
+two runs write the same patterns with different line endings, an artefact of writing
+text from two systems: the comparison is on the pattern, and normalising the line
+endings is the whole of it.)
+The two committed measurements are identical per record again -- `max_ulp`, every
+bucket, every `worst_input`, `exactly_rounded_pct` -- with `exp` at 1 ULP at
+`0xBFC3310729DA03DC` (-0.1466) and `log` at 1 ULP at `0x3FE5921C386CD4A8` (0.6740),
+on both compilers. Device pairs taken on 2026-12-10, the host-against-host dump on
+2026-12-11.
+
+Why the pair holds at 64 bits: the chain is built only from operations that are
+correctly rounded on both targets -- `fma` (one rounding, `__fma_rn` on the device,
+`std::fma` on the host), division, `rint`, and single multiplies and additions
+under IEEE with `-ffp-contract=off` on the host -- and no `float` intermediate is in
+the way. Four `*` operators on `double` live in the two headers, and one of them is
+exact:
+
+| site | product | why it is not `ULPGRAD_FMA64` |
+|---|---|---|
+| `fp64/exp.h:27` | `x * inv_ln2` | it feeds `rint`, so there is no addend to contract it into; the product has to be the rounded one, because `k` is its nearest integer, and both compilers emit the same single multiply |
+| `fp64/log.h:55` | `s * s` | an operand of every `fma` in the Horner chain, never an addend: it has to be materialised, and the polynomial is fitted in `z = s·s`, so the rounded product is the intended one |
+| `fp64/log.h:71` | `two_s * z` | first operand of `ULPGRAD_FMA64(two_s * z, p, 0.0)`: the fusion is already explicit and the product is a value the compiler cannot fold into an add |
+| `fp64/log.h:75` | `2.0 * (...)` | exact: a power of two, an exponent-field move, nothing for a compiler to round differently |
+
+The divisions in `log.h` (`t / h` and the two in the correction) are correctly
+rounded on both sides and a division does not contract. `-ftz=true` is not part of
+this table: it is single-precision hardware, so the fp64 line is measured once, with
+the flags above, and [`ftz.md`](ftz.md) stays a float32 document.
+
 ## What this does not prove
 
 - **The sample, not the domain.** 193,441 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
-  argument here rules it out; the same sentence applies to the bound itself.
+  argument here rules it out; the same sentence applies to the bound itself. The
+  fp64 row is 54,202 points of its own files: it says nothing about the float32
+  sample, and the float32 rows say nothing about binary64.
 - **One CPU.** `-march=native` on an i7-8700K means FMA3 present and AVX-512
   absent. Another microarchitecture is another build, and its effects are
   measurable but not guaranteed from here.
