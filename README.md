@@ -21,7 +21,7 @@ claim is a test rather than a sentence in a README.
 table. No `float32` header includes it, and it is two functions on a second word size, not a second
 library: [the FP64 line](#fp64-line-opt-in) says the rest.
 
-> **Status: v0.6.3.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
+> **Status: v0.6.4.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
 > `log`, `log2` and `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in
 > `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf`
 > with its complement `erfc` in `ulpgrad/erf.h`, `sin`, `cos` and `sincos` in `ulpgrad/trig.h`,
@@ -193,7 +193,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.6.3)
+    GIT_TAG v0.6.4)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
@@ -500,7 +500,7 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   `error-bounds-fp64*.json` files.
 - **The declared bound is per compiler, and the table carries the maximum.** `data/error-bounds.json`
   is the MSVC 35229 measurement on Windows x64; `data/error-bounds-gcc.json` is GCC 15.2.0 on Linux
-  x64, built with the flags the consumer model uses (`-O3 -march=native -ffp-contract=off`). `tables.h`
+  x64, built with the flags a consumer build uses (`-O3 -march=native -ffp-contract=off`). `tables.h`
   holds the maximum of the two, per function and per bucket, so a consumer is never promised a number
   that holds only on the compiler we happened to run. On the committed sample the two agree at every
   point, which is a measurement and not the mechanism: adding a compiler means committing its

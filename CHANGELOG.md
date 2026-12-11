@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.4] - 2026-12-12
+
+- Documentation, not code: no function changed and no declared bound moved.
+
 ## [0.6.3] - 2026-12-12
 
 - Documentation, not code: `include/` is untouched, no function changed and no declared bound moved.

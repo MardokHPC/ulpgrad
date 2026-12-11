@@ -27,7 +27,7 @@ number of whichever one ran last.
 Flags of each run, because a bound is only reproducible with them:
 
 - **MSVC**: Release settings of `CMakeLists.txt` (`/O2`, x64 without FMA in the ISA).
-- **GCC**: `-DCMAKE_CXX_FLAGS="-O3 -march=native -ffp-contract=off"`, the flags the consumer model compiles with.
+- **GCC**: `-DCMAKE_CXX_FLAGS="-O3 -march=native -ffp-contract=off"`, the flags a consumer build compiles with.
 
 The ULP distance is computed on the monotone integer image of the bit
 pattern (`ulp_distance` in `include/ulpgrad/detail/bits.h`), so `+0` and
