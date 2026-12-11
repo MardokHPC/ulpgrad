@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.1] - 2026-12-11
+
+- Documentation, not code: no function changed, no declared bound moved, and the twenty float32 and
+  the two float64 bounds are the 0.6.0 numbers. The README now says what the library is — `float32` is
+  the product, twenty functions, and `float64` is an opt-in line of two — its minimal example carries
+  every function once, "When to use it" is no longer a paragraph about `exp`, and a new opt-in section
+  on the alpaka adapter says what it is, what it does not do and how to turn it on.
+- The per-function notes moved from the README to `docs/functions.md`: where each bound is spent,
+  which input decides it, and the worst inputs, one section per function. The README keeps a short
+  index into them and the comparison table, so the page is an entrance and not a paper.
+- Two figures quoted wrong are corrected against the committed tables: `tanh`'s worst input is
+  `-0.5073` (`0xBF01DF0C`), not -0.5068, and `fp64::exp`'s is `-0.1499` (`0xBFC3310729DA03DC`), not
+  -0.1466, in the README and in `docs/compiler-parity.md`. A `gelu_tanh` count (1,065 of 41.9 million
+  floats) that no committed artifact supports is gone; the point it supported stays in the text.
+
 ## [0.6.0] - 2026-12-11
 
 - `sin`, `cos` and `sincos` at 1 ULP each, with a two-stage reduction: a compensated Cody-Waite
