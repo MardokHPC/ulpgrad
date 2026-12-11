@@ -31,6 +31,7 @@ measured against this one.
 | `include/ulpgrad/alpaka/math_impl.h` | compiles and dispatches to ulpgrad, on the host and in device code |
 | `examples/alpaka/` | compiles and runs, CPU backend and CUDA backend, on WSL2 |
 | CPU backend run | green: `api Host, device Cpu, executor CpuSerial`, 8/8 wiring checks |
+| CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
 | CUDA backend run | green: `api Cuda, device NvidiaGpu, executor GpuCuda`, 8/8 wiring checks |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
@@ -84,10 +85,16 @@ Flags the example sets on its own, with the reason:
 | Flag | Why |
 |---|---|
 | `alpaka_DEP_CUDA=ON\|OFF` | the only switch that decides whether the CUDA backend is compiled in |
-| `alpaka_DEP_OMP=OFF` | the CPU backend used here is `exec::cpuSerial`; with an MSVC host compiler alpaka passes `-Xcompiler -fopenmp` to nvcc and `cl.exe` rejects it |
-| `alpaka_DEP_TBB=OFF` | not needed, and off is alpaka's default anyway |
+| `ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=OFF` | sets `alpaka_DEP_OMP`; the default keeps the CPU side at `exec::cpuSerial`, because with an MSVC host compiler alpaka passes `-Xcompiler -fopenmp` to nvcc and `cl.exe` rejects it |
+| `ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=OFF` | sets `alpaka_DEP_TBB`; not needed for the default run, and off is alpaka's default anyway |
 | `CMAKE_CUDA_ARCHITECTURES=native` | the default in `run.bat`; one machine, one GPU. On Linux pass `75` explicitly |
 | `EXCLUDE_FROM_ALL` on the alpaka FetchContent | keeps alpaka's headers out of this project's install tree |
+
+On a Linux host compiler the two executor options can be turned on with
+`-DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON`: the existing
+example then runs its two functions under every enabled executor, and
+`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares all twenty functions bit
+for bit across them. `docs/portability.md` has that run and its numbers.
 
 ## What it proves
 

@@ -106,9 +106,22 @@ jobs:
         run: nvcc --version
 
       - name: Compile the public headers as device code
-        run: >
-          nvcc -arch=sm_70 -std=c++17 -O2 -I include
-          -o build_exp_smoke tests/device/exp_smoke.cu
+        # All four device suites, at the architecture run.bat uses. Three of them
+        # are compile-only; exp_smoke is linked so the next step still has its binary.
+        run: |
+          set -e
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools \
+            -o build_exp_smoke tests/device/exp_smoke.cu
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools \
+            -c tests/device/harness_selfcheck.cu -o build_harness_selfcheck.o
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools \
+            -c tests/device/fp64_smoke.cu -o build_fp64_smoke.o
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools -ftz=false \
+            -c tests/device/ftz_off.cu -o build_ftz_off.o
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools -ftz=true \
+            -c tests/device/ftz_on.cu -o build_ftz_on.o
+          nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools \
+            -c tests/device/ftz_check.cu -o build_ftz_check.o
 
       - name: Run the device check (skips without a GPU)
         # Exit code 77 is the suite's "no device" answer, the same convention the

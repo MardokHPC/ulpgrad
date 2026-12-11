@@ -1,0 +1,254 @@
+# Portability of the device checks
+
+Where the device translation units compile, what a newer toolkit would add, and whether
+the alpaka example can prove bit parity on CPU executors. Every number here was measured
+on one machine on 2026-12-11, and nothing in this page was estimated. The Windows, clang
+and alpaka runs were taken on a worktree of `b055998`; the 12.8 rows were taken after the
+rebase onto `4162139`. The only library change between the two is a five-line guard in
+`silu.h`, which no matrix or executor measurement depends on.
+The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
+`harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
+translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
+it. The binaries were compiled, not run: no GPU was used for this page.
+
+## Machine and toolchains
+
+| Item | Windows | WSL2 Ubuntu |
+|---|---|---|
+| CPU | Intel i7-8700K, 12 logical CPUs | same, 12 |
+| OS | Windows, native filesystem | Ubuntu 26.04.1 LTS, kernel 6.18.58.1-microsoft-standard-WSL2 |
+| Host compiler | MSVC 19.44.35229 (VS 2022 BuildTools, chosen by `find_toolchain.bat`) | GCC 15.2.0 |
+| CUDA toolkit used | 12.6.20 (installed: 12.1.66, 12.4.131, 12.6.20) | 12.4.131, Ubuntu's `nvidia-cuda-toolkit` |
+| CMake / ninja | not used here | 4.2.3 / 1.13.2 |
+| GPU | RTX 2060 SUPER 8 GiB, driver 610.88, sm_75 | same card through the Windows driver |
+
+`find_toolchain.bat` walks toolkit versions newest-first, so 12.6 wins here; the 12.4 and
+12.1 entries are listed because they were probed too: 12.4 builds the same TU, 12.1 does
+not.
+
+## Compile matrix, zero GPU
+
+Method: one `nvcc` invocation per suite and link,
+`-arch=sm_XX -std=c++17 -O2 -cudart=static -I include -I tools`, wall clock taken around
+the whole process. The table is a second pass on a warm filesystem cache: the first row of
+the first pass (`exp_smoke`, `sm_75`) took 7.92 s and the same row warm took 5.69 s and
+6.15 s in two later passes, so treat a cell as ±0.5 s. Every cell below is exit code 0.
+
+| arch | exp_smoke | harness_selfcheck | fp64_smoke | ftz_check (3 compiles + link) | all four |
+|---|---|---|---|---|---|
+| sm_75 | 6.15 | 5.29 | 5.13 | 15.00 | 31.57 |
+| sm_80 | 5.72 | 5.98 | 6.07 | 14.57 | 32.34 |
+| sm_86 | 6.03 | 5.29 | 5.27 | 15.38 | 31.97 |
+| sm_89 | 6.12 | 5.37 | 5.36 | 15.63 | 33.12 |
+| sm_90 | 6.17 | 5.75 | 5.38 | 15.98 | 33.40 |
+
+The `ftz_check` column is the sum of `ftz_off` (`-ftz=false`), `ftz_on` (`-ftz=true`),
+the host-side `ftz_check.cu`, and the final link. Measured per piece for `sm_75`:
+3.23 + 3.85 + 5.92 + 2.00.
+
+Two neighbouring data points, measured the same way:
+
+| case | seconds | note |
+|---|---|---|
+| `exp_smoke`, `sm_70`, nvcc 12.6 | 6.26 | the architecture CI builds, with a newer toolkit |
+| `exp_smoke`, `sm_75`, nvcc 12.4.131 | 7.87 | first use of 12.4 in the session; it compiles the same TU |
+| `exp_smoke`, `sm_75`, nvcc 12.1.66 | 4.22 | fails, see below |
+
+## Which toolkit each architecture needs
+
+`nvcc --list-gpu-arch` measured on this machine, verbatim: 12.6.20 lists
+`compute_50 compute_52 compute_53 compute_60 compute_61 compute_62 compute_70 compute_72
+compute_75 compute_80 compute_86 compute_87 compute_89 compute_90`; 12.4.131 lists the
+same. Neither knows a Blackwell target, and the compiler says so:
+
+```text
+nvcc fatal   : Value 'sm_100' is not defined for option 'gpu-architecture'
+nvcc fatal   : Value 'sm_103' is not defined for option 'gpu-architecture'
+nvcc fatal   : Value 'sm_120' is not defined for option 'gpu-architecture'
+```
+
+| arch | compiled here | minimum toolkit (NVIDIA release notes) |
+|---|---|---|
+| sm_75, sm_80, sm_86, sm_89, sm_90 | yes, 12.4 and 12.6 | every installed toolkit accepts them |
+| sm_100 | yes, 12.8 (compile-only, no device) | CUDA 12.8 added SM_100 and SM_101 |
+| sm_101 | not tested | CUDA 12.8 added SM_100 and SM_101 |
+| sm_120 | yes, 12.8 (compile-only, no device) | CUDA 12.8 added SM_120 |
+| sm_103, sm_121 | no | CUDA 12.9 added SM_103 and SM_121 |
+
+CUDA 13.0 removes offline compilation below compute capability 7.5 (NVIDIA's
+architecture-support note, August 2025): `sm_75` survives into 13.x, `sm_70` does not.
+That is why the CI compile step below runs at `sm_75` and not at the older target.
+
+Weight, measured as HTTP `Content-Length` on the NVIDIA download server on the same day:
+
+| artifact | bytes | GiB |
+|---|---|---|
+| CUDA 12.8.0 Windows installer | 3,383,388,152 | 3.15 |
+| CUDA 12.9.0 Windows installer | 3,556,838,488 | 3.31 |
+| CUDA 12.8.0 Linux runfile | 5,412,604,598 | 5.04 |
+| CUDA 12.9.0 Linux runfile | 5,839,691,742 | 5.44 |
+
+For WSL2 the compiler subset alone is enough for these four suites. The package closure
+measured from NVIDIA's `wsl-ubuntu` index is 328 MiB installed: `cuda-nvcc-12-8` 170 MiB,
+`cuda-nvvm-12-8` 136 MiB, `cuda-cccl-12-8` 12 MiB, `cuda-cudart-dev-12-8` 7.7 MiB,
+`cuda-cudart-12-8` 0.8 MiB, and `cuda-crt-12-8` plus `cuda-driver-dev-12-8` under 1 MiB
+together. The 12.8 packages live in NVIDIA's `wsl-ubuntu` repo; the `ubuntu2604` repo
+configured on this machine carries 13.x only. No driver change is needed: 12.8 asks for
+driver branch 570 or newer and 12.9 for 575 or newer, and this machine runs 610.88.
+12.8 was not installed: it was extracted without root, see below. 12.9 remains a
+decision, not a build step.
+
+The host-compiler pairing is the other half. CUDA 12.1 with MSVC 19.44 fails before it
+reaches the code, with `host_config.h` refusing the Visual Studio version, and with
+`--allow-unsupported-compiler` it dies in the STL instead:
+
+```text
+...\include\yvals_core.h(902): error: static assertion failed with
+"error STL1002: Unexpected compiler version, expected CUDA 12.4 or newer."
+```
+
+CUDA 12.4 is therefore the floor with a current MSVC, which is what `find_toolchain.bat`
+already encodes.
+
+### CUDA 12.8 without root
+
+The 12.8 packages were fetched over plain HTTP from the `wsl-ubuntu` index and unpacked
+with `dpkg -x` under `~/.local/cuda-12.8`; nothing on the system changed and no root was
+asked. Seven packages: `cuda-nvcc-12-8`, `cuda-nvvm-12-8`, `cuda-crt-12-8`,
+`cuda-cudart-dev-12-8`, `cuda-cudart-12-8`, `cuda-cccl-12-8`, `cuda-driver-dev-12-8`.
+The unpacked tree is 330 MiB, the seven `.deb` files 79 MiB, the index's installed-size
+sum 328 MiB. No apt, no keyring, no `sources.list`.
+
+The compiler runs from the extraction unchanged: `~/.local/cuda-12.8/usr/local/cuda-12.8/bin/nvcc`
+answers `12.8.93` and its `--list-gpu-arch` ends at `compute_120`, with `compute_103`
+absent. Two host-pass flags were needed, both on the command line, neither patching the
+extraction:
+
+- `-ccbin /usr/bin/g++-13`: the default GCC 15 is refused by `host_config.h` ("gcc
+  versions later than 14 are not supported"); GCC 13.4 passes the check with no override.
+- `-Xcompiler -U_GNU_SOURCE -Xcompiler -D_POSIX_C_SOURCE=200809L`: glibc 2.43 declares the
+  C23 `cospi`, `sinpi` and `rsqrt` with `noexcept`, CUDA 12.8 declares them without, and
+  the two exception specifications collide in every TU that includes the CUDA runtime
+  headers. Undefining `_GNU_SOURCE` hides the glibc declarations; adding `_POSIX_C_SOURCE`
+  keeps the POSIX ones libstdc++ needs (`pthread_mutex_timedlock`,
+  `PTHREAD_MUTEX_RECURSIVE`). No header was patched and no `LD_LIBRARY_PATH` was set.
+
+| arch | exp_smoke | harness_selfcheck | fp64_smoke | ftz_check (3 compiles + link) | all four |
+|---|---|---|---|---|---|
+| sm_100 | 3.45 | 2.45 | 2.27 | 5.76 | 13.93 |
+| sm_120 | 3.49 | 2.46 | 2.27 | 5.74 | 13.96 |
+
+`sm_103` is not a 12.8 target: the compiler answers `nvcc fatal : Unsupported gpu
+architecture 'sm_103'`, so that row stays open for 12.9. Everything above is compile-only,
+and these seconds are not comparable with the Windows table: different OS, different host
+compiler (GCC 13.4 against MSVC 19.44), different filesystem.
+
+## CI and the local script
+
+`tests/device/run.bat` builds `sm_75`. `.github/workflows/ci.yml` used to build only
+`exp_smoke` at `sm_70` with CUDA 11.8; it now builds all four suites at `sm_75`, with
+`exp_smoke` linked because the next step runs its binary, and the other five translation
+units compiled to objects. CUDA 11.8 accepts `sm_75`, so the job's toolkit did not move.
+
+The remaining gap is a device. CI still never runs a binary (the run step exits 77), so
+the bound in `data/error-bounds.json` is a device measurement at `sm_75` that CI
+recompiles but never re-derives.
+
+## clang++ in CUDA mode
+
+On Windows there is no clang to test: `clang` is not on `PATH`, and the usual install
+locations (`C:\Program Files\LLVM`, Visual Studio's bundled `Llvm`) do not exist.
+
+In WSL2, clang 21.1.8 is present and compiles all six device translation units for all
+five architectures, with one warning on every call (`CUDA version 12.4 is only partially
+supported`). It cannot link them: clang's CUDA driver ends in `clang-linker-wrapper`, and
+the clang-21 package installed here does not ship it (`/usr/lib/llvm-21/bin` has no such
+binary, and it is not on `PATH`), so the link fails with `unable to execute command:
+posix_spawn failed: No such file or directory`. The matrix below is compile-only (`-c`),
+which is what CI uses anyway.
+
+Flag spelling differs: nvcc's `-ftz=true` is clang's `-fgpu-flush-denormals-to-zero`, and
+clang's default matches `-ftz=false`. Compiling `ftz_on.cu` with `--ftz=true` is rejected
+as an unknown argument, in 0.16 s.
+
+| arch | exp_smoke | harness_selfcheck | fp64_smoke | ftz_check (3 compiles, no link) | all four |
+|---|---|---|---|---|---|
+| sm_75 | 4.22 | 3.44 | 3.35 | 8.53 | 19.54 |
+| sm_80 | 4.85 | 4.02 | 3.52 | 8.32 | 20.71 |
+| sm_86 | 4.16 | 3.69 | 3.62 | 8.42 | 19.89 |
+| sm_89 | 4.24 | 3.36 | 3.25 | 8.58 | 19.43 |
+| sm_90 | 4.16 | 3.47 | 3.34 | 9.00 | 19.97 |
+
+These seconds are not comparable to the nvcc table: the clang run reads the sources
+through `/mnt/c` and stops at the object file. They say the headers are clang-clean, not
+that clang is faster.
+
+## alpaka on CPU executors
+
+The example was built in WSL2 on the same tree, CUDA language off, OpenMP and TBB on:
+
+```bash
+cmake -S examples/alpaka -B build-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA=OFF \
+      -DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON \
+      -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON
+cmake --build build-cpu
+```
+
+alpaka 3.1.0 (the pinned `f008697`), OpenMP 4.5 from GCC 15.2, oneTBB 2022.3.0. The two
+executor dependencies are now CMake options, default `OFF`, so the Windows default and
+`docs/alpaka.md` remain true: with a Windows host compiler alpaka hands `-fopenmp` to
+nvcc and `cl.exe` rejects it.
+
+Two binaries ran:
+
+- `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
+  prints, per executor, the same `exp` / `log` bit table and the four wiring counters.
+  `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each answer 8/8 on all four counters,
+  and the `ulpgrad` bit patterns are identical across the three. Wall under 0.01 s.
+- `ulpgrad_alpaka_all_functions` (new, `src/all_functions.cpp`) runs all twenty public
+  `float` functions in one kernel. Twenty-one numbers per point (`sincos` carries two),
+  65,536 points per output, 1,376,256 float values per executor, compared bit for bit
+  against the `CpuSerial` executor and against the same twenty calls in a plain host loop.
+  The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
+  infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit
+  patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`. The target
+  compiles with `-ffp-contract=off`, so a contraction difference cannot pass for an
+  executor difference.
+
+| executor | points per output | values compared | mismatches vs CpuSerial | mismatches vs scalar loop | kernel ms, median of 3 runs | range |
+|---|---|---|---|---|---|---|
+| CpuOmpBlocks | 65,536 | 1,376,256 | 0 | 0 | 9.57 | 8.46–9.92 |
+| CpuTbbBlocks | 65,536 | 1,376,256 | 0 | 0 | 5.16 | 5.15–5.20 |
+| CpuSerial | 65,536 | 1,376,256 | 0 | 0 | 21.85 | 21.59–22.08 |
+
+`bit parity across 3 enabled CPU executor(s): PASS`, program wall 0.08 s. That is the
+claim: the parallel executors do not change a single bit, NaN payloads and subnormals
+included, and the numbers are the same ones the scalar loop produces.
+
+## What is not verifiable on this machine
+
+- **No Ampere, Ada or Hopper device.** `sm_80`–`sm_90` are compile-only; the runtime
+  bound remains measured at `sm_75` only.
+- **No Blackwell device.** 12.8 compiles `sm_100` and `sm_120` from a user extraction,
+  but no binary was run, and `sm_103` is not even a 12.8 target.
+- **No clang on Windows** and **no `clang-linker-wrapper` in WSL**, so clang parity is
+  object-code-only, and no clang-built binary was executed.
+- **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
+  lines are exercised here with 12.6 at the same `sm_75`.
+- **MSVC 14.51 (VS 18) is not tested.** `find_toolchain.bat` pins VS 2022 by path; the
+  newer toolset is known to crash nvcc 12.6's `cudafe++`, and nothing here rechecks it.
+- **alpaka on Windows** is blocked inside alpaka (`docs/alpaka.md`), and this page did
+  not retest it. The CPU executor run is Linux/GCC only; MSVC + OpenMP is exactly the
+  pairing the example avoids.
+- **No device binary was run**, so nothing here says anything about the ULP bounds at
+  run time on any architecture; that number still lives in `data/error-bounds.json`.
+
+## What this page needed
+
+New files: `docs/portability.md`, `examples/alpaka/src/all_functions.cpp`. Changed:
+`examples/alpaka/CMakeLists.txt`, which gains the two executor options (default `OFF`)
+and the `ulpgrad_alpaka_all_functions` target; `docs/alpaka.md`, whose flags table and
+status row now name the options; `.github/workflows/ci.yml`, whose device compile step
+builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
+`AGENTS.md`.

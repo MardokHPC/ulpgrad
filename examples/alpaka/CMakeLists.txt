@@ -40,11 +40,12 @@ set(alpaka_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(alpaka_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(alpaka_HEADERCHECKS OFF CACHE BOOL "" FORCE)
 set(alpaka_CLANG_TIDY OFF CACHE BOOL "" FORCE)
-# OpenMP is only needed by the OpenMP executors; the CPU backend used here is
-# CpuSerial, and with an MSVC host compiler alpaka hands -fopenmp to nvcc, which
-# cl.exe rejects.
-set(alpaka_DEP_OMP OFF CACHE BOOL "" FORCE)
-set(alpaka_DEP_TBB OFF CACHE BOOL "" FORCE)
+# cpuOmpBlocks and cpuTbbBlocks are opt-in: with an MSVC host compiler alpaka
+# hands -fopenmp to nvcc and cl.exe rejects it, so Windows stays CpuSerial-only.
+option(ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP "Build alpaka's cpuOmpBlocks executor" OFF)
+option(ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB "Build alpaka's cpuTbbBlocks executor" OFF)
+set(alpaka_DEP_OMP ${ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP} CACHE BOOL "" FORCE)
+set(alpaka_DEP_TBB ${ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB} CACHE BOOL "" FORCE)
 set(alpaka_DEP_HIP OFF CACHE BOOL "" FORCE)
 set(alpaka_DEP_ONEAPI OFF CACHE BOOL "" FORCE)
 if(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA)
@@ -79,6 +80,15 @@ target_link_libraries(ulpgrad_alpaka_example PRIVATE alpaka::alpaka ulpgrad::ulp
 # Turns the sources into CUDA-language translation units when alpaka::cuda is
 # linked, and defines the finalize guard the headers check for.
 alpaka_finalize(ulpgrad_alpaka_example)
+
+# Host-only parity target: all twenty functions under every enabled CPU executor.
+add_executable(ulpgrad_alpaka_all_functions src/all_functions.cpp)
+target_link_libraries(ulpgrad_alpaka_all_functions PRIVATE alpaka::alpaka ulpgrad::ulpgrad)
+# alpaka refuses a target that linked it without this call, even a host-only one.
+alpaka_finalize(ulpgrad_alpaka_all_functions)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(ulpgrad_alpaka_all_functions PRIVATE -ffp-contract=off)
+endif()
 
 message(STATUS "ulpgrad alpaka example: alpaka ${_alpaka_sha}")
 message(STATUS "ulpgrad alpaka example: CUDA backend ${ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA}")
