@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.6.2] - 2026-12-11
+
+- `asin` and `atan2` are inside their bound under `-ftz=true` on `sm_100` and `sm_120`, where they were
+  not: `ftz_check` on Blackwell failed with 249 points outside the bound, `atan2` 159 of them
+  (`y=0x803DB06C x=0x3F0345DE` answered `0x80000000` where `-ftz=false` gives `0x80784D5E`) and `asin`
+  returning `-0` for the smallest negative subnormal. The arithmetic was right; the codegen was not.
+  nvcc 12.8 canonicalises `bits ^ 0x80000000u` into `neg.ftz.f32` for those two architectures, and
+  that instruction flushes a subnormal operand. `detail::negate` now writes the xor as inline ptx under
+  `__CUDA_ARCH__`, where no later pass can fold it back into a float negate; the host path keeps the
+  plain xor. Seven lines in `include/ulpgrad/detail/bits.h`, no coefficient, no golden file, and
+  `sm_75` to `sm_90` answer the same bits before and after.
+- Two bugs in `silu`'s tail guard, one line of header: `exp_times` cast `x * inv_ln2` to `int`, which
+  is undefined for `-1e30` and `-FLT_MAX`, and the early return handed back `+0` where the result is
+  `-0`. `silu.h` decides on the bits before that cast and returns the signed zero. The ULP metric
+  cannot see the sign, so no bound moved: `silu` re-measured at 2 ULP on MSVC 14.44, GCC 15.2.0 and
+  the device (161,463 points, 0 mismatch), and `data/error-bounds.json` is byte-identical.
+- The documents quote the runs instead of each other. The count is 3,131,753 parity comparisons and
+  202,969 bound comparisons per architecture, the `libdevice` column reads NVIDIA's appendix and is
+  marked as documented rather than measured, and `docs/portability.md` gains the seven architectures —
+  `sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100`, `sm_120` — each built and run on a real GPU,
+  four device suites per row, replacing every "compile-only, no GPU" sentence the runs made false.
+- `tools/modal_device_check.py` and `data/modal-device-check.{md,json}` are that run: one container per
+  architecture, `exp_smoke`, `harness_selfcheck`, `fp64_smoke` and `ftz_check` on real hardware, host
+  against device bit for bit. It found the Blackwell sign flush on its first pass, which no host suite
+  and no `sm_75` device run could have.
+- CI compiles all four device suites at `sm_75` instead of `exp_smoke` alone, so a header that only
+  fails to compile as device code is caught before a card is; `actions/upload-artifact@v7` replaces
+  `v5` for the Node 24 runtime.
+- Twenty `float32` functions and two `float64` ones, and every declared bound is the 0.6.0 number: this
+  release changes documentation, a tail guard and one seven-line bit flip, not a measurement.
+
 ## [0.6.1] - 2026-12-11
 
 - Documentation, not code: no function changed, no declared bound moved, and the twenty float32 and

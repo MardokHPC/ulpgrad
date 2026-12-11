@@ -21,7 +21,7 @@ claim is a test rather than a sentence in a README.
 table. No `float32` header includes it, and it is two functions on a second word size, not a second
 library: [the FP64 line](#fp64-line-opt-in) says the rest.
 
-> **Status: v0.6.1.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
+> **Status: v0.6.2.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
 > `log`, `log2` and `log1p` in `ulpgrad/log.h`, `tanh` in `ulpgrad/tanh.h`, `sigmoid` and `silu` in
 > `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf`
 > with its complement `erfc` in `ulpgrad/erf.h`, `sin`, `cos` and `sincos` in `ulpgrad/trig.h`,
@@ -172,7 +172,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.6.1)
+    GIT_TAG v0.6.2)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
