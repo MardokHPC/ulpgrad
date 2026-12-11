@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.6.3] - 2026-12-12
+
+- Documentation, not code: `include/` is untouched, no function changed and no declared bound moved.
+  The twenty `float32` and two `float64` bounds are the 0.6.2 numbers.
+- The minimal example is now a file the build tests. `examples/minimal.cpp` is the block the README
+  quotes, with the arguments declared and the calls inside a function, and CI compiles and runs it on
+  Windows and Linux with warnings fatal (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`). The block it
+  replaced did not compile: undeclared names and statements at namespace scope. The file is an opt-in
+  CMake target (`ULPGRAD_BUILD_EXAMPLES`, off by default) and the host CI job turns it on, so `ctest`
+  runs it; `tools/check_release.py` fails if the page and the file ever disagree again.
+- The README says where the check has run. A table of seven architectures, Turing through Blackwell,
+  with the same 3,131,753 parity and 202,969 bound comparisons on every row; and the Limitations
+  section now separates the hardware the bounds were measured on (`sm_75`) from the hardware the
+  check was run on, and names what is still unverified: AMD and Intel, `sm_103`, clang, CUDA 11.8.
+- Figures corrected against the artifact that produces them, or removed where no artifact exists: the
+  claim about CUDA 13.x and `sincosf` is gone, the case count is 190, the `ctest` time is the measured
+  one, the M0 table names the `-ftz=false` build next to its exactly-rounded column, `ftz_check`
+  counts eighteen one-argument golden files, and the fp64 paragraph names the schema it reads (3)
+  apart from the JSON it writes (2). Three figures with no committed measurement behind them — 228,
+  18,351 and 885 ULP — are gone from the prose; this changelog keeps the one it quoted in its own
+  history.
+- `tools/check_release.py` checks five things beyond the version: the README's suite and case counts
+  against the build, every name in the README's structure tree against the tree, the README's minimal
+  example against `examples/minimal.cpp`, the key numbers against the golden files and the
+  measurements, and a guard that fails on a path of this machine in any tracked file — read from the
+  working tree, so a staged file is caught before it is committed.
+
 ## [0.6.2] - 2026-12-11
 
 - `asin` and `atan2` are inside their bound under `-ftz=true` on `sm_100` and `sm_120`, where they were
