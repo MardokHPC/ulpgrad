@@ -62,7 +62,7 @@ rounding.
 | Build system | CMake 3.18+ |
 | GPU (optional) | CUDA 11.8+ on Linux; **CUDA 12.4+ on Windows**, because MSVC 14.44's STL headers refuse older CUDA with `STL1002` and `--allow-unsupported-compiler` does not bypass a guard that lives in the STL. The tests never need a GPU |
 | Dependencies | none at link time; GoogleTest is fetched only when `ULPGRAD_BUILD_TESTS=ON` |
-| alpaka adapter (optional) | C++20, CMake 3.25+, CUDA 12.4+ for the GPU half; `ULPGRAD_BUILD_ALPAKA` is `OFF` by default and the core needs none of it — see [`docs/alpaka.md`](docs/alpaka.md) |
+| alpaka adapter (optional) | C++20, CMake 3.28+, CUDA 12.4+ for the GPU half; `ULPGRAD_BUILD_ALPAKA` is `OFF` by default and the core needs none of it — see [`docs/alpaka.md`](docs/alpaka.md) |
 
 ## Quickstart
 
@@ -217,7 +217,7 @@ It specializes alpaka's internal math functors for `float` — `Exp`, `Log`, `Lo
 `Erf` — and stops there: `alpaka::math::exp(float)` is dispatched by a trait of alpaka on an api type
 of alpaka, which an adapter may not specialize, so the other fourteen functions are called directly,
 as `ulpgrad::sin` or `ulpgrad::hypot`. It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake
-3.25+), while the core stays C++17, CMake 3.18 and free of any alpaka header. `examples/alpaka/` is
+3.28+), while the core stays C++17, CMake 3.18 and free of any alpaka header. `examples/alpaka/` is
 the runnable proof on the CPU and CUDA backends; [`docs/alpaka.md`](docs/alpaka.md) has the pinned
 commit, the flags and the measured output.
 
@@ -729,9 +729,15 @@ ulpgrad/
 ├── .github/workflows/ci.yml
 ├── CMakeLists.txt
 ├── .clang-format  .editorconfig  .gitattributes  .gitignore
-├── README.md  CHANGELOG.md  CONTRIBUTING.md  LICENSE  VERSION
+├── README.md  CHANGELOG.md  CONTRIBUTING.md  LICENSE  THIRD_PARTY_NOTICES.md  VERSION
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The build and test dependencies keep their own licences, listed one
+by one in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+NVIDIA, CUDA, GeForce and Tesla are trademarks or registered trademarks of NVIDIA Corporation;
+Intel and oneTBB of Intel Corporation; AMD of Advanced Micro Devices, Inc.; GoogleTest of
+Google LLC; alpaka is a project of the alpaka-group. These names are used only to describe what
+the code builds against or was measured on, and nothing here implies endorsement or affiliation.

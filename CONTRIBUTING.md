@@ -41,6 +41,8 @@ These are not negotiable; each one is load-bearing.
 - **No LGPL code in the repository, no vendored third-party headers.** The licence is MIT and stays
   MIT. A comparison against VDT, if it happens, lives outside the tree and commits no VDT file; the
   same rule covers every library that would arrive as a copied header.
+- **Contributions are accepted under the MIT licence.** Opening a pull request licenses the change
+  under the same terms as the rest of the tree, and a new public header carries the SPDX line.
 
 ## Pull request checklist
 

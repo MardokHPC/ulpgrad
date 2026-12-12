@@ -85,7 +85,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ulpgrad-headers-${{ matrix.os }}
-          path: include/ulpgrad/
+          path: |
+            include/ulpgrad/
+            LICENSE
           if-no-files-found: error
 
   device-compile:

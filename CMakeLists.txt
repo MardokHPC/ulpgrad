@@ -13,7 +13,7 @@ project(ulpgrad
 option(ULPGRAD_BUILD_TESTS "Build the host-only GoogleTest suites" OFF)
 option(ULPGRAD_BUILD_BENCH "Build the GPU benchmark (reserved: requires CUDA)" OFF)
 # Opt-in C++20 target: the alpaka math implementation and its example. It needs
-# CMake 3.25+, C++20 and, for the GPU half, CUDA 12.4+; the core below needs none
+# CMake 3.28+, C++20 and, for the GPU half, CUDA 12.4+; the core below needs none
 # of that and stays C++17 with cmake_minimum_required 3.18.
 option(ULPGRAD_BUILD_ALPAKA "Build the opt-in C++20 alpaka adapter and its example" OFF)
 
@@ -104,6 +104,12 @@ install(EXPORT ulpgrad-targets
     FILE ulpgrad-targets.cmake
     NAMESPACE ulpgrad::
     DESTINATION lib/cmake/ulpgrad
+)
+
+# The licence ships with the headers: an installed copy without it is an MIT claim nobody can read.
+include(GNUInstallDirs)
+install(FILES LICENSE
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 
 if(ULPGRAD_BUILD_TESTS)
@@ -241,8 +247,9 @@ endif()
 # and CUDA requirements never reach the core. It fetches alpaka at a pinned
 # commit; the adapter header itself is header-only and installs with the rest.
 if(ULPGRAD_BUILD_ALPAKA)
-    if(CMAKE_VERSION VERSION_LESS 3.25)
-        message(FATAL_ERROR "ULPGRAD_BUILD_ALPAKA needs CMake 3.25 or newer, alpaka 3 requires it")
+    if(CMAKE_VERSION VERSION_LESS 3.28)
+        message(FATAL_ERROR "ULPGRAD_BUILD_ALPAKA needs CMake 3.28 or newer: below it FetchContent "
+            "cannot keep alpaka's MPL-2.0 headers out of the install tree")
     endif()
     add_subdirectory(examples/alpaka)
 endif()
