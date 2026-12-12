@@ -56,6 +56,6 @@ jobs:
           set -e
           echo "exit code: $rc"
           test "$rc" -eq 0
-          ! grep -q 'VirtualGPU error' out.txt
-          ! grep -qi 'no CUDA device\|SKIPPED' out.txt
+          if grep -q 'VirtualGPU error' out.txt; then echo "::error::found 'VirtualGPU error' in the output"; exit 1; fi
+          if grep -qi 'no CUDA device\|SKIPPED' out.txt; then echo "::error::found 'no CUDA device|SKIPPED' in the output"; exit 1; fi
           grep -q '^PASS: 9 of 9 functions' out.txt
