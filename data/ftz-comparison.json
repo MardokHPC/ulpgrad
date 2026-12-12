@@ -1,0 +1,537 @@
+{
+  "schema": 1,
+  "generated": "2026-12-12",
+  "commit": "a34b1c68abf991f8df781c18f85e65ba3497c178",
+  "branch": "ftz-comparison",
+  "modified_tracked_files": [
+    "README.md",
+    "docs/ftz.md"
+  ],
+  "untracked_files": 5,
+  "device": {
+    "name": "NVIDIA GeForce RTX 2060 SUPER",
+    "compute_capability": "sm_75",
+    "driver_version": "610.88",
+    "cuda_driver_api": "13.3",
+    "cuda_runtime": "12.6",
+    "device_code_arch": 750
+  },
+  "toolchain": {
+    "nvcc": "12.6.20",
+    "host_msvc": "1944"
+  },
+  "probe": {
+    "ftz_off": "kept",
+    "ftz_on": "flushed"
+  },
+  "reference": "data\\reference",
+  "golden_files": 14,
+  "golden_points": 142810,
+  "rows": [
+    {
+      "function": "exp",
+      "implementation": "expf",
+      "intrinsic": false,
+      "points": 9334,
+      "max_ulp_off": 1,
+      "max_ulp_on": 8388582,
+      "differing_points": 479,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 423,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0xC1D96A67"
+      ],
+      "worst_input_on": [
+        "0xC2AEAC50"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FFFE6",
+      "worst_got_off": "0x2BDD9EAB",
+      "worst_reference_off": "0x2BDD9EAA"
+    },
+    {
+      "function": "exp",
+      "implementation": "__expf",
+      "intrinsic": true,
+      "points": 9334,
+      "max_ulp_off": 63,
+      "max_ulp_on": 8388518,
+      "differing_points": 477,
+      "documented_bound_ulp": 0,
+      "documented": "2 + floor(abs(1.173 x))",
+      "over_bound_off": 0,
+      "over_bound_on": 316,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0x42B17215"
+      ],
+      "worst_input_on": [
+        "0xC2AEAC51"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FFFA6",
+      "worst_got_off": "0x7F7FFE45",
+      "worst_reference_off": "0x7F7FFE84"
+    },
+    {
+      "function": "log",
+      "implementation": "logf",
+      "intrinsic": false,
+      "points": 8213,
+      "max_ulp_off": 1,
+      "max_ulp_on": 1020351408,
+      "differing_points": 511,
+      "documented_bound_ulp": 1,
+      "documented": "1 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 271,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 244,
+      "nan_bit_mismatches": 244,
+      "worst_input_off": [
+        "0x4090BED6"
+      ],
+      "worst_input_on": [
+        "0x007FFFFC"
+      ],
+      "worst_got_on": "0xFF800000",
+      "worst_reference_on": "0xC2AEAC50",
+      "worst_got_off": "0x3FC12ECE",
+      "worst_reference_off": "0x3FC12ECD"
+    },
+    {
+      "function": "log",
+      "implementation": "__logf",
+      "intrinsic": true,
+      "points": 8213,
+      "max_ulp_off": 24321578,
+      "max_ulp_on": 1020351408,
+      "differing_points": 511,
+      "documented_bound_ulp": 3,
+      "documented": "2^-21.41 absolute on [0.5, 2], 3 ULP otherwise",
+      "over_bound_off": 0,
+      "over_bound_on": 271,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 244,
+      "nan_bit_mismatches": 244,
+      "worst_input_off": [
+        "0x3F7FFFFF"
+      ],
+      "worst_input_on": [
+        "0x007FFFFC"
+      ],
+      "worst_got_on": "0xFF800000",
+      "worst_reference_on": "0xC2AEAC50",
+      "worst_got_off": "0xB20CE1D6",
+      "worst_reference_off": "0xB3800000"
+    },
+    {
+      "function": "log2",
+      "implementation": "log2f",
+      "intrinsic": false,
+      "points": 8213,
+      "max_ulp_off": 1,
+      "max_ulp_on": 1015283712,
+      "differing_points": 511,
+      "documented_bound_ulp": 1,
+      "documented": "1 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 271,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 244,
+      "nan_bit_mismatches": 244,
+      "worst_input_off": [
+        "0x3F5A5666"
+      ],
+      "worst_input_on": [
+        "0x007FFFFC"
+      ],
+      "worst_got_on": "0xFF800000",
+      "worst_reference_on": "0xC2FC0000",
+      "worst_got_off": "0xBE6B180B",
+      "worst_reference_off": "0xBE6B180C"
+    },
+    {
+      "function": "log2",
+      "implementation": "__log2f",
+      "intrinsic": true,
+      "points": 8213,
+      "max_ulp_off": 23947836,
+      "max_ulp_on": 1015283712,
+      "differing_points": 511,
+      "documented_bound_ulp": 2,
+      "documented": "2^-22 absolute on [0.5, 2], 2 ULP otherwise",
+      "over_bound_off": 0,
+      "over_bound_on": 271,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 244,
+      "nan_bit_mismatches": 244,
+      "worst_input_off": [
+        "0x3F7FFFFF"
+      ],
+      "worst_input_on": [
+        "0x007FFFFC"
+      ],
+      "worst_got_on": "0xFF800000",
+      "worst_reference_on": "0xC2FC0000",
+      "worst_got_off": "0xB24B4000",
+      "worst_reference_off": "0xB3B8AA3C"
+    },
+    {
+      "function": "sin",
+      "implementation": "sinf",
+      "intrinsic": false,
+      "points": 9528,
+      "max_ulp_off": 1,
+      "max_ulp_on": 8386774,
+      "differing_points": 504,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 502,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 5,
+      "nan_bit_mismatches": 5,
+      "worst_input_off": [
+        "0xC01D721E"
+      ],
+      "worst_input_on": [
+        "0x007FF8D6"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FF8D6",
+      "worst_got_off": "0xBF21451A",
+      "worst_reference_off": "0xBF214519"
+    },
+    {
+      "function": "sin",
+      "implementation": "__sinf",
+      "intrinsic": true,
+      "points": 9528,
+      "max_ulp_off": 2120236319,
+      "max_ulp_on": 2120236319,
+      "differing_points": 0,
+      "documented_bound_ulp": 0,
+      "documented": "2^-21.41 absolute on [-pi, pi], larger otherwise",
+      "over_bound_off": 0,
+      "over_bound_on": 0,
+      "points_without_documented_bound": 3149,
+      "nan_points_compared_by_bits": 5,
+      "nan_bit_mismatches": 5,
+      "worst_input_off": [
+        "0x4BA00000"
+      ],
+      "worst_input_on": [
+        "0x4BA00000"
+      ],
+      "worst_got_on": "0xBF800000",
+      "worst_reference_on": "0x3EE03D1F",
+      "worst_got_off": "0xBF800000",
+      "worst_reference_off": "0x3EE03D1F"
+    },
+    {
+      "function": "cos",
+      "implementation": "cosf",
+      "intrinsic": false,
+      "points": 9528,
+      "max_ulp_off": 1,
+      "max_ulp_on": 1,
+      "differing_points": 0,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 0,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 5,
+      "nan_bit_mismatches": 5,
+      "worst_input_off": [
+        "0xC010BEB5"
+      ],
+      "worst_input_on": [
+        "0xC010BEB5"
+      ],
+      "worst_got_on": "0xBF231EB9",
+      "worst_reference_on": "0xBF231EB8",
+      "worst_got_off": "0xBF231EB9",
+      "worst_reference_off": "0xBF231EB8"
+    },
+    {
+      "function": "cos",
+      "implementation": "__cosf",
+      "intrinsic": true,
+      "points": 9528,
+      "max_ulp_off": 2130706432,
+      "max_ulp_on": 2130706432,
+      "differing_points": 0,
+      "documented_bound_ulp": 0,
+      "documented": "2^-21.19 absolute on [-pi, pi], larger otherwise",
+      "over_bound_off": 0,
+      "over_bound_on": 0,
+      "points_without_documented_bound": 3149,
+      "nan_points_compared_by_bits": 5,
+      "nan_bit_mismatches": 5,
+      "worst_input_off": [
+        "0x4CA332E9"
+      ],
+      "worst_input_on": [
+        "0x4CA332E9"
+      ],
+      "worst_got_on": "0x3F800000",
+      "worst_reference_on": "0xBF800000",
+      "worst_got_off": "0x3F800000",
+      "worst_reference_off": "0xBF800000"
+    },
+    {
+      "function": "tanh",
+      "implementation": "tanhf",
+      "intrinsic": false,
+      "points": 7233,
+      "max_ulp_off": 2,
+      "max_ulp_on": 8386774,
+      "differing_points": 522,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 516,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0x3EAD0BE9"
+      ],
+      "worst_input_on": [
+        "0x007FF8D6"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FF8D6",
+      "worst_got_off": "0x3EA6BEC2",
+      "worst_reference_off": "0x3EA6BEC4"
+    },
+    {
+      "function": "expm1",
+      "implementation": "expm1f",
+      "intrinsic": false,
+      "points": 10649,
+      "max_ulp_off": 1,
+      "max_ulp_on": 8386774,
+      "differing_points": 518,
+      "documented_bound_ulp": 1,
+      "documented": "1 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 514,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0x3EB65E2F"
+      ],
+      "worst_input_on": [
+        "0x007FF8D6"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FF8D6",
+      "worst_got_off": "0x3EDB126F",
+      "worst_reference_off": "0x3EDB126E"
+    },
+    {
+      "function": "log1p",
+      "implementation": "log1pf",
+      "intrinsic": false,
+      "points": 7012,
+      "max_ulp_off": 1,
+      "max_ulp_on": 8388607,
+      "differing_points": 523,
+      "documented_bound_ulp": 1,
+      "documented": "1 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 519,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 7,
+      "nan_bit_mismatches": 7,
+      "worst_input_off": [
+        "0x3F3E03C6"
+      ],
+      "worst_input_on": [
+        "0x007FFFFF"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FFFFF",
+      "worst_got_off": "0x3F0E1FEC",
+      "worst_reference_off": "0x3F0E1FEB"
+    },
+    {
+      "function": "rsqrt",
+      "implementation": "rsqrtf",
+      "intrinsic": false,
+      "points": 8073,
+      "max_ulp_off": 1,
+      "max_ulp_on": 545259519,
+      "differing_points": 511,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 271,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 244,
+      "nan_bit_mismatches": 244,
+      "worst_input_off": [
+        "0x424F39BB"
+      ],
+      "worst_input_on": [
+        "0x007FFFFE"
+      ],
+      "worst_got_on": "0x7F800000",
+      "worst_reference_on": "0x5F000001",
+      "worst_got_off": "0x3E0E44B3",
+      "worst_reference_off": "0x3E0E44B4"
+    },
+    {
+      "function": "erf",
+      "implementation": "erff",
+      "intrinsic": false,
+      "points": 10959,
+      "max_ulp_off": 1,
+      "max_ulp_on": 9463461,
+      "differing_points": 525,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 519,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0x3E5A1B55"
+      ],
+      "worst_input_on": [
+        "0x007FF8D6"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x009066A5",
+      "worst_got_off": "0x3E726F7F",
+      "worst_reference_off": "0x3E726F80"
+    },
+    {
+      "function": "erfc",
+      "implementation": "erfcf",
+      "intrinsic": false,
+      "points": 12057,
+      "max_ulp_off": 3,
+      "max_ulp_on": 8388591,
+      "differing_points": 1714,
+      "documented_bound_ulp": 4,
+      "documented": "4 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 1459,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 3,
+      "nan_bit_mismatches": 3,
+      "worst_input_off": [
+        "0x403FB39F"
+      ],
+      "worst_input_on": [
+        "0x41131CE0"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FFFEF",
+      "worst_got_off": "0x37BED4BE",
+      "worst_reference_off": "0x37BED4BB"
+    },
+    {
+      "function": "asin",
+      "implementation": "asinf",
+      "intrinsic": false,
+      "points": 10033,
+      "max_ulp_off": 1,
+      "max_ulp_on": 8386774,
+      "differing_points": 526,
+      "documented_bound_ulp": 2,
+      "documented": "2 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 520,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 91,
+      "nan_bit_mismatches": 91,
+      "worst_input_off": [
+        "0xBF079D2C"
+      ],
+      "worst_input_on": [
+        "0x007FF8D6"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x007FF8D6",
+      "worst_got_off": "0xBF0EEC83",
+      "worst_reference_off": "0xBF0EEC82"
+    },
+    {
+      "function": "atan2",
+      "implementation": "atan2f",
+      "intrinsic": false,
+      "points": 11588,
+      "max_ulp_off": 2,
+      "max_ulp_on": 1070141403,
+      "differing_points": 1047,
+      "documented_bound_ulp": 3,
+      "documented": "3 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 1036,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 51,
+      "nan_bit_mismatches": 51,
+      "worst_input_off": [
+        "0xBF31F487",
+        "0x3F2559AD"
+      ],
+      "worst_input_on": [
+        "0x00000001",
+        "0x00000000"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x3FC90FDB",
+      "worst_got_off": "0xBF527504",
+      "worst_reference_off": "0xBF527502"
+    },
+    {
+      "function": "hypot",
+      "implementation": "hypotf",
+      "intrinsic": false,
+      "points": 20390,
+      "max_ulp_off": 1,
+      "max_ulp_on": 11822445,
+      "differing_points": 1239,
+      "documented_bound_ulp": 3,
+      "documented": "3 (full range)",
+      "over_bound_off": 0,
+      "over_bound_on": 1037,
+      "points_without_documented_bound": 0,
+      "nan_points_compared_by_bits": 51,
+      "nan_bit_mismatches": 39,
+      "worst_input_off": [
+        "0xE41885EA",
+        "0xE264AFFD"
+      ],
+      "worst_input_on": [
+        "0x007F8F33",
+        "0x007F8F33"
+      ],
+      "worst_got_on": "0x00000000",
+      "worst_reference_on": "0x00B4656D",
+      "worst_got_off": "0x641930FC",
+      "worst_reference_off": "0x641930FB"
+    }
+  ],
+  "reproduce": [
+    "nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools -ftz=false -o tests\\device\\ftz_libdevice_off.exe tests\\device\\ftz_libdevice.cu",
+    "nvcc -arch=sm_75 -std=c++17 -O2 -I include -I tools -ftz=true -o tests\\device\\ftz_libdevice_on.exe tests\\device\\ftz_libdevice.cu",
+    "tests\\device\\ftz_libdevice_off.exe data\\reference tests\\device\\ftz_libdevice_off.bin",
+    "tests\\device\\ftz_libdevice_on.exe data\\reference tests\\device\\ftz_libdevice_on.bin",
+    "python tools\\ftz_report.py --off-log <off log> --off-dump tests\\device\\ftz_libdevice_off.bin --on-log <on log> --on-dump tests\\device\\ftz_libdevice_on.bin"
+  ]
+}

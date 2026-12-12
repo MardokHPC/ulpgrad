@@ -332,6 +332,35 @@ Two things in that table are the whole project:
   `libdevice expf` and `__expf` collapse to 8.4×10⁶ ULP at `x ≈ -87.34`. `ulpgrad` does not, because
   the final scaling is built on integer bit operations instead of a `mul.f32` that FTZ can flush.
 
+The flag is not an `exp` story. The same translation unit compiled twice, one flag apart, over the
+committed golden sample — every point of fourteen files, 142,810 of them — against the same
+reference, says what it does to the rest of what a consumer calls:
+
+| Function | `ulpgrad`, bound | `libdevice`, documented | `libdevice`, `-ftz=false` | `libdevice`, `-ftz=true` | intrinsic, `-ftz=false` | intrinsic, `-ftz=true` |
+|---|---:|---:|---:|---:|---:|---:|
+| `exp` | 1 | 2 | 1 | 8,388,582 | 63 | 8,388,518 |
+| `expm1` | 1 | 1 | 1 | 8,386,774 | — | — |
+| `log` | 1 | 1 | 1 | 1,020,351,408 | — | — |
+| `tanh` | 2 | 2 | 2 | 8,386,774 | — | — |
+| `erf` | 2 | 2 | 1 | 9,463,461 | — | — |
+| `erfc` | 3 | 4 | 3 | 8,388,591 | — | — |
+
+`ulpgrad` is the only column that does not move: those are the declared bounds, the same with the
+flag on, and `tests/device/ftz_check.cu` — the same table compiled twice, compared bit for bit on the
+golden sample and on every float32 subnormal argument — is what measures that, not this run.
+
+The comparison table above compares bounds; here the `libdevice` columns are the same sample
+measured, so a measured figure can sit below the documented one — `erf` measures 1 against a
+documented 2, which stays `equal` in that table, not a win.
+
+Thirteen of the fourteen candidates are past the bound NVIDIA documents for them under the flag,
+and none is past it without it; `cos` is the only one that keeps its bits, because the cosine of a
+subnormal is 1 and no subnormal reaches an operation. The intrinsic column is `__expf`, the one
+intrinsic the appendix gives a full-range ULP figure; the functions not shown here, `log2`, `log1p`,
+`rsqrt`, `sin`, `asin`, `atan2` and `hypot`, and the intrinsics documented as an absolute error are
+in [`docs/ftz.md`](docs/ftz.md). The `exp` row repeats the M0 table's flagged figure because both
+samples contain the same worst point; the unflagged column moves with the sample, 2 there and 1 here.
+
 ## FP64 line (opt-in)
 
 `ulpgrad::fp64` is a second, separate line in the same repository: `exp` and `log` on `double`, with
@@ -660,6 +689,8 @@ ulpgrad/
 │   ├── error-bounds-fp64.json     # generated: the fp64 measurement (MSVC)
 │   ├── error-bounds-fp64-gcc.json # generated: the fp64 measurement (GCC)
 │   ├── benchmarks.json       # the benchmark numbers the README table is generated from
+│   ├── ftz-comparison.json   # generated: libdevice and the intrinsics under -ftz=true
+│   ├── ftz-comparison.md     # generated: the same run as a table, with its provenance
 │   ├── reference/            # golden float32 reference: one CSV per function
 │   └── reference64/          # golden binary64 reference: one CSV per fp64 function
 ├── docs/
@@ -709,6 +740,8 @@ ulpgrad/
 │       ├── fp64_smoke.cu     # the same for the two binary64 functions, own translation unit
 │       ├── ftz_check.cu      # -ftz=true against -ftz=false, golden sample + subnormal sweep
 │       ├── ftz_kernel.h      # the table, included by the two device halves
+│       ├── ftz_libdevice.cu  # libdevice and the intrinsics, the same TU one -ftz flag apart
+│       ├── ftz_libdevice.bat # builds the two binaries, runs both, writes data/ftz-comparison.*
 │       ├── ftz_off.cu        # the table compiled -ftz=false
 │       ├── ftz_on.cu         # the table compiled -ftz=true
 │       ├── harness.h         # the driver both suites share: slots, upload, parity, bound, totals
@@ -723,6 +756,7 @@ ulpgrad/
 │   ├── measurement64.h       # the same on binary64 and 64-bit distances
 │   ├── measurement_env.h     # the machine identity both tools write into their JSON
 │   ├── reference_csv.h       # the only reader of schema 2 and schema 3
+│   ├── ftz_report.py         # joins the two runs and their dumps into data/ftz-comparison.*
 │   ├── gen_table.py          # JSON -> tables.h, tables64.h and docs/error-tables.md
 │   └── local-ci.bat          # configure, build and ctest with the local MSVC, one command
 ├── experiments/find_toolchain.bat

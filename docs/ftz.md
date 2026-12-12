@@ -233,6 +233,81 @@ compare on two subnormal magnitudes. All three go through the bits, and the
 at all. The table above is the M5 record of the thirteen functions, the M7
 section the trig record and the M8 section the inverse-trig one.
 
+## The other side: libdevice and the intrinsics
+
+Every table above compares the library with itself. The question a consumer asks is what
+the flag does to what it calls today — libdevice's own functions and the `__` intrinsics.
+`tests/device/ftz_libdevice.cu` answers it on the same golden sample: every point of the
+fourteen committed files named below, 142,810 of them, nothing subsampled, read by
+`tools/reference_csv.h` and measured with `ulp_distance`, the two pieces `harness.h`
+already uses. One translation unit, two binaries, nothing but the flag apart, and the flag
+each one ran with is read back from a kernel and printed instead of trusted from the
+command line. The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`,
+one per function and therefore repeated on the intrinsic row. The `documented` column is
+the figure the CUDA 12.6 Programming Guide appendix gives for that row's implementation —
+libdevice's on the libdevice rows, the intrinsic's on the intrinsic ones — and it is where
+the README's comparison table takes its `libdevice` column from.
+
+| function | measured on | `ulpgrad`, bound | documented | points | max ULP `-ftz=false` | max ULP `-ftz=true` | differing | over bound, `-ftz=true` |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| `exp` | `expf` | 1 | 2 (full range) | 9,334 | 1 | 8,388,582 | 479 | 423 |
+| `exp` | `__expf` | 1 | `2 + floor(abs(1.173 x))` | 9,334 | 63 | 8,388,518 | 477 | 316 |
+| `log` | `logf` | 1 | 1 (full range) | 8,213 | 1 | 1,020,351,408 | 511 | 271 |
+| `log` | `__logf` | 1 | `2^-21.41` absolute on `[0.5, 2]`, 3 outside it | 8,213 | 24,321,578 | 1,020,351,408 | 511 | 271 |
+| `log2` | `log2f` | 1 | 1 (full range) | 8,213 | 1 | 1,015,283,712 | 511 | 271 |
+| `log2` | `__log2f` | 1 | `2^-22` absolute on `[0.5, 2]`, 2 outside it | 8,213 | 23,947,836 | 1,015,283,712 | 511 | 271 |
+| `sin` | `sinf` | 1 | 2 (full range) | 9,528 | 1 | 8,386,774 | 504 | 502 |
+| `sin` | `__sinf` | 1 | `2^-21.41` absolute on `[-pi, pi]` | 9,528 | 2,120,236,319 | 2,120,236,319 | 0 | 0 |
+| `cos` | `cosf` | 1 | 2 (full range) | 9,528 | 1 | 1 | 0 | 0 |
+| `cos` | `__cosf` | 1 | `2^-21.19` absolute on `[-pi, pi]` | 9,528 | 2,130,706,432 | 2,130,706,432 | 0 | 0 |
+| `tanh` | `tanhf` | 2 | 2 (full range) | 7,233 | 2 | 8,386,774 | 522 | 516 |
+| `expm1` | `expm1f` | 1 | 1 (full range) | 10,649 | 1 | 8,386,774 | 518 | 514 |
+| `log1p` | `log1pf` | 1 | 1 (full range) | 7,012 | 1 | 8,388,607 | 523 | 519 |
+| `rsqrt` | `rsqrtf` | 1 | 2 (full range) | 8,073 | 1 | 545,259,519 | 511 | 271 |
+| `erf` | `erff` | 2 | 2 (full range) | 10,959 | 1 | 9,463,461 | 525 | 519 |
+| `erfc` | `erfcf` | 3 | 4 (full range) | 12,057 | 3 | 8,388,591 | 1,714 | 1,459 |
+| `asin` | `asinf` | 2 | 2 (full range) | 10,033 | 1 | 8,386,774 | 526 | 520 |
+| `atan2` | `atan2f` | 2 | 3 (full range) | 11,588 | 2 | 1,070,141,403 | 1,047 | 1,036 |
+| `hypot` | `hypotf` | 2 | 3 (full range) | 20,390 | 1 | 11,822,445 | 1,239 | 1,037 |
+
+**The problem is not `exp`: it is every function that touches a subnormal**, on the
+argument side or on the result side. Thirteen of the fourteen libdevice rows are past the
+bound NVIDIA documents for them once the flag is on, and none of them is past it with the
+flag off — the measurement agrees with the incumbent's own table before it is asked to
+disagree with it. `ulpgrad` is the column that does not move: its bounds hold under the
+flag, and what measures that is `ftz_check` — the same headers compiled twice and compared
+bit for bit on the golden sample and on every float32 subnormal argument — not this run.
+The `libdevice` columns are the same sample measured, not the bound, so a measured figure
+can sit below the documented one: `erf` measures 1 against a documented 2, which the
+README's comparison table reads as `equal`, not a win.
+`cos` is the one silence, and the arithmetic says why: the cosine of a subnormal is 1, so
+no subnormal reaches an operation. The two trig intrinsics are the other silence: `__sinf`
+and `__cosf` change none of their 9,528 points, where libdevice's `sinf` changes 504.
+
+One number carries both shapes. `-87.3365` is a subnormal result of `exp` and a subnormal
+argument of `log`: `exp` of `0xC2AEAC50` is the subnormal `0x007FFFE6` and the flagged
+build answers zero, 8,388,582 ULP away; `log` of `0x007FFFFC` has `-87.3365` as its answer
+and the flagged build answers `-inf`, 1,020,351,408 ULP away. `erfc` is the widest damage
+by count rather than by distance, 1,459 of its 12,057 points, and it is the one function
+the library never had to fix: `erfc` of a large argument is a subnormal result and nothing
+else.
+
+The appendix does not always promise a ULP figure. `__logf` and `__log2f` are an absolute
+error on `[0.5, 2]` and a ULP figure outside it; `__sinf` and `__cosf` are an absolute
+error on `[-pi, pi]` and nothing beyond, which is why 3,149 of their 9,528 points have no
+documented bound at all and why their `max ULP` column is a magnitude rather than a
+claim — an absolute error of `2^-21` near a zero result is millions of ULP. Only `__expf`
+carries a full-range ULP formula, and 316 of its 9,334 points are past it under the flag.
+
+`__tanf` is not in the table on purpose: the library ships no `tan`, so no golden file has
+a tangent as its reference, and measuring the intrinsic against `tanh`'s sample would
+describe a different function. A number from the wrong reference is worse than no number.
+
+The record of the run is `data/ftz-comparison.json` and the `data/ftz-comparison.md` it
+generates: the same table, the worst input of every row, the points compared bit for bit
+because a NaN is at an end, and the provenance. `tests\device\ftz_libdevice.bat` rebuilds
+both binaries and rewrites both files.
+
 ## What this does not prove
 
 - **The sample, not the domain.** The golden sample is 193,441 points; the sweep
@@ -241,7 +316,8 @@ section the trig record and the M8 section the inverse-trig one.
   one, not because anything enumerates them.
 - **One toolchain pair per platform.** nvcc 12.4.131 with GCC 15.2.0 in WSL2 and
   nvcc 12.6.20 with MSVC 14.44 on Windows, `sm_75`, driver 610.88. Another CUDA
-  release is another measurement.
+  release is another measurement, and it is another libdevice: the table in the previous
+  section moves with the toolkit too.
 - **`-ftz=true` is not `-ffast-math`.** This page says nothing about GCC's
   `-ffast-math`, which also reassociates and changes the argument reduction; the
   recipe is for the flush, not for a fast-math build.
