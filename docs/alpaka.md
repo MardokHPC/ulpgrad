@@ -19,7 +19,7 @@ alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
 | Host compiler | GCC 15.2.0, both for the build and as the host compiler nvcc invokes (`/usr/bin/gcc` is `x86_64-linux-gnu-gcc-15`); `--gnu_version=130400` is only the version `cicc` is told to emulate |
 | CUDA | 12.4.131, Ubuntu's `nvidia-cuda-toolkit`, `-arch=sm_75`; Windows floor is still 12.4 |
 | GPU | RTX 2060 SUPER 8 GiB, Windows driver 610.88 passed through to WSL, no Linux driver installed |
-| CMake | 4.2.3 on the measured run; the example requires 3.25+, the core still 3.18 |
+| CMake | 4.2.3 on the measured run; the example requires 3.28+, the core still 3.18 |
 
 The pin is a commit and not a branch on purpose: `dev_v3.x` moves, and everything below was read and
 measured against this one.
@@ -88,7 +88,7 @@ Flags the example sets on its own, with the reason:
 | `ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=OFF` | sets `alpaka_DEP_OMP`; the default keeps the CPU side at `exec::cpuSerial`, because with an MSVC host compiler alpaka passes `-Xcompiler -fopenmp` to nvcc and `cl.exe` rejects it |
 | `ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=OFF` | sets `alpaka_DEP_TBB`; not needed for the default run, and off is alpaka's default anyway |
 | `CMAKE_CUDA_ARCHITECTURES=native` | the default in `run.bat`; one machine, one GPU. On Linux pass `75` explicitly |
-| `EXCLUDE_FROM_ALL` on the alpaka FetchContent | keeps alpaka's headers out of this project's install tree |
+| `EXCLUDE_FROM_ALL` on the alpaka FetchContent | keeps alpaka's headers out of this project's install tree; it needs CMake 3.28 and the example refuses to configure below that |
 
 On a Linux host compiler the two executor options can be turned on with
 `-DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON`: the existing

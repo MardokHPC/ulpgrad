@@ -362,6 +362,7 @@ def c_underflow():
 
 def emit(c, path):
     lines = []
+    lines.append('// SPDX-License-Identifier: MIT')
     lines.append('#pragma once')
     lines.append('')
     lines.append('#include <cstdint>')

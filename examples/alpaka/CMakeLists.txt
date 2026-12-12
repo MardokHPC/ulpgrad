@@ -64,10 +64,13 @@ set(_alpaka_declare_args
 )
 # Keep alpaka's headers out of this project's install tree: they are a build
 # dependency of the example, not something ulpgrad ships. EXCLUDE_FROM_ALL on
-# FetchContent needs CMake 3.28; below that the rules are added and documented.
-if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
-    list(APPEND _alpaka_declare_args EXCLUDE_FROM_ALL)
+# FetchContent needs CMake 3.28, and below it a `cmake --install` would carry
+# alpaka's MPL-2.0 headers with no notice: refuse instead of shipping them.
+if(CMAKE_VERSION VERSION_LESS 3.28)
+    message(FATAL_ERROR "the alpaka example needs CMake 3.28 or newer: below it FetchContent "
+        "cannot exclude alpaka from the install rules")
 endif()
+list(APPEND _alpaka_declare_args EXCLUDE_FROM_ALL)
 FetchContent_Declare(alpaka ${_alpaka_declare_args})
 FetchContent_MakeAvailable(alpaka)
 

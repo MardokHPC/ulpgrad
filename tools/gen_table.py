@@ -222,6 +222,7 @@ def unique_names(docs):
 
 def emit_header(data, docs, path):
     lines = []
+    lines.append('// SPDX-License-Identifier: MIT')
     lines.append('#pragma once')
     lines.append('')
     lines.append('// ' + PROVENANCE)
@@ -269,6 +270,7 @@ def emit_header(data, docs, path):
 def emit_header64(data, docs, path):
     """tables64.h: the same table, one namespace further, one word size up."""
     lines = []
+    lines.append('// SPDX-License-Identifier: MIT')
     lines.append('#pragma once')
     lines.append('')
     lines.append('// ' + PROVENANCE64)

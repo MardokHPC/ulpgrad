@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// No alpaka code: alpaka is MPL-2.0 and is fetched at build time.
 #pragma once
 
 // Opt-in adapter to alpaka 3. Nothing in include/ulpgrad outside this directory

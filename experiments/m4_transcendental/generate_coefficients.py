@@ -1689,7 +1689,8 @@ BLOCK_RE = re.compile(
     re.M | re.S,
 )
 
-PROVENANCE_HEADER = """#pragma once
+PROVENANCE_HEADER = """// SPDX-License-Identifier: MIT
+#pragma once
 
 /// @file
 /// Minimax coefficients for the library polynomials. **Generated file.**

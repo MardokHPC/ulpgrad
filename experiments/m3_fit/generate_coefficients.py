@@ -212,6 +212,7 @@ def emit_block(lines, namespace, values):
 
 def emit_header(path, exp_values, exp2_values, exp2_meta):
     lines = []
+    lines.append('// SPDX-License-Identifier: MIT')
     lines.append('#pragma once')
     lines.append('')
     lines.append('/// @file')
