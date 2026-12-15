@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.5] - 2026-12-15
+
+- Tooling and documentation, not library code: `include/` is untouched, no function changed and no
+  declared bound moved. The twenty `float32` and two `float64` bounds are the 0.6.4 numbers.
+- What `-ftz=true` does to the calls a consumer makes instead of the library:
+  `tests/device/ftz_libdevice.cu`, one translation unit compiled twice, measures every point of the
+  fourteen committed golden files (142,810 points) through the same golden reader and `ulp_distance`.
+  `tests/device/ftz_libdevice.bat` rebuilds the two binaries, and `tools/ftz_report.py` joins their
+  dumps into `data/ftz-comparison.json` and its `.md`, nineteen rows in all (fourteen libdevice
+  implementations and five intrinsics). Thirteen of the fourteen libdevice rows are past the bound
+  NVIDIA documents for them under the flag, and none is past it without it: `expf` moves 1 ->
+  8,388,582, `logf` 1 -> 1,020,351,408 and `atan2f` 2 -> 1,070,141,403, while `cosf` keeps its bits.
+  `__tanf` is absent on purpose: no `tan` in the library means no golden file whose reference is a
+  tangent.
+- Every FTZ row now carries the eight buckets of `data/error-bounds.json` —
+  `{range, max_ulp_off, max_ulp_on, points}`, same split and criterion. The existing fields and the
+  markdown table numbers are unchanged.
+- `tools/site_report.py` builds one static English page from the two committed JSON files: computed
+  summary, logarithmic per-function bars (`ulpgrad` declared bound against libdevice off/on,
+  documented-bound ticks, intrinsic toggle), a per-bucket chart with point counts for the selected
+  function, provenance and the measured-versus-documented note. It is published at
+  https://mardokhpc.github.io/ulpgrad/ and linked from the README and `docs/ftz.md`. The page states
+  that `ulpgrad` does not use FTZ: its declared bound is the same under `-ftz=false` and `-ftz=true`,
+  and `tests/device/ftz_check.cu` measures identical bits on both builds.
+
 ## [0.6.4] - 2026-12-12
 
 - Documentation, not code: no function changed and no declared bound moved.
