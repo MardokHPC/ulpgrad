@@ -29,6 +29,10 @@ RESULT = re.compile(
     r" worst_reference=0x(?P<worst_reference>[0-9A-Fa-f]{8})"
     r" worst_inputs=(?P<worst_inputs>\S+)$"
 )
+BUCKET = re.compile(
+    r"^BUCKET function=(?P<function>\S+) implementation=(?P<implementation>\S+)"
+    r" range=(?P<range>\[[^\]]+\)) max_ulp=(?P<max_ulp>\d+) points=(?P<points>\d+)$"
+)
 DOC = re.compile(
     r"^DOC function=(?P<function>\S+) implementation=(?P<implementation>\S+)"
     r" bound=(?P<bound>-?\d+) text=(?P<text>.*)$"
@@ -51,6 +55,7 @@ DUMP_MAGIC = 0x46545A4C  # "FTZL"
 
 def parse_run(path):
     run = {"rows": [], "docs": {}}
+    by_key = {}
     with open(path, encoding="utf-8") as stream:
         for line in stream:
             line = line.rstrip("\r\n")
@@ -76,7 +81,23 @@ def parse_run(path):
                 for key in ("points", "max_ulp", "over", "undocumented", "bit", "bit_mismatch"):
                     row[key] = int(row[key])
                 row["worst_inputs"] = row["worst_inputs"].split(",")
+                row["buckets"] = []
                 run["rows"].append(row)
+                by_key[(row["function"], row["implementation"])] = row
+                continue
+            match = BUCKET.match(line)
+            if match:
+                key = (match.group("function"), match.group("implementation"))
+                row = by_key.get(key)
+                if row is None:
+                    sys.exit("error: %s has a BUCKET line before its RESULT line" % path)
+                row["buckets"].append(
+                    {
+                        "range": match.group("range"),
+                        "max_ulp": int(match.group("max_ulp")),
+                        "points": int(match.group("points")),
+                    }
+                )
                 continue
             match = DOC.match(line)
             if match:
@@ -190,6 +211,19 @@ def main():
             right["points"],
         ):
             sys.exit("error: the runs disagree on %s/%s" % (left["function"], left["implementation"]))
+        if len(left["buckets"]) == 0 or len(left["buckets"]) != len(right["buckets"]):
+            sys.exit("error: %s/%s has no bucket rows" % (left["function"], left["implementation"]))
+        for a, b in zip(left["buckets"], right["buckets"]):
+            if (a["range"], a["points"]) != (b["range"], b["points"]):
+                sys.exit(
+                    "error: the runs disagree on bucket %s of %s/%s"
+                    % (a["range"], left["function"], left["implementation"])
+                )
+        if sum(bucket["points"] for bucket in left["buckets"]) != left["points"] - left["bit"]:
+            sys.exit(
+                "error: the buckets of %s/%s do not add up to its measured points"
+                % (left["function"], left["implementation"])
+            )
 
     columns_off = read_dump(arguments.off_dump)
     columns_on = read_dump(arguments.on_dump)
@@ -244,6 +278,15 @@ def main():
                 "worst_reference_on": "0x" + right["worst_reference"].upper(),
                 "worst_got_off": "0x" + left["worst_got"].upper(),
                 "worst_reference_off": "0x" + left["worst_reference"].upper(),
+                "buckets": [
+                    {
+                        "range": bucket_off["range"],
+                        "max_ulp_off": bucket_off["max_ulp"],
+                        "max_ulp_on": bucket_on["max_ulp"],
+                        "points": bucket_off["points"],
+                    }
+                    for bucket_off, bucket_on in zip(left["buckets"], right["buckets"])
+                ],
             }
         )
 
@@ -485,8 +528,8 @@ def main():
     raw(["```bat"] + record["reproduce"] + ["```"])
     para(
         "`tests\\device\\ftz_libdevice.bat` runs all of it and writes this file and its JSON; "
-        "the JSON carries the worst inputs, the NaN counts and the flag each dump was built "
-        "with."
+        "the JSON carries the worst inputs, the NaN counts, the flag each dump was built "
+        "with and the per-bucket maxima for both flags."
     )
 
     lines = []

@@ -26,6 +26,7 @@
 // Exit codes: 0 measured, 1 the sample could not be read or run, 77 no device.
 
 #include "harness.h"
+#include "measurement.h"  // the bucket split is the same one error-bounds.json uses
 
 #include <cmath>
 #include <cstdint>
@@ -176,6 +177,11 @@ Verdict judge(const Promise& promise, const float* arguments, unsigned distance,
     return distance <= static_cast<unsigned>(promise.max_ulp) ? Verdict::kWithin : Verdict::kOver;
 }
 
+struct BucketTally {
+    long long points = 0;
+    unsigned max_ulp = 0;
+};
+
 struct Tally {
     long long points = 0;
     long long bit_points = 0;
@@ -186,6 +192,7 @@ struct Tally {
     std::uint32_t worst_inputs[kMaxArity] = {};
     std::uint32_t worst_got = 0;
     std::uint32_t worst_reference = 0;
+    BucketTally buckets[ulpgrad_measure::kBucketCount] = {};
 };
 
 void tally_point(const Row& row, const File& file, int point, const float* arguments,
@@ -206,6 +213,16 @@ void tally_point(const Row& row, const File& file, int point, const float* argum
     const float got = bit_pattern_to_float(got_bits);
     const float reference = bit_pattern_to_float(reference_bits);
     const unsigned distance = ulp_distance(got, reference);
+    std::uint32_t magnitude = 0;
+    for (int a = 0; a < row.arity; ++a) {
+        const std::uint32_t absolute = float_to_bit_pattern(arguments[a]) & 0x7FFFFFFFu;
+        magnitude = absolute > magnitude ? absolute : magnitude;
+    }
+    BucketTally& bucket = tally->buckets[ulpgrad_measure::bucket_of(magnitude)];
+    ++bucket.points;
+    if (distance > bucket.max_ulp) {
+        bucket.max_ulp = distance;
+    }
     if (distance > tally->max_ulp) {
         tally->max_ulp = distance;
         tally->worst_got = got_bits;
@@ -425,6 +442,12 @@ int main(int argc, char** argv) {
             std::printf("%s0x%08X", a == 0 ? "" : ",", tally.worst_inputs[a]);
         }
         std::printf("\n");
+        for (int b = 0; b < ulpgrad_measure::kBucketCount; ++b) {
+            const BucketTally& bucket = tally.buckets[b];
+            std::printf("BUCKET function=%s implementation=%s range=%s max_ulp=%u points=%lld\n",
+                        kRows[r].function, kRows[r].implementation,
+                        ulpgrad_measure::kBucketRange[b], bucket.max_ulp, bucket.points);
+        }
     }
     for (int r = 0; r < kRowCount; ++r) {
         std::printf("DOC function=%s implementation=%s bound=%d text=%s\n", kRows[r].function,
