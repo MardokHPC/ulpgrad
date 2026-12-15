@@ -307,6 +307,7 @@ The record of the run is `data/ftz-comparison.json` and the `data/ftz-comparison
 generates: the same table, the worst input of every row, the points compared bit for bit
 because a NaN is at an end, and the provenance. `tests\device\ftz_libdevice.bat` rebuilds
 both binaries and rewrites both files.
+The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ## What this does not prove
 

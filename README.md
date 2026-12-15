@@ -360,6 +360,7 @@ intrinsic the appendix gives a full-range ULP figure; the functions not shown he
 `rsqrt`, `sin`, `asin`, `atan2` and `hypot`, and the intrinsics documented as an absolute error are
 in [`docs/ftz.md`](docs/ftz.md). The `exp` row repeats the M0 table's flagged figure because both
 samples contain the same worst point; the unflagged column moves with the sample, 2 there and 1 here.
+The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ## FP64 line (opt-in)
 
