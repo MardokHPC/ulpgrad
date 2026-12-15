@@ -6,9 +6,9 @@ libdevice's own functions and the `__` intrinsic where one exists. One translati
 `tests\device\ftz_libdevice.cu`, compiled twice by `tests/device/ftz_libdevice.bat`; nothing
 but the flag differs.
 
-- generated: 2026-12-12
-- commit: `a34b1c68abf991f8df781c18f85e65ba3497c178` on `ftz-comparison`, with 2 tracked
-  files modified at run time: `README.md`, `docs/ftz.md`
+- generated: 2026-12-15
+- commit: `c5857a93b7b892b71d49f4f5d36ab8ce76a8c9e0` on `viz`, with 2 tracked files modified
+  at run time: `tests/device/ftz_libdevice.cu`, `tools/ftz_report.py`
 - device: NVIDIA GeForce RTX 2060 SUPER, sm_75 (the capability both binaries were built for)
 - driver: 610.88 (CUDA API 13.3), runtime 12.6, nvcc 12.6.20, host MSVC 1944
 - sample: 14 golden files, 142,810 points
@@ -93,4 +93,5 @@ python tools\ftz_report.py --off-log <off log> --off-dump tests\device\ftz_libde
 ```
 
 `tests\device\ftz_libdevice.bat` runs all of it and writes this file and its JSON; the JSON
-carries the worst inputs, the NaN counts and the flag each dump was built with.
+carries the worst inputs, the NaN counts, the flag each dump was built with and the per-
+bucket maxima for both flags.

@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "generated": "2026-12-12",
-  "commit": "a34b1c68abf991f8df781c18f85e65ba3497c178",
-  "branch": "ftz-comparison",
+  "generated": "2026-12-15",
+  "commit": "c5857a93b7b892b71d49f4f5d36ab8ce76a8c9e0",
+  "branch": "viz",
   "modified_tracked_files": [
-    "README.md",
-    "docs/ftz.md"
+    "tests/device/ftz_libdevice.cu",
+    "tools/ftz_report.py"
   ],
-  "untracked_files": 5,
+  "untracked_files": 0,
   "device": {
     "name": "NVIDIA GeForce RTX 2060 SUPER",
     "compute_capability": "sm_75",
@@ -52,7 +52,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FFFE6",
       "worst_got_off": "0x2BDD9EAB",
-      "worst_reference_off": "0x2BDD9EAA"
+      "worst_reference_off": "0x2BDD9EAA",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 672
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 176
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 337
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 696
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1310
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 2529
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1790
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 8388582,
+          "points": 1821
+        }
+      ]
     },
     {
       "function": "exp",
@@ -78,7 +128,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FFFA6",
       "worst_got_off": "0x7F7FFE45",
-      "worst_reference_off": "0x7F7FFE84"
+      "worst_reference_off": "0x7F7FFE84",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 672
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 2,
+          "points": 176
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 3,
+          "points": 337
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 6,
+          "max_ulp_on": 6,
+          "points": 696
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 13,
+          "max_ulp_on": 13,
+          "points": 1310
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 28,
+          "max_ulp_on": 28,
+          "points": 2529
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 57,
+          "max_ulp_on": 57,
+          "points": 1790
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 63,
+          "max_ulp_on": 8388518,
+          "points": 1821
+        }
+      ]
     },
     {
       "function": "log",
@@ -104,7 +204,57 @@
       "worst_got_on": "0xFF800000",
       "worst_reference_on": "0xC2AEAC50",
       "worst_got_off": "0x3FC12ECE",
-      "worst_reference_off": "0x3FC12ECD"
+      "worst_reference_off": "0x3FC12ECD",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1020351408,
+          "points": 1367
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 654
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 920
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1901
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 7
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 11
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 6
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 3103
+        }
+      ]
     },
     {
       "function": "log",
@@ -130,7 +280,57 @@
       "worst_got_on": "0xFF800000",
       "worst_reference_on": "0xC2AEAC50",
       "worst_got_off": "0xB20CE1D6",
-      "worst_reference_off": "0xB3800000"
+      "worst_reference_off": "0xB3800000",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 24321578,
+          "max_ulp_on": 1020351408,
+          "points": 1367
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 5235672,
+          "max_ulp_on": 5235672,
+          "points": 654
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 2,
+          "points": 920
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 2,
+          "points": 1901
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 7
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 11
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 6
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 2,
+          "points": 3103
+        }
+      ]
     },
     {
       "function": "log2",
@@ -156,7 +356,57 @@
       "worst_got_on": "0xFF800000",
       "worst_reference_on": "0xC2FC0000",
       "worst_got_off": "0xBE6B180B",
-      "worst_reference_off": "0xBE6B180C"
+      "worst_reference_off": "0xBE6B180C",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1015283712,
+          "points": 1367
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 654
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 920
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1901
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 7
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 11
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 6
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 3103
+        }
+      ]
     },
     {
       "function": "log2",
@@ -182,7 +432,57 @@
       "worst_got_on": "0xFF800000",
       "worst_reference_on": "0xC2FC0000",
       "worst_got_off": "0xB24B4000",
-      "worst_reference_off": "0xB3B8AA3C"
+      "worst_reference_off": "0xB3B8AA3C",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 23947836,
+          "max_ulp_on": 1015283712,
+          "points": 1367
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 6114246,
+          "max_ulp_on": 6114246,
+          "points": 654
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 920
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1901
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 7
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 11
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 6
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 3103
+        }
+      ]
     },
     {
       "function": "sin",
@@ -208,7 +508,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FF8D6",
       "worst_got_off": "0xBF21451A",
-      "worst_reference_off": "0xBF214519"
+      "worst_reference_off": "0xBF214519",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 8386774,
+          "points": 3940
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1118
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1329
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 45
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 65
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 124
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 60
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 2842
+        }
+      ]
     },
     {
       "function": "sin",
@@ -234,7 +584,57 @@
       "worst_got_on": "0xBF800000",
       "worst_reference_on": "0x3EE03D1F",
       "worst_got_off": "0xBF800000",
-      "worst_reference_off": "0x3EE03D1F"
+      "worst_reference_off": "0x3EE03D1F",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 876609536,
+          "max_ulp_on": 876609536,
+          "points": 3940
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 3,
+          "points": 1118
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 866,
+          "max_ulp_on": 866,
+          "points": 1329
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 27,
+          "max_ulp_on": 27,
+          "points": 45
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 134,
+          "max_ulp_on": 134,
+          "points": 65
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 95,
+          "max_ulp_on": 95,
+          "points": 124
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 447,
+          "max_ulp_on": 447,
+          "points": 60
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 2120236319,
+          "max_ulp_on": 2120236319,
+          "points": 2842
+        }
+      ]
     },
     {
       "function": "cos",
@@ -260,7 +660,57 @@
       "worst_got_on": "0xBF231EB9",
       "worst_reference_on": "0xBF231EB8",
       "worst_got_off": "0xBF231EB9",
-      "worst_reference_off": "0xBF231EB8"
+      "worst_reference_off": "0xBF231EB8",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 3940
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1118
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1329
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 45
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 65
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 124
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 60
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 2842
+        }
+      ]
     },
     {
       "function": "cos",
@@ -286,7 +736,57 @@
       "worst_got_on": "0x3F800000",
       "worst_reference_on": "0xBF800000",
       "worst_got_off": "0x3F800000",
-      "worst_reference_off": "0xBF800000"
+      "worst_reference_off": "0xBF800000",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 4,
+          "max_ulp_on": 4,
+          "points": 3940
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 875491148,
+          "max_ulp_on": 875491148,
+          "points": 1118
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 12,
+          "max_ulp_on": 12,
+          "points": 1329
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1721102382,
+          "max_ulp_on": 1721102382,
+          "points": 45
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 86,
+          "max_ulp_on": 86,
+          "points": 65
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 113,
+          "max_ulp_on": 113,
+          "points": 124
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 256,
+          "max_ulp_on": 256,
+          "points": 60
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 2130706432,
+          "max_ulp_on": 2130706432,
+          "points": 2842
+        }
+      ]
     },
     {
       "function": "tanh",
@@ -312,7 +812,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FF8D6",
       "worst_got_off": "0x3EA6BEC2",
-      "worst_reference_off": "0x3EA6BEC4"
+      "worst_reference_off": "0x3EA6BEC4",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 8386774,
+          "points": 5581
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1199
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 20
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 28
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 64
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 19
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 4
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 315
+        }
+      ]
     },
     {
       "function": "expm1",
@@ -338,7 +888,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FF8D6",
       "worst_got_off": "0x3EDB126F",
-      "worst_reference_off": "0x3EDB126E"
+      "worst_reference_off": "0x3EDB126E",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 8386774,
+          "points": 7612
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 37
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 58
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 117
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 237
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 499
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1020
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1066
+        }
+      ]
     },
     {
       "function": "log1p",
@@ -364,7 +964,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FFFFF",
       "worst_got_off": "0x3F0E1FEC",
-      "worst_reference_off": "0x3F0E1FEB"
+      "worst_reference_off": "0x3F0E1FEB",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 8388607,
+          "points": 4613
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 43
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 75
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 149
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 279
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 577
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 656
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 613
+        }
+      ]
     },
     {
       "function": "rsqrt",
@@ -390,7 +1040,57 @@
       "worst_got_on": "0x7F800000",
       "worst_reference_on": "0x5F000001",
       "worst_got_off": "0x3E0E44B3",
-      "worst_reference_off": "0x3E0E44B4"
+      "worst_reference_off": "0x3E0E44B4",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 545259519,
+          "points": 1077
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 84
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 82
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 168
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 254
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 554
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1119
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 4491
+        }
+      ]
     },
     {
       "function": "erf",
@@ -416,7 +1116,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x009066A5",
       "worst_got_off": "0x3E726F7F",
-      "worst_reference_off": "0x3E726F80"
+      "worst_reference_off": "0x3E726F80",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 9463461,
+          "points": 4882
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 2001
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 2311
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 234
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 18
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 17
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 12
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 1481
+        }
+      ]
     },
     {
       "function": "erfc",
@@ -442,7 +1192,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FFFEF",
       "worst_got_off": "0x37BED4BE",
-      "worst_reference_off": "0x37BED4BB"
+      "worst_reference_off": "0x37BED4BB",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 2,
+          "points": 3785
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 3,
+          "points": 1184
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 3,
+          "points": 1358
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 3,
+          "points": 2238
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 3,
+          "max_ulp_on": 8388591,
+          "points": 2423
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 11
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 8
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 1047
+        }
+      ]
     },
     {
       "function": "asin",
@@ -468,7 +1268,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x007FF8D6",
       "worst_got_off": "0xBF0EEC83",
-      "worst_reference_off": "0xBF0EEC82"
+      "worst_reference_off": "0xBF0EEC82",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 8386774,
+          "points": 9844
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 98
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 0,
+          "max_ulp_on": 0,
+          "points": 0
+        }
+      ]
     },
     {
       "function": "atan2",
@@ -496,7 +1346,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x3FC90FDB",
       "worst_got_off": "0xBF527504",
-      "worst_reference_off": "0xBF527502"
+      "worst_reference_off": "0xBF527502",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 1070141403,
+          "points": 5871
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 7715615,
+          "points": 790
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 68
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 34
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 3860,
+          "points": 55
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 58
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 13239,
+          "points": 48
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 2,
+          "max_ulp_on": 6963403,
+          "points": 4613
+        }
+      ]
     },
     {
       "function": "hypot",
@@ -524,7 +1424,57 @@
       "worst_got_on": "0x00000000",
       "worst_reference_on": "0x00B4656D",
       "worst_got_off": "0x641930FC",
-      "worst_reference_off": "0x641930FB"
+      "worst_reference_off": "0x641930FB",
+      "buckets": [
+        {
+          "range": "[0, 1)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 11822445,
+          "points": 9291
+        },
+        {
+          "range": "[1, 2)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 1266
+        },
+        {
+          "range": "[2, 4)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 131
+        },
+        {
+          "range": "[4, 8)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 48
+        },
+        {
+          "range": "[8, 16)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 79
+        },
+        {
+          "range": "[16, 32)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 63
+        },
+        {
+          "range": "[32, 64)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 110
+        },
+        {
+          "range": "[64, inf)",
+          "max_ulp_off": 1,
+          "max_ulp_on": 1,
+          "points": 9351
+        }
+      ]
     }
   ],
   "reproduce": [
