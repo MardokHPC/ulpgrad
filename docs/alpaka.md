@@ -93,7 +93,7 @@ Flags the example sets on its own, with the reason:
 On a Linux host compiler the two executor options can be turned on with
 `-DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON`: the existing
 example then runs its two functions under every enabled executor, and
-`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares all twenty functions bit
+`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares all twenty-one functions bit
 for bit across them. `docs/portability.md` has that run and its numbers.
 
 ## What it proves
@@ -265,9 +265,9 @@ Read from the pinned commit, not from memory, and each statement has its file an
 
 ### Which functions the adapter covers
 
-`Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf` — six of ulpgrad's twenty, because those are the
+`Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf` — six of ulpgrad's twenty-one, because those are the
 functors alpaka has. `exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh`, `sin`, `cos`,
-`sincos`, `atan2`, `asin`, `acos` and `hypot` have no `alpaka::math` counterpart at this commit; a
+`sincos`, `atan2`, `asin`, `acos`, `hypot` and `pow` have no `alpaka::math` counterpart at this commit; a
 kernel calls `ulpgrad::expm1` and the rest directly, which is what point 1 above is about.
 
 ## Dependencies and cost of the FetchContent

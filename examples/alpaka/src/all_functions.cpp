@@ -1,4 +1,4 @@
-// CPU parity: all twenty functions, under every enabled CPU executor, compared
+// CPU parity: all twenty-one functions, under every enabled CPU executor, compared
 // bit for bit against CpuSerial and against a plain host loop. Accuracy is the
 // golden files' job; this checks that a parallel executor replicates the scalar answer.
 
@@ -10,6 +10,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -28,15 +29,15 @@
 
 namespace {
 
-// Twenty functions, but sincos carries two outputs, so twenty-one numbers per
-// point and twenty-one names here.
-constexpr std::uint32_t kOutputs = 21;
+// Twenty-one functions, but sincos carries two outputs, so twenty-two numbers per
+// point and twenty-two names here.
+constexpr std::uint32_t kOutputs = 22;
 constexpr std::uint32_t kPoints = 65536;
 
 constexpr char const* kOutputNames[kOutputs] = {
     "exp",     "expm1",  "exp2",  "log",     "log2",   "log1p",    "erf",
     "erfc",    "gelu_tanh", "hypot", "atan2", "asin",   "acos",     "rsqrt",
-    "sigmoid", "silu",   "tanh",  "sin",     "cos",    "sincos.sin", "sincos.cos"};
+    "sigmoid", "silu",   "tanh",  "sin",     "cos",    "sincos.sin", "sincos.cos", "pow"};
 
 auto bits_of(float v) -> std::uint32_t
 {
@@ -71,6 +72,7 @@ void compute_all(float x, float y, float* out)
     ulpgrad::sincos(x, &sine, &cosine);
     out[19] = sine;
     out[20] = cosine;
+    out[21] = ulpgrad::pow(x, y);
 }
 
 struct AllFunctionsKernel
@@ -301,7 +303,7 @@ auto main() -> int
         },
         onHost::allBackends(onHost::enabledDeviceSpecs, exec::enabledExecutors));
 
-    std::printf("cpu parity: %u functions, %u outputs, %u points per output\n", 20u, kOutputs, kPoints);
+    std::printf("cpu parity: %u functions, %u outputs, %u points per output\n", 21u, kOutputs, kPoints);
     std::printf(
         "input grid: %u specials, uniform band, random bit patterns, powers of two 2^-149..2^127, tiny band\n\n",
         16u);

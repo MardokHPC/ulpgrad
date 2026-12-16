@@ -13,7 +13,7 @@
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
 // columns are counts, not a partition. The 18 one-argument functions run on the
-// union of the golden inputs, exactly as exp_smoke.cu does; atan2 and hypot run
+// union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot and pow run
 // on their own two-argument blocks below, because the union sample carries one
 // argument. The bound is checked only against the file that belongs to the
 // function, once per output, because `sincos` is a claim about two numbers and
@@ -34,6 +34,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -56,6 +57,8 @@ void run_ftz_off_atan2(const float* y_in, const float* x_in, float* out, int n);
 void run_ftz_on_atan2(const float* y_in, const float* x_in, float* out, int n);
 void run_ftz_off_hypot(const float* y_in, const float* x_in, float* out, int n);
 void run_ftz_on_hypot(const float* y_in, const float* x_in, float* out, int n);
+void run_ftz_off_pow(const float* base_in, const float* exponent_in, float* out, int n);
+void run_ftz_on_pow(const float* base_in, const float* exponent_in, float* out, int n);
 
 namespace {
 
@@ -722,13 +725,15 @@ int main(int argc, char** argv) {
                                                  &run_ftz_off_atan2, &run_ftz_on_atan2});
     const bool hypot_ok = check_pair(directory, {"hypot", ulpgrad::hypot_max_ulp, &ulpgrad::hypot,
                                                  &run_ftz_off_hypot, &run_ftz_on_hypot});
+    const bool pow_ok = check_pair(directory, {"pow", ulpgrad::pow_max_ulp, &ulpgrad::pow,
+                                               &run_ftz_off_pow, &run_ftz_on_pow});
 
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
-                "%d points outside the bound, atan2 %s, hypot %s\n",
+                "%d points outside the bound, atan2 %s, hypot %s, pow %s\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
-                atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL");
+                atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL");
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
-                      total_bound_failures == 0 && atan2_ok && hypot_ok;
+                      total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

@@ -265,6 +265,24 @@ constexpr ErrorBound log2_error_bounds[] = {
 
 constexpr int log2_error_bounds_count = 8;
 
+// Declared bound for pow, 11,867 points, 99.97% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int pow_max_ulp = 1;
+
+constexpr ErrorBound pow_error_bounds[] = {
+    {"[0, 1)", 0, 795LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 1012LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 1684LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 974LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 413LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 318LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 184LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 6487LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int pow_error_bounds_count = 8;
+
 // Declared bound for rsqrt, 7,829 points, 88.22% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp

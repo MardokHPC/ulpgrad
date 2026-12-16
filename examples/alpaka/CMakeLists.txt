@@ -84,7 +84,7 @@ target_link_libraries(ulpgrad_alpaka_example PRIVATE alpaka::alpaka ulpgrad::ulp
 # linked, and defines the finalize guard the headers check for.
 alpaka_finalize(ulpgrad_alpaka_example)
 
-# Host-only parity target: all twenty functions under every enabled CPU executor.
+# Host-only parity target: all twenty-one functions under every enabled CPU executor.
 add_executable(ulpgrad_alpaka_all_functions src/all_functions.cpp)
 target_link_libraries(ulpgrad_alpaka_all_functions PRIVATE alpaka::alpaka ulpgrad::ulpgrad)
 # alpaka refuses a target that linked it without this call, even a host-only one.

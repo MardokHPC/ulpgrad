@@ -12,7 +12,10 @@ The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
 it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
-runs the binaries, on hardware this machine does not have.
+runs the binaries, on hardware this machine does not have. The measurements in this page are
+from the twenty-function tree at `21c60d9`; M12 adds `pow` and the current local device checks
+cover 21 functions, 206,658 golden points, 3,203,382 parity comparisons and 216,186 bound
+comparisons (see `README.md`).
 
 ## Machine and toolchains
 
@@ -166,9 +169,10 @@ per-suite seconds beside it in JSON; all seven rows were measured at `21c60d9`.
 | sm_100 | NVIDIA B200 | 10.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 12.1 |
 | sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.1 |
 
-Every row is green on every suite: `exp_smoke` 20 of 20 functions, `harness_selfcheck` 1 of
-1, `fp64_smoke` 2 of 2, and `ftz_check` ending in `Totals: 0 golden + 0 sweep mismatching
-points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`. The two counts
+Every row is green on every suite: `exp_smoke` 20 of 20 functions,
+`harness_selfcheck` 1 of 1, `fp64_smoke` 2 of 2, and `ftz_check` ending in `Totals: 0 golden + 0
+sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`
+(the twenty-function tree; M12 adds `pow` to the same totals as `pow ok`). The two counts
 are the ones `README.md` and `docs/compiler-parity.md` quote, identical on all seven
 architectures because they are the same 193,441 golden points and the same 31,978
 two-argument points. Four passes produced the seven rows.
@@ -252,10 +256,11 @@ Two binaries ran:
   prints, per executor, the same `exp` / `log` bit table and the four wiring counters.
   `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each answer 8/8 on all four counters,
   and the `ulpgrad` bit patterns are identical across the three. Wall under 0.01 s.
-- `ulpgrad_alpaka_all_functions` (new, `src/all_functions.cpp`) runs all twenty public
-  `float` functions in one kernel. Twenty-one numbers per point (`sincos` carries two),
-  65,536 points per output, 1,376,256 float values per executor, compared bit for bit
-  against the `CpuSerial` executor and against the same twenty calls in a plain host loop.
+- `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) runs all public `float` functions in
+  one kernel. At the time of this run that was twenty functions and twenty-one numbers per point
+  (`sincos` carries two), 65,536 points per output, 1,376,256 float values per executor, compared
+  bit for bit against the `CpuSerial` executor and against the same twenty calls in a plain host
+  loop; M12 adds `pow`, so the source now carries twenty-one functions and twenty-two outputs.
   The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
   infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit
   patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`. The target

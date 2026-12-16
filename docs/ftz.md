@@ -233,6 +233,22 @@ compare on two subnormal magnitudes. All three go through the bits, and the
 at all. The table above is the M5 record of the thirteen functions, the M7
 section the trig record and the M8 section the inverse-trig one.
 
+## M12: pow
+
+The check covers twenty-one functions and twenty-two outputs since M12. `pow` is the third
+two-argument block, because the union sample carries one argument. On Windows (MSVC 14.44,
+nvcc 12.6.20, `sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union of
+the eighteen one-argument golden files — 161,463 points — and 0 on the 16,777,216 subnormal
+arguments of the sweep; `pow` adds 13,217 golden pairs and 201,326,592 companion pairs (every
+subnormal in either position, six companions each) with 0 mismatches, and `atan2` and `hypot`
+keep their own; 0 host/device differences; every `max_ulp` within the declared bound under the
+flag — `pow` 1. `pow` evaluates `y·ln|x|` in binary64 and applies the 9.2.1 special table on the
+bits before any arithmetic, so the subnormal operand and result sides are covered by the same
+sweep as the rest: the base and exponent are decoded with integer shifts and the final double is
+rounded to float32 on the bits (`pow_round_to_float_bits`), never through a float cast. The
+201,326,592 companion pairs plus the 13,217 golden pairs are the third two-argument sweep, and
+`tests/device/run.bat --ftz` / `run.sh --ftz` now require its `pow ok` in the totals line.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -311,7 +327,7 @@ The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 193,441 points; the sweep
+- **The sample, not the domain.** The golden sample is 206,658 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -331,7 +347,7 @@ The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 18 golden files + the subnormal sweeps
+bash tests/device/run.sh --ftz            # 18 one-argument golden files + the subnormal sweeps
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

@@ -37,6 +37,7 @@
 #include "ulpgrad/hypot.h"
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
+#include "ulpgrad/pow.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
 #include "ulpgrad/silu.h"
@@ -79,6 +80,7 @@ constexpr struct {
     {"log", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log(in[0]); }},
     {"log1p", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log1p(in[0]); }},
     {"log2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log2(in[0]); }},
+    {"pow", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::pow(in[0], in[1]); }},
     {"rsqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::rsqrt(in[0]); }},
     {"sigmoid", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sigmoid(in[0]); }},
     {"silu", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::silu(in[0]); }},
