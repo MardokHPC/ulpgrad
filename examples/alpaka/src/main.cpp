@@ -7,12 +7,17 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also runs an ADL probe: a class-typed argument whose exp/log live in its
-// own namespace. That is the one customization alpaka::math offers through the
-// functor, and it is why a float argument cannot be redirected there.
+// It also checks the newer adapter specializations (Sin, Cos, SinCos, Atan2,
+// Asin, Acos, Pow) and Log against the direct call inside the kernel, and runs
+// an ADL probe: a class-typed argument whose exp/log live in its own namespace.
+// That is the one customization alpaka::math offers through the functor, and
+// it is why a float argument cannot be redirected there.
 
 #include <alpaka/alpaka.hpp>
 #include <ulpgrad/alpaka/math_impl.h>
+#include <ulpgrad/inverse_trig.h>
+#include <ulpgrad/pow.h>
+#include <ulpgrad/trig.h>
 
 #include <bit>
 #include <cstdint>
@@ -50,6 +55,13 @@ constexpr std::uint32_t kExpOpAgrees = 1u << 0;
 constexpr std::uint32_t kLogOpAgrees = 1u << 1;
 constexpr std::uint32_t kExpAdlAgrees = 1u << 2;
 constexpr std::uint32_t kLogAdlAgrees = 1u << 3;
+constexpr std::uint32_t kSinOpAgrees = 1u << 4;
+constexpr std::uint32_t kCosOpAgrees = 1u << 5;
+constexpr std::uint32_t kSinCosOpAgrees = 1u << 6;
+constexpr std::uint32_t kAtan2OpAgrees = 1u << 7;
+constexpr std::uint32_t kAsinOpAgrees = 1u << 8;
+constexpr std::uint32_t kAcosOpAgrees = 1u << 9;
+constexpr std::uint32_t kPowOpAgrees = 1u << 10;
 
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
@@ -64,6 +76,7 @@ struct ProbeKernel
     ALPAKA_FN_ACC void operator()(
         T_Acc const& acc,
         alpaka::concepts::IDataSource auto const& in,
+        alpaka::concepts::IDataSource auto const& other,
         alpaka::concepts::IMdSpan auto expUlpgrad,
         alpaka::concepts::IMdSpan auto expAlpaka,
         alpaka::concepts::IMdSpan auto logUlpgrad,
@@ -76,6 +89,7 @@ struct ProbeKernel
             alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::threadsInGrid, alpaka::IdxRange{size}))
         {
             float const x = in[i];
+            float const y = other[i];
             float const eu = ulpgrad::exp(x);
             float const lu = ulpgrad::log(x);
             expUlpgrad[i] = eu;
@@ -92,6 +106,41 @@ struct ProbeKernel
                 f |= kExpAdlAgrees;
             if(same_value(alpaka::math::log(probe::TaggedFloat{x}).value, lu))
                 f |= kLogAdlAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sin::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::sin(x)))
+                f |= kSinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cos::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::cos(x)))
+                f |= kCosOpAgrees;
+            float directSin = 0.0f;
+            float directCos = 0.0f;
+            ulpgrad::sincos(x, &directSin, &directCos);
+            float opSin = 0.0f;
+            float opCos = 0.0f;
+            alpaka::math::internal::SinCos::Op<ulpgrad::alpaka::MathImpl, float>{}(
+                mathImpl, x, opSin, opCos);
+            if(same_value(opSin, directSin) && same_value(opCos, directCos))
+                f |= kSinCosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atan2::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, y, x),
+                   ulpgrad::atan2(y, x)))
+                f |= kAtan2OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asin::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::asin(x)))
+                f |= kAsinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acos::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::acos(x)))
+                f |= kAcosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Pow::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::pow(x, y)))
+                f |= kPowOpAgrees;
             flags[i] = f;
         }
     }
@@ -150,6 +199,7 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     onHost::Queue queue = device.makeQueue();
 
     auto inputH = onHost::allocHost<float>(kCount);
+    auto otherH = onHost::allocHostLike(inputH);
     auto expUlpgradH = onHost::allocHostLike(inputH);
     auto expAlpakaH = onHost::allocHostLike(inputH);
     auto logUlpgradH = onHost::allocHostLike(inputH);
@@ -157,13 +207,16 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto flagsH = onHost::allocHost<std::uint32_t>(kCount);
 
     float const inputs[kCount] = {-3.0f, -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 2.0f, 10.0f};
+    float const others[kCount] = {2.0f, -1.5f, 0.5f, 0.0f, 2.5f, 1.0f, 0.25f, -2.0f};
     for(std::uint32_t i = 0; i < kCount; ++i)
     {
         inputH[i] = inputs[i];
+        otherH[i] = others[i];
         flagsH[i] = 0u;
     }
 
     auto inputD = onHost::allocLike(device, inputH);
+    auto otherD = onHost::allocLike(device, inputH);
     auto expUlpgradD = onHost::allocLike(device, inputH);
     auto expAlpakaD = onHost::allocLike(device, inputH);
     auto logUlpgradD = onHost::allocLike(device, inputH);
@@ -171,10 +224,21 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto flagsD = onHost::allocLike(device, flagsH);
 
     onHost::memcpy(queue, inputD, inputH);
+    onHost::memcpy(queue, otherD, otherH);
     // One thread per point: CpuSerial declares one thread per block, and eight
     // blocks keep the same shape on the GPU.
     auto const frameSpec = onHost::FrameSpec{kCount, 1u, computeExec};
-    queue.enqueue(frameSpec, ProbeKernel{}, inputD, expUlpgradD, expAlpakaD, logUlpgradD, logAlpakaD, flagsD, kCount);
+    queue.enqueue(
+        frameSpec,
+        ProbeKernel{},
+        inputD,
+        otherD,
+        expUlpgradD,
+        expAlpakaD,
+        logUlpgradD,
+        logAlpakaD,
+        flagsD,
+        kCount);
     onHost::memcpy(queue, expUlpgradH, expUlpgradD);
     onHost::memcpy(queue, expAlpakaH, expAlpakaD);
     onHost::memcpy(queue, logUlpgradH, logUlpgradD);
@@ -206,24 +270,36 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         std::printf("\n");
     }
 
-    std::uint32_t expOp = 0u;
-    std::uint32_t logOp = 0u;
-    std::uint32_t expAdl = 0u;
-    std::uint32_t logAdl = 0u;
-    for(std::uint32_t i = 0; i < kCount; ++i)
+    struct Counter
     {
-        expOp += (flagsH[i] & kExpOpAgrees) ? 1u : 0u;
-        logOp += (flagsH[i] & kLogOpAgrees) ? 1u : 0u;
-        expAdl += (flagsH[i] & kExpAdlAgrees) ? 1u : 0u;
-        logAdl += (flagsH[i] & kLogAdlAgrees) ? 1u : 0u;
-    }
+        std::uint32_t flag;
+        char const* label;
+    };
+    Counter const counters[] = {
+        {kExpOpAgrees, "Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::exp"},
+        {kLogOpAgrees, "Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log"},
+        {kExpAdlAgrees, "ADL through alpaka::math::exp(probe::TaggedFloat)"},
+        {kLogAdlAgrees, "ADL through alpaka::math::log(probe::TaggedFloat)"},
+        {kSinOpAgrees, "Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sin"},
+        {kCosOpAgrees, "Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cos"},
+        {kSinCosOpAgrees, "SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sincos"},
+        {kAtan2OpAgrees, "Atan2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atan2"},
+        {kAsinOpAgrees, "Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asin"},
+        {kAcosOpAgrees, "Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acos"},
+        {kPowOpAgrees, "Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::pow"},
+    };
     std::printf("\nwiring on the device, %u points\n", kCount);
-    std::printf("  Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::exp : %u/%u\n", expOp, kCount);
-    std::printf("  Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log : %u/%u\n", logOp, kCount);
-    std::printf("  ADL through alpaka::math::exp(probe::TaggedFloat) : %u/%u\n", expAdl, kCount);
-    std::printf("  ADL through alpaka::math::log(probe::TaggedFloat) : %u/%u\n", logAdl, kCount);
+    bool allAgree = true;
+    for(auto const& counter : counters)
+    {
+        std::uint32_t count = 0u;
+        for(std::uint32_t i = 0; i < kCount; ++i)
+            count += (flagsH[i] & counter.flag) ? 1u : 0u;
+        std::printf("  %s : %u/%u\n", counter.label, count, kCount);
+        allAgree = allAgree && count == kCount;
+    }
 
-    return (expOp == kCount && logOp == kCount && expAdl == kCount && logAdl == kCount) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return allAgree ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 }  // namespace

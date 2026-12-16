@@ -2,7 +2,9 @@
 
 A kernel that calls `ulpgrad::exp` and `ulpgrad::log` under alpaka 3, next to `alpaka::math`'s own
 answers, and prints the bit pattern of both. It also exercises the adapter in
-`include/ulpgrad/alpaka/math_impl.h` and an ADL probe on a class-typed argument.
+`include/ulpgrad/alpaka/math_impl.h` inside the kernel — `Log` and the newer `Sin`, `Cos`, `SinCos`,
+`Atan2`, `Asin`, `Acos`, `Pow` specializations against the direct call — and an ADL probe on a
+class-typed argument.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language
