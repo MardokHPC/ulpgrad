@@ -253,9 +253,11 @@ nvcc and `cl.exe` rejects it.
 Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
-  prints, per executor, the same `exp` / `log` bit table and the four wiring counters.
-  `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each answer 8/8 on all four counters,
-  and the `ulpgrad` bit patterns are identical across the three. Wall under 0.01 s.
+  prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
+  of this run there were four counters; the example now carries eleven, after the seven extra
+  functor specializations. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each answer 8/8 on
+  all four counters, and the `ulpgrad` bit patterns are identical across the three. Wall
+  under 0.01 s.
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) runs all public `float` functions in
   one kernel. At the time of this run that was twenty functions and twenty-one numbers per point
   (`sincos` carries two), 65,536 points per output, 1,376,256 float values per executor, compared

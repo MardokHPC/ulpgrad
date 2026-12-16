@@ -28,9 +28,12 @@
 #include <ulpgrad/config.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/tanh.h>
+#include <ulpgrad/trig.h>
 
 #include <alpaka/math/internal/math.hpp>
 
@@ -103,6 +106,75 @@ struct Erf::Op<ulpgrad::alpaka::MathImpl, float>
     ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
     {
         return ulpgrad::erf(x);
+    }
+};
+
+template<>
+struct Sin::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::sin(x);
+    }
+};
+
+template<>
+struct Cos::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::cos(x);
+    }
+};
+
+template<>
+struct SinCos::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(
+        ulpgrad::alpaka::MathImpl,
+        float const& x,
+        float& resultSin,
+        float& resultCos) const noexcept -> void
+    {
+        ulpgrad::sincos(x, &resultSin, &resultCos);
+    }
+};
+
+template<>
+struct Atan2::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& y, float const& x) const noexcept
+        -> float
+    {
+        return ulpgrad::atan2(y, x);
+    }
+};
+
+template<>
+struct Asin::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::asin(x);
+    }
+};
+
+template<>
+struct Acos::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::acos(x);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& base, float const& exponent) const noexcept
+        -> float
+    {
+        return ulpgrad::pow(base, exponent);
     }
 };
 
