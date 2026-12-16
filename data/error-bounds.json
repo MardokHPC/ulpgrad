@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_by": "tools/measure_bounds.cpp",
-  "date": "Dec 10 2026",
+  "date": "Dec 16 2026",
   "machine": {
     "os": "Windows",
     "arch": "x64",
@@ -371,6 +371,32 @@
         {"range": "[16, 32)", "max_ulp": 0, "points": 11, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
         {"range": "[32, 64)", "max_ulp": 0, "points": 6, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
         {"range": "[64, inf)", "max_ulp": 1, "points": 3103, "exactly_rounded_pct": 99.81, "worst_input": "0x703EC124"}
+      ]
+    },
+    {
+      "name": "pow",
+      "output": 0,
+      "arity": 2,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 13217,
+      "measured_points": 11867,
+      "nan_inputs": 51,
+      "nan_outputs": 1299,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0x3F000000 0x43160000",
+      "exactly_rounded_pct": 99.97,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 795, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 1012, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 1684, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 974, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 413, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 318, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 184, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 6487, "exactly_rounded_pct": 99.94, "worst_input": "0x3F000000 0x43160000"}
       ]
     },
     {

@@ -15,6 +15,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -74,6 +75,13 @@ __global__ void apply_hypot(const float* y_in, const float* x_in, float* out, in
     }
 }
 
+__global__ void apply_pow(const float* base_in, const float* exponent_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::pow(base_in[i], exponent_in[i]);
+    }
+}
+
 }  // namespace
 
 void FTZ_RUN(const float* x, float* y, int n) {
@@ -86,4 +94,8 @@ void FTZ_RUN_ATAN2(const float* y_in, const float* x_in, float* out, int n) {
 
 void FTZ_RUN_HYPOT(const float* y_in, const float* x_in, float* out, int n) {
     apply_hypot<<<(n + 255) / 256, 256>>>(y_in, x_in, out, n);
+}
+
+void FTZ_RUN_POW(const float* base_in, const float* exponent_in, float* out, int n) {
+    apply_pow<<<(n + 255) / 256, 256>>>(base_in, exponent_in, out, n);
 }

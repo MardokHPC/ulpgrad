@@ -30,6 +30,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -89,6 +90,8 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::atan2_max_ulp, 0}},
     {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); },
      {ulpgrad::hypot_max_ulp, 0}},
+    {"pow", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::pow(in[0], in[1]); },
+     {ulpgrad::pow_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -125,6 +128,7 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
         } else {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);
+            y[(20 * kSlotOutputs + 0) * n + i] = ulpgrad::pow(x[i], x[1 * n + i]);
         }
     }
 }

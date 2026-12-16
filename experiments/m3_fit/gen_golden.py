@@ -32,9 +32,9 @@ bit helpers and the exp border set are imported from
 ``experiments/m0_exp/gen_reference.py`` -- the code that produced the measured
 1 ULP bound -- rather than re-derived here.
 
-``sin``, ``cos``, ``sincos``, ``atan2``, ``asin``, ``acos`` and ``hypot`` are the
-exception to the 40 digits: the reduction of the reference has to know 1/pi to the
-argument's exponent plus the 24 bits of the result, and the float32 argument
+``sin``, ``cos``, ``sincos``, ``atan2``, ``asin``, ``acos``, ``hypot`` and ``pow``
+are the exception to the 40 digits: the reduction of the reference has to know 1/pi
+to the argument's exponent plus the 24 bits of the result, and the float32 argument
 reaches 2^128. 40 digits are about 133 bits, which would make the reference itself
 the thing being measured; those files are written at 70 digits (about 232 bits),
 and a sum of two squares is exact there before it is rooted.
@@ -42,7 +42,10 @@ and a sum of two squares is exact there before it is rooted.
 ``hypot`` is also the one function whose special cases break the payload-first
 rule of ``reference_row``: IEEE 754-2019 9.2 makes ``hypot(+-inf, NaN)`` an
 infinity, so its entry in ``FUNCTIONS`` carries a sixth field and the reference
-decides the infinity before the NaN.
+decides the infinity before the NaN. ``pow`` is the second: its 9.2.1 table makes
+``pow(x, +-0)``, ``pow(1, y)`` and ``pow(-1, +-inf)`` equal to one even with a
+NaN in the other position, so its entry carries a special-case callback that runs
+before the generic payload shortcut.
 
 The sample is stratified so that the bucket table in ``data/error-bounds.json``
 can fail in the ranges where it is cheapest to fail:
@@ -334,7 +337,8 @@ PRECISIONS = {
 }
 
 
-def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precision=32):
+def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precision=32,
+                  special=None):
     """One record: `outputs` result patterns for one point.
 
     `arguments` is one bit pattern per argument. The same contract as
@@ -347,11 +351,20 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precisi
     for a NaN the header is not allowed to return. With the flag the reference
     function decides, and it decides an infinity first.
 
+    `special` is the hook `pow` needs for its 9.2.1 table: a callable taking the
+    raw bit patterns and returning result patterns when a special case applies
+    (including the three rules that return one before NaN propagation), or None
+    to fall through to the numeric reference.
+
     `precision` selects the word size of both the arguments and the results; the
     fp64 line is 64 and nothing about the float32 path changes.
     """
     rounding = PRECISIONS[precision]
     bits = [int(value) for value in arguments]
+    if special is not None:
+        handled = special(bits, rounding)
+        if handled is not None:
+            return handled
     if not (infinity_outranks_nan and any(rounding['is_inf'](value) for value in bits)):
         for value in bits:
             if rounding['is_nan'](value):
@@ -1385,6 +1398,215 @@ def hypot_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 # --------------------------------------------------------------------------- #
+# pow
+#
+# x^y is exp(y*ln x), so the sample has to walk the places where the product
+# y*ln x lands near a float32 rounding boundary: x near 1 with a large y,
+# negative bases with integer and non-integer y, subnormal arguments, and the
+# three exp thresholds (overflow, subnormal onset, underflow to zero). The
+# special-case matrix is in pow_special_bits because its rules (x^0 = 1 even
+# for NaN, 1^y = 1 even for NaN, (-1)^(+-inf) = 1) have to run before the
+# generic NaN payload shortcut.
+# --------------------------------------------------------------------------- #
+
+POW_DPS = 70
+
+
+def _pow_bits_integer(bits):
+    value = gr.bits_to_float(bits & 0x7FFFFFFF)
+    return math.isfinite(value) and value >= 1.0 and value == math.floor(value)
+
+
+def _pow_bits_odd_integer(bits):
+    if not _pow_bits_integer(bits):
+        return False
+    return (int(gr.bits_to_float(bits & 0x7FFFFFFF)) & 1) == 1
+
+
+def pow_special_bits(bits_list, rounding):
+    """IEEE 754-2019 9.2.1 rules that decide before the numeric reference."""
+    xb, yb = int(bits_list[0]), int(bits_list[1])
+    xm, ym = xb & 0x7FFFFFFF, yb & 0x7FFFFFFF
+    if ym == 0:
+        return [0x3F800000]                       # x^+-0 = 1, even for NaN x
+    if xb == 0x3F800000:
+        return [0x3F800000]                       # 1^y = 1, even for NaN y
+    if xb == 0xBF800000 and ym == 0x7F800000:
+        return [0x3F800000]                       # (-1)^+-inf = 1
+    if xm > 0x7F800000:
+        return [xb]
+    if ym > 0x7F800000:
+        return [yb]
+    x_negative = (xb >> 31) != 0
+    y_negative = (yb >> 31) != 0
+    if xm == 0x7F800000:
+        odd = ym != 0x7F800000 and _pow_bits_odd_integer(yb)
+        sign = 0x80000000 if (x_negative and odd) else 0
+        return [sign if y_negative else (sign | 0x7F800000)]
+    if ym == 0x7F800000:
+        return [0x7F800000 if ((xm < 0x3F800000) == y_negative) else 0]
+    if xm == 0:
+        odd = _pow_bits_odd_integer(yb)
+        sign = 0x80000000 if (x_negative and odd) else 0
+        return [sign | (0x7F800000 if y_negative else 0)]
+    return None
+
+
+def ref_pow(x, y):
+    """x^y away from the special-case table: finite non-zero x and y, x != 1."""
+    if x < 0.0:
+        if not float(y).is_integer():
+            return mpmath.nan
+        negative = (int(y) & 1) == 1
+        x = -x
+    else:
+        negative = False
+    z = mpmath.mpf(y) * mpmath.log(mpmath.mpf(x))
+    if z > 200:
+        return -mpmath.inf if negative else mpmath.inf
+    if z < -200:
+        return -0.0 if negative else 0.0
+    value = mpmath.exp(z)
+    return -value if negative else value
+
+
+def pow_borders():
+    pairs = []
+
+    def add(x, y):
+        pairs.append((np.float32(x), np.float32(y)))
+
+    # Around 1 and -1, with small, half-integer and odd/even integer exponents.
+    for base in (0x3F800000, 0xBF800000):
+        for bits in gr._neighbours(base, reach=12):
+            x = np.float32(gr.bits_to_float(bits))
+            for y in (1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 0.5, -0.5, 1.5, -1.5, 1.0e7):
+                add(x, y)
+
+    # Integer parity edges: the last odd values fit in 23 bits, then 2^23, 2^24,
+    # and the large float32 integers are all even.
+    integer_edges = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, -0.5, -1.0, -1.5,
+                     -2.0, -2.5, -3.0, 8388607.0, 8388608.0, 8388609.0,
+                     16777215.0, 16777216.0, 16777217.0, 1.0e30, -1.0e30,
+                     3.4028235e38, -3.4028235e38]
+    for value in integer_edges:
+        base_bits = int(np.float32(value).view(np.uint32))
+        for ybits in gr._neighbours(base_bits, reach=2):
+            y = np.float32(gr.bits_to_float(ybits))
+            for x in (-2.0, -0.5, -1.0, -1.5, -3.0, 0.5, 1.5, 2.0, 3.0, 10.0):
+                add(x, y)
+
+    # The exp thresholds mapped through y = z / ln|x|, for several bases and for
+    # x one ULP from 1: the last finite result, the subnormal onset, zero.
+    thresholds = (mpmath.log(mpmath.mpf(2) ** 128 - mpmath.mpf(2) ** 103),
+                  mpmath.log(mpmath.mpf(2) ** -126),
+                  mpmath.log(mpmath.mpf(2) ** -150))
+    bases = (0x3F800001, 0x3F7FFFFF, 0.5, 1.5, 2.0, 3.0, 10.0)
+    for base in bases:
+        x = np.float32(gr.bits_to_float(int(base)) if isinstance(base, int) else base)
+        logx = mpmath.log(mpmath.mpf(float(x)))
+        if logx == 0:
+            continue
+        for threshold in thresholds:
+            center = gr.round_to_f32_bits(threshold / logx)
+            for ybits in gr._neighbours(center, reach=4):
+                for sx in (1.0, -1.0):
+                    if sx < 0 and x > 0 and not _pow_bits_integer(ybits):
+                        continue
+                    add(np.float32(sx) * x, np.float32(gr.bits_to_float(ybits)))
+
+    # Explicit 1 - 2^-k and 1 + 2^1-k couples with exponents that make y*ln x
+    # land at order 1..100: the amplification the double internal path must hold.
+    for k in range(1, 25):
+        for value in (1.0 - 2.0 ** -k, 1.0 + 2.0 ** -k):
+            x = np.float32(value)
+            if x == np.float32(1.0):
+                continue
+            logx = float(mpmath.log(mpmath.mpf(float(x))))
+            for z in (-80.0, -1.0, 1.0, 80.0):
+                y = np.float32(z / logx)
+                for xbits in gr._neighbours(int(x.view(np.uint32)), reach=1):
+                    for ybits in gr._neighbours(int(y.view(np.uint32)), reach=1):
+                        add(np.float32(gr.bits_to_float(xbits)),
+                            np.float32(gr.bits_to_float(ybits)))
+    return pairs
+
+
+def pow_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two argument columns: base x first, exponent y second."""
+    rng = np.random.default_rng(seed)
+
+    # Positive bases log-uniform over a wide middle band, exponents ordinary.
+    x_uniform = np.exp(rng.uniform(np.log(2.0 ** -50), np.log(2.0 ** 50),
+                                  uniform_dense)).astype(np.float32)
+    y_uniform = rng.uniform(-6.0, 6.0, uniform_dense).astype(np.float32)
+    uniform_pairs = np.stack([x_uniform, y_uniform], axis=1).view(np.uint32)
+
+    # y chosen so z = y*ln x scans the whole result range and past both ends.
+    x_scan = np.exp(rng.uniform(np.log(2.0 ** -60), np.log(2.0 ** 60),
+                                uniform_wide)).astype(np.float32)
+    log_scan = np.log(x_scan.astype(np.float64))
+    near_one = np.abs(log_scan) < 1e-6
+    x_scan = np.where(near_one, np.float32(2.0), x_scan)
+    log_scan = np.where(near_one, np.log(2.0), log_scan)
+    z_scan = rng.uniform(-106.0, 92.0, uniform_wide)
+    y_scan = (z_scan / log_scan).astype(np.float32)
+    scan_pairs = np.stack([x_scan, y_scan], axis=1).view(np.uint32)
+
+    # x near 1: the relative error of ln x is multiplied by a large y.
+    count = max(600, uniform_wide // 2)
+    steps = rng.integers(1, 24, count)
+    signs = rng.choice(np.array([-1.0, 1.0]), count)
+    x_near = (1.0 + signs * (2.0 ** -steps) * (1.0 + rng.random(count))).astype(np.float32)
+    bad = (x_near <= 0.0) | (x_near == 1.0)
+    x_near = np.where(bad, np.float32(1.0000001), x_near)
+    log_near = np.log(x_near.astype(np.float64))
+    z_near = rng.uniform(-100.0, 88.0, count)
+    y_near = (z_near / log_near).astype(np.float32)
+    near_pairs = np.stack([x_near, y_near], axis=1).view(np.uint32)
+
+    # Negative bases: integers (odd and even), half-integers and non-integers.
+    count = max(500, uniform_dense // 3)
+    x_negative = (-np.exp(rng.uniform(np.log(2.0 ** -60), np.log(2.0 ** 60),
+                                     count)).astype(np.float32))
+    integer_y = rng.integers(-25, 26, count).astype(np.float64)
+    random_y = rng.uniform(-25.0, 25.0, count)
+    y_negative = np.where(rng.random(count) < 0.5, integer_y, random_y).astype(np.float32)
+    negative_pairs = np.stack([x_negative, y_negative], axis=1).view(np.uint32)
+
+    # Subnormal arguments in both positions.
+    count = subnormal_points
+    x_subnormal = subnormal_bits(count, seed ^ 0x51ED270B).view(np.float32)
+    exponents = np.array([0.5, -0.5, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 0.25, -0.25,
+                          1.5, -1.5], dtype=np.float32)
+    y_for_subnormal_x = exponents[rng.integers(0, exponents.size, count)]
+    subnormal_x_pairs = np.stack([x_subnormal, y_for_subnormal_x],
+                                 axis=1).view(np.uint32)
+    y_subnormal = subnormal_bits(count, seed ^ 0x77AA55CC).view(np.float32)
+    companions = np.array([0.5, 1.0000001, 1.5, 2.0, 3.0, 10.0, -0.5, -2.0, -3.0,
+                           3.4028235e38, 1.1754944e-38, 1.4012985e-45],
+                          dtype=np.float32)
+    x_for_subnormal_y = companions[rng.integers(0, companions.size, count)]
+    subnormal_y_pairs = np.stack([x_for_subnormal_y, y_subnormal],
+                                 axis=1).view(np.uint32)
+
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1)
+
+    return [
+        ('uniform', uniform_pairs),
+        ('scan', scan_pairs),
+        ('near-one', near_pairs),
+        ('negative-base', negative_pairs),
+        ('subnormal-x', subnormal_x_pairs),
+        ('subnormal-y', subnormal_y_pairs),
+        ('borders', np.array(pow_borders(), dtype=np.float32).view(np.uint32)),
+        ('specials', special_pairs),
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # the fp64 line: exp and log, binary64
 #
 # Same driver, one word size up. The sample is stratified the same way, and the
@@ -1563,6 +1785,7 @@ FUNCTIONS = {
     'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
     'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
     'hypot': (ref_hypot, hypot_sample, 2, 1, HYPOT_DPS, True),
+    'pow': (ref_pow, pow_sample, 2, 1, POW_DPS, pow_special_bits),
     'log': (ref_log, log_sample, 1, 1, 40),
     'log1p': (ref_log1p, log1p_sample, 1, 1, 40),
     'log2': (ref_log2, log_sample, 1, 1, 40),
@@ -1663,7 +1886,11 @@ def main(argv=None):
         # payload-first rule; the five-field entries are the default.
         entry = table[name]
         func, build, arity, outputs, minimum_dps = entry[:5]
-        infinity_outranks_nan = entry[5] if len(entry) > 5 else False
+        extra = entry[5] if len(entry) > 5 else None
+        if callable(extra):
+            special, infinity_outranks_nan = extra, False
+        else:
+            special, infinity_outranks_nan = None, bool(extra)
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
         reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
@@ -1682,7 +1909,8 @@ def main(argv=None):
                        else np.uint32)
         start = time.perf_counter()
         for i in range(xbits.shape[0]):
-            ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan, precision)
+            ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan, precision,
+                                      special)
         elapsed = time.perf_counter() - start
 
         path = os.path.join(out_dir, name + '.csv')

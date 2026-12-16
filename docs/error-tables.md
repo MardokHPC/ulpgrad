@@ -10,19 +10,19 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig and hypot files: an angle near an axis, a reduction at 2^128 or a sum of two squares does not fit in 40), direct RNE |
+| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_hypot.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec 10 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec 10 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 16 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 16 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 Flags of each run, because a bound is only reproducible with them:
 
@@ -507,6 +507,40 @@ The rounding of the reference is done on the significand, never through
 | [16, 32) | 11 | 0 | 0 | 0 | 100.00 % |
 | [32, 64) | 6 | 0 | 0 | 0 | 100.00 % |
 | [64, inf) | 3,103 | 1 | 1 | 1 | 99.81 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `pow`
+
+| metric | value |
+|---|---|
+| points in the golden file | 13,217 |
+| points carrying a ULP distance | 11,867 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 1,299 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.97 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3F000000 0x43160000` |
+| GCC 15.2.0 | 1 | `0x3F000000 0x43160000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 795 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 1,012 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 1,684 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 974 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 413 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 318 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 184 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 6,487 | 1 | 1 | 1 | 99.94 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.

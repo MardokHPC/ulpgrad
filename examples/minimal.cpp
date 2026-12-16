@@ -9,6 +9,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -16,7 +17,7 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: twenty functions, every header compiles for host and device
+    // float32: twenty-one functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -38,6 +39,7 @@ float all_of_them(float x, float y) {
     float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
     float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
     float hy   = ulpgrad::hypot(x, y);   // larger magnitude factored out: x^2 + y^2 never formed
+    float pw   = ulpgrad::pow(x, y);     // exp(y*ln x) in binary64 inside: 1 ULP on the sample
 
     // float64, opt-in: two functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
@@ -45,11 +47,11 @@ float all_of_them(float x, float y) {
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + ln + lg2 + ln1p + th + sg + sw + ge + ef + ec + sn + cs + sn2 +
-           cs2 + at + as + ac + hy + static_cast<float>(dex) + static_cast<float>(dlg);
+           cs2 + at + as + ac + hy + pw + static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the twenty-three results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the twenty-four results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

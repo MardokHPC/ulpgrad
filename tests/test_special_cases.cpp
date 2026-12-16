@@ -4,6 +4,7 @@
 #include <ulpgrad/hypot.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/pow.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -49,6 +50,7 @@ static_assert(noexcept(ulpgrad::asin(1.0f)), "asin cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::acos(1.0f)), "acos cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atan2(1.0f, 1.0f)), "atan2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::hypot(1.0f, 1.0f)), "hypot cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::pow(1.0f, 1.0f)), "pow cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -687,4 +689,156 @@ TEST(Hypot, TheLargestFiniteArgumentsOverflowOnlyWhereTheReferenceDoes) {
                 kLargestFinite);
     // 2^126 on both sides is 2^126*sqrt(2), which is still finite.
     expect_bits(ulpgrad::hypot(from_bits(0x7E52A60Au), from_bits(0x7E52A60Au)), 0x7E94F378u);
+}
+
+// ----------------------------------------------------------------------------- //
+// pow: IEEE 754-2019 9.2.1
+// ----------------------------------------------------------------------------- //
+
+TEST(Pow, ZeroExponentOneBaseAndNegativeOneInfinityRulesBeatNaN) {
+    const std::uint32_t naive[] = {
+        0x00000000u, 0x80000000u, kPosInf, kNegInf, kOne, 0xBF800000u,
+        kMinSubnormal, kMinSubnormal | 0x80000000u, kLargestFinite,
+    };
+    for (const std::uint32_t x : naive) {
+        expect_bits(ulpgrad::pow(from_bits(x), 0.0f), kOne);
+        expect_bits(ulpgrad::pow(from_bits(x), from_bits(kNegZero)), kOne);
+    }
+    for (const std::uint32_t y : naive) {
+        expect_bits(ulpgrad::pow(1.0f, from_bits(y)), kOne);
+    }
+    expect_bits(ulpgrad::pow(-1.0f, from_bits(kPosInf)), kOne);
+    expect_bits(ulpgrad::pow(-1.0f, from_bits(kNegInf)), kOne);
+
+    const std::uint32_t payloads[] = {0x7FC00000u, 0x7FC00001u, 0x7F800001u,
+                                      0xFFC00000u, 0xFFA12345u};
+    for (const std::uint32_t nan : payloads) {
+        expect_bits(ulpgrad::pow(from_bits(nan), 0.0f), kOne);
+        expect_bits(ulpgrad::pow(from_bits(nan), from_bits(kNegZero)), kOne);
+        expect_bits(ulpgrad::pow(1.0f, from_bits(nan)), kOne);
+        expect_bits(ulpgrad::pow(from_bits(nan), from_bits(nan)), nan);
+        expect_bits(ulpgrad::pow(from_bits(nan), 2.0f), nan);
+        expect_bits(ulpgrad::pow(from_bits(nan), -2.0f), nan);
+        expect_bits(ulpgrad::pow(from_bits(nan), from_bits(kPosInf)), nan);
+        expect_bits(ulpgrad::pow(2.0f, from_bits(nan)), nan);
+        expect_bits(ulpgrad::pow(-2.0f, from_bits(nan)), nan);
+        expect_bits(ulpgrad::pow(from_bits(0xBF800000u), from_bits(nan)), nan);
+    }
+    expect_bits(ulpgrad::pow(from_bits(0x7FC00001u), from_bits(0xFFC00002u)), 0x7FC00001u);
+}
+
+TEST(Pow, ZeroBaseMatrix) {
+    const float odd_positive[] = {1.0f, 3.0f, 5.0f, 8388607.0f, 16777215.0f};
+    const float even_or_fractional[] = {
+        2.0f, 4.0f, 0.5f, 1.5f, 2.5f, 8388608.0f, 16777216.0f, 1.0e30f,
+    };
+    for (const float y : odd_positive) {
+        expect_bits(ulpgrad::pow(0.0f, y), kPosZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegZero), y), kNegZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegZero), -y), kNegInf);
+    }
+    for (const float y : even_or_fractional) {
+        expect_bits(ulpgrad::pow(0.0f, y), kPosZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegZero), y), kPosZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegZero), -y), kPosInf);
+    }
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal), from_bits(kMinSubnormal)), kOne);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u),
+                             from_bits(kMinSubnormal)), kQuietNan);
+    // Infinite exponent on a zero base follows |x| < 1 with no sign.
+    expect_bits(ulpgrad::pow(0.0f, from_bits(kPosInf)), kPosZero);
+    expect_bits(ulpgrad::pow(0.0f, from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kNegZero), from_bits(kPosInf)), kPosZero);
+    expect_bits(ulpgrad::pow(from_bits(kNegZero), from_bits(kNegInf)), kPosInf);
+}
+
+TEST(Pow, InfinityBaseAndExponentMatrix) {
+    const float odd_positive[] = {1.0f, 3.0f, 5.0f, 8388607.0f, 16777215.0f};
+    const float even_or_fractional[] = {2.0f, 4.0f, 0.5f, 1.5f, 2.5f,
+                                        8388608.0f, 16777216.0f, 1.0e30f};
+    for (const float y : odd_positive) {
+        expect_bits(ulpgrad::pow(from_bits(kPosInf), y), kPosInf);
+        expect_bits(ulpgrad::pow(from_bits(kNegInf), y), kNegInf);
+        expect_bits(ulpgrad::pow(from_bits(kPosInf), -y), kPosZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegInf), -y), kNegZero);
+    }
+    for (const float y : even_or_fractional) {
+        expect_bits(ulpgrad::pow(from_bits(kPosInf), y), kPosInf);
+        expect_bits(ulpgrad::pow(from_bits(kNegInf), y), kPosInf);
+        expect_bits(ulpgrad::pow(from_bits(kPosInf), -y), kPosZero);
+        expect_bits(ulpgrad::pow(from_bits(kNegInf), -y), kPosZero);
+    }
+    expect_bits(ulpgrad::pow(from_bits(kPosInf), from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kPosInf), from_bits(kNegInf)), kPosZero);
+    expect_bits(ulpgrad::pow(from_bits(kNegInf), from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kNegInf), from_bits(kNegInf)), kPosZero);
+
+    // Finite |x| != 1 with an infinite exponent: |x| < 1 and |x| > 1 disagree.
+    const std::uint32_t less_than_one[] = {0x3F000000u, 0x3F400000u, kMinSubnormal};
+    const std::uint32_t greater_than_one[] = {0x40000000u, kLargestFinite};
+    for (const std::uint32_t magnitude : less_than_one) {
+        for (const std::uint32_t sign : {0x00000000u, 0x80000000u}) {
+            const float x = from_bits(magnitude | sign);
+            expect_bits(ulpgrad::pow(x, from_bits(kPosInf)), kPosZero);
+            expect_bits(ulpgrad::pow(x, from_bits(kNegInf)), kPosInf);
+        }
+    }
+    for (const std::uint32_t magnitude : greater_than_one) {
+        for (const std::uint32_t sign : {0x00000000u, 0x80000000u}) {
+            const float x = from_bits(magnitude | sign);
+            expect_bits(ulpgrad::pow(x, from_bits(kPosInf)), kPosInf);
+            expect_bits(ulpgrad::pow(x, from_bits(kNegInf)), kPosZero);
+        }
+    }
+}
+
+TEST(Pow, NegativeBaseNeedsAnIntegerExponentAndSignFollowsParity) {
+    const float non_integers[] = {0.5f, 1.5f, 2.5f, 0.1f, 1.4012985e-45f};
+    for (const float magnitude : non_integers) {
+        expect_bits(ulpgrad::pow(-2.0f, magnitude), kQuietNan);
+        expect_bits(ulpgrad::pow(-2.0f, -magnitude), kQuietNan);
+        expect_bits(ulpgrad::pow(-0.5f, magnitude), kQuietNan);
+        expect_bits(ulpgrad::pow(-0.5f, -magnitude), kQuietNan);
+    }
+    const float integers[] = {1.0f, 2.0f, 3.0f, 4.0f, 8388607.0f, 8388608.0f,
+                              8388609.0f, 16777215.0f, 16777216.0f, 1.0e30f};
+    for (const float magnitude : integers) {
+        const std::uint32_t bits = bits_of(magnitude);
+        for (const std::uint32_t sign : {0x00000000u, 0x80000000u}) {
+            const float exponent = from_bits(bits | sign);
+            const bool odd = magnitude < 16777216.0f &&
+                             (static_cast<long long>(magnitude) & 1LL) != 0LL;
+            const std::uint32_t negative = bits_of(ulpgrad::pow(-2.0f, exponent));
+            const std::uint32_t positive = bits_of(ulpgrad::pow(2.0f, exponent));
+            EXPECT_EQ(negative & 0x7FFFFFFFu, positive & 0x7FFFFFFFu);
+            EXPECT_EQ(negative & 0x80000000u, odd ? 0x80000000u : 0u);
+        }
+    }
+    // -1 raised to a finite integer is +-1, and to a non-integer is NaN.
+    expect_bits(ulpgrad::pow(-1.0f, 2.0f), kOne);
+    expect_bits(ulpgrad::pow(-1.0f, 3.0f), 0xBF800000u);
+    expect_bits(ulpgrad::pow(-1.0f, 16777215.0f), 0xBF800000u);
+    expect_bits(ulpgrad::pow(-1.0f, 16777216.0f), kOne);
+    expect_bits(ulpgrad::pow(-1.0f, 1.0e30f), kOne);
+    expect_bits(ulpgrad::pow(-1.0f, 0.5f), kQuietNan);
+}
+
+TEST(Pow, OverflowAndUnderflowKeepTheSignAndExactPowersOfTwo) {
+    expect_bits(ulpgrad::pow(2.0f, 127.0f), 0x7F000000u);
+    expect_bits(ulpgrad::pow(2.0f, 128.0f), kPosInf);
+    expect_bits(ulpgrad::pow(2.0f, -126.0f), kMinNormal);
+    expect_bits(ulpgrad::pow(2.0f, -149.0f), kMinSubnormal);
+    expect_bits(ulpgrad::pow(2.0f, -151.0f), kPosZero);
+    EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::pow(2.0f, -150.0f), 0.0f),
+              static_cast<unsigned>(ulpgrad::pow_max_ulp));
+    expect_bits(ulpgrad::pow(from_bits(kLargestFinite), 1.0f), kLargestFinite);
+    expect_bits(ulpgrad::pow(from_bits(kLargestFinite), 2.0f), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kLargestFinite | 0x80000000u), 3.0f), kNegInf);
+    expect_bits(ulpgrad::pow(from_bits(kLargestFinite | 0x80000000u), 2.0f), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kLargestFinite), -2.0f), kPosZero);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal), -1.0f), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u), -3.0f), kNegInf);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u), -2.0f), kPosInf);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal), 2.0f), kPosZero);
+    expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u), 3.0f), kNegZero);
 }

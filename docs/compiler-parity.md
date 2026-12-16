@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8, M9 and M10 sections at the end carry the same two pairs to twenty float32
-functions and 193,441 points, and the fp64 line to its own two files and 54,202.
+M7, M8, M9, M10 and M12 sections at the end carry the same two pairs to twenty-one
+float32 functions and 206,658 points, and the fp64 line to its own two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -294,9 +294,29 @@ rounded on both sides and a division does not contract. `-ftz=true` is not part 
 this table: it is single-precision hardware, so the fp64 line is measured once, with
 the flags above, and [`ftz.md`](ftz.md) stays a float32 document.
 
+## M12: pow
+
+The sample is twenty-one golden files and 206,658 points since M12, and the same two
+pairs were run on it. `pow` is the third two-argument row, so it runs on the three
+two-argument columns exactly as `atan2` and `hypot` do:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 206,658 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 206,658 points |
+
+The harness prints 3,203,382 parity comparisons and 216,186 bound ones on this tree,
+zero mismatches on either question; the committed measurements agree per record again
+with `pow` at 1 ULP on both compilers and worst input `0x3F000000 0x43160000`. The audit
+extends to `pow.h`: its arithmetic is in binary64, every product that feeds an addition
+is a pinned `ULPGRAD_FMA64`, the two polynomial chains use one fma per term, and the
+special-case table reads only the bit patterns. The final rounding from the double
+result to float32 is done on the bits (including the subnormal grid), so no float32
+operation touches a subnormal operand and the device FTZ sweep stays at 0 mismatches.
+
 ## What this does not prove
 
-- **The sample, not the domain.** 193,441 points are a sample of `float32`, not
+- **The sample, not the domain.** 206,658 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself. The
   fp64 row is 54,202 points of its own files: it says nothing about the float32
@@ -310,8 +330,9 @@ the flags above, and [`ftz.md`](ftz.md) stays a float32 document.
 - **`-ftz=false` on the device.** This is nvcc's default and the one these
   numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
   this table does not apply to it: that is the separate measurement in
-  [`ftz.md`](ftz.md), where the same 16 functions agree bit for bit under both
-  flags on this sample and on every subnormal argument.
+  [`ftz.md`](ftz.md), where the same functions agree bit for bit under both
+  flags on this sample and on every subnormal argument (twenty-one functions
+  since M12).
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
   not promised the number in `tables.h`, and the way to change that is to commit
