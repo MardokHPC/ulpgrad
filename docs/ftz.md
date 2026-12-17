@@ -340,7 +340,7 @@ command line. The `ulpgrad` column is the declared bound from `include/ulpgrad/t
 one per function and therefore repeated on the intrinsic row. The `documented` column is
 the figure the CUDA 12.6 Programming Guide appendix gives for that row's implementation —
 libdevice's on the libdevice rows, the intrinsic's on the intrinsic ones — and it is where
-the README's comparison table takes its `libdevice` column from.
+the side-by-side table below takes its `libdevice` column from.
 
 | function | measured on | `ulpgrad`, bound | documented | points | max ULP `-ftz=false` | max ULP `-ftz=true` | differing | over bound, `-ftz=true` |
 |---|---|---:|---|---:|---:|---:|---:|---:|
@@ -373,7 +373,7 @@ flag, and what measures that is `ftz_check` — the same headers compiled twice 
 bit for bit on the golden sample and on every float32 subnormal argument — not this run.
 The `libdevice` columns are the same sample measured, not the bound, so a measured figure
 can sit below the documented one: `erf` measures 1 against a documented 2, which the
-README's comparison table reads as `equal`, not a win.
+side-by-side table below reads as `equal`, not a win.
 `cos` is the one silence, and the arithmetic says why: the cosine of a subnormal is 1, so
 no subnormal reaches an operation. The two trig intrinsics are the other silence: `__sinf`
 and `__cosf` change none of their 9,528 points, where libdevice's `sinf` changes 504.
@@ -393,15 +393,48 @@ documented bound at all and why their `max ULP` column is a magnitude rather tha
 claim — an absolute error of `2^-21` near a zero result is millions of ULP. Only `__expf`
 carries a full-range ULP formula, and 316 of its 9,334 points are past it under the flag.
 
-`__tanf` is not in the table on purpose: the library ships no `tan`, so no golden file has
-a tangent as its reference, and measuring the intrinsic against `tanh`'s sample would
-describe a different function. A number from the wrong reference is worse than no number.
+`__tanf` is not in the table on purpose: this run predates the library's `tan`, and comparing the
+intrinsic against another function's golden sample would describe the wrong function. A number
+from the wrong reference is worse than no number.
 
 The record of the run is `data/ftz-comparison.json` and the `data/ftz-comparison.md` it
 generates: the same table, the worst input of every row, the points compared bit for bit
 because a NaN is at an end, and the provenance. `tests\device\ftz_libdevice.bat` rebuilds
 both binaries and rewrites both files.
 The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
+
+### Documented bounds, side by side
+
+The comparison of the declared ulpgrad bound with the maximum ULP NVIDIA documents for the
+same function in the CUDA 12.6 Programming Guide, appendix *Mathematical Functions*,
+"Single-Precision Mathematical Standard Library Functions with Maximum ULP Error"
+([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions)).
+The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`; the `libdevice`
+column is documented, not measured here: check it against your toolkit's table. The functions
+added after this table — the hyperbolic family, `sqrt`, `cbrt`, `log10`, `atan`, `tan`, the
+remainder pair and `fma` — have no row in it.
+
+| Function | ulpgrad | `libdevice` | |
+|---|---:|---:|---|
+| `erf` | 2 | 2 | equal |
+| `erfc` | 3 | 4 | better |
+| `exp` | 1 | 2 | better |
+| `exp2` | 1 | 2 | better |
+| `rsqrt` | 1 | 2 | better |
+| `sin` | 1 | 2 | better |
+| `cos` | 1 | 2 | better |
+| `sincos` | 1 / 1 | 2 | better |
+| `asin` | 2 | 2 | equal |
+| `acos` | 1 | 2 | better |
+| `atan2` | 2 | 3 | better |
+| `hypot` | 2 | 3 | better |
+| `pow` | 1 | 8 | better |
+| `log` | 1 | 1 | equal |
+| `log2` | 1 | 1 | equal |
+| `log1p` | 1 | 1 | equal |
+| `tanh` | 2 | 2 | equal |
+
+Eleven better, six equal, none worse.
 
 ## icpx 2026.0: the fast model on by default, and -fp-model=precise
 
