@@ -7,13 +7,15 @@
   modal run tools/modal_device_check.py --confirm --only sm_100,sm_120 --timeout 600
   python tools/modal_device_check.py --dry-run --skip sm_120 --run-seconds 60
 
-Each container compiles exp_smoke, harness_selfcheck, fp64_smoke and ftz_check with
-`-arch=sm_XX -cudart=static`, runs them against data/reference and data/reference64 as
-tests/device/run.sh does, and prints the GPU, the compute capability, the driver, the
-`total: ... parity comparisons` line and PASS/FAIL per suite. A run also writes
-data/modal-device-check.json (every line, every second, the cost) and data/modal-device-check.md
-(the table to paste into docs/portability.md, one row per architecture, the raw lines as evidence).
-The pass never costs more than --max-usd: the container timeout is cut to fit it.
+Each container compiles exp_smoke (34 float32 functions, arity 1 to 3), harness_selfcheck
+(pair and triple), fp64_smoke and ftz_check (golden sample, every float32 subnormal, five
+two-argument blocks and the fma ternary grid) with `-arch=sm_XX -cudart=static`, runs them
+against data/reference and data/reference64 as tests/device/run.sh does, and prints the GPU,
+the compute capability, the driver, the `total: ... parity comparisons` line and PASS/FAIL per
+suite. A run also writes data/modal-device-check.json (every line, every second, the cost) and
+data/modal-device-check.md (the table to paste into docs/portability.md, one row per
+architecture, the raw lines as evidence). The pass never costs more than --max-usd: the
+container timeout is cut to fit it.
 """
 
 import argparse
@@ -56,11 +58,14 @@ IMAGE_REF = "nvidia/cuda:12.8.1-devel-ubuntu24.04"
 REPO_REMOTE = "/repo"
 BUILD_DIR = "/tmp/ulpgrad-device"
 
-# Seconds a container is alive, worst case. COMPILE is measured (6-16 s for the four suites);
-# RUN is the one assumption and deliberately above the expected 10-15 s: see --run-seconds.
+# Seconds a container is alive, worst case. COMPILE is measured (8-25 s for the four suites on
+# the 34-function tree); RUN is the one assumption and deliberately above the expected 20-40 s:
+# see --run-seconds. STARTUP_SECONDS is the plan's assumption only: cost_usd is the measured
+# body, and the invoice adds the startup it cannot see (on 2026-12-17: 13 s per container in
+# the first pass, 1 to 3 s in the second).
 STARTUP_SECONDS = 30.0
-COMPILE_SECONDS = 16.0
-RUN_SECONDS = 30.0
+COMPILE_SECONDS = 20.0
+RUN_SECONDS = 40.0
 SCALEDOWN_SECONDS = 2.0
 
 # Per-step ceilings inside the container, so a hung suite reports instead of eating the budget.
@@ -338,7 +343,7 @@ def check_architecture(spec, timeout=900):
         report["error"] = report["error"] or f"compile failed at {broken}"
         report["compile"]["tail"] = built[broken]["output"][-2000:]
         report["seconds"] = round(time.monotonic() - started, 1)
-        report["cost"] = spent(spec, report["seconds"] + STARTUP_SECONDS)
+        report["cost"] = spent(spec, report["seconds"])
         return report
 
     # The four programs, in run.sh's order, each with its reference directory.
@@ -369,7 +374,7 @@ def check_architecture(spec, timeout=900):
     report["identity"]["runtime_line"] = next((suite["device"] for suite in report["suites"]
                                                if suite.get("device")), None)
     report["seconds"] = round(time.monotonic() - started, 1)
-    report["cost"] = spent(spec, report["seconds"] + STARTUP_SECONDS)
+    report["cost"] = spent(spec, report["seconds"])
     if not report["error"] and all(suite["state"] != "PASS" for suite in report["suites"]):
         report["error"] = "no suite passed"
     return report
@@ -410,9 +415,11 @@ def write_results(reports, commit, max_usd, json_path, md_path):
         "host_flags": " ".join(HOST_FLAGS),
         "arch": "one container per architecture",
         "budget_usd": max_usd,
-        "assumed_startup_seconds": STARTUP_SECONDS,
-        "cost_note": ("cost_usd adds the assumed startup seconds to the measured container body: "
-                      "startup happens before the body the container can time, and Modal bills it"),
+        "assumed_startup_seconds": None,
+        "cost_note": ("cost_usd is the measured container body (container_seconds) times the GPU, "
+                      "CPU and memory rate; the invoice also bills the container startup, which "
+                      "happens before the body the container can time (2026-12-17: about 13 s per "
+                      "container in the first pass, 1 to 3 s in the second)"),
         "architectures": [],
         "cost_usd": {},
         "markdown": None,
@@ -490,15 +497,38 @@ def report_block(reports):
     return "\n".join(lines)
 
 
-def _commit():
-    """The commit this pass measured, so the row it writes names the tree it verified."""
+def _git_short(args, timeout=10):
+    """One git question; None when git is missing or says no."""
     try:
-        done = subprocess.run(["git", "-C", REPO_LOCAL, "rev-parse", "--short=12", "HEAD"],
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                              timeout=10)
-        return done.stdout.strip() or None
+        done = subprocess.run(["git"] + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def _commit():
+    """The commit this pass measured, so the row it writes names the tree it verified.
+
+    A worktree checked out on Windows carries a Windows gitdir in its .git file, which a WSL git
+    cannot follow: rewrite that one path and ask the same question through --git-dir.
+    """
+    short = _git_short(["-C", REPO_LOCAL, "rev-parse", "--short=12", "HEAD"])
+    if short:
+        return short
+    try:
+        with open(os.path.join(REPO_LOCAL, ".git"), encoding="utf-8") as handle:
+            line = handle.readline().strip()
+        gitdir = line[len("gitdir: "):] if line.startswith("gitdir: ") else ""
+        if len(gitdir) > 3 and gitdir[0].isalpha() and gitdir[1] == ":" and gitdir[2] in "/\\":
+            gitdir = "/mnt/" + gitdir[0].lower() + "/" + gitdir[3:].replace("\\", "/")
+        if gitdir:
+            return _git_short(["--git-dir", gitdir, "rev-parse", "--short=12", "HEAD"])
+    except OSError:
+        pass
+    return None
 
 
 # --- the Modal app ----------------------------------------------------------------------------
@@ -565,8 +595,7 @@ if modal is not None:
         total = payload["cost_usd"]
         print(markdown_table(reports, commit))
         print()
-        print(f"billed, from the measured seconds plus the {STARTUP_SECONDS:.0f} s startup assumed "
-              f"per container: {total['total']:.4f} USD "
+        print(f"billed, measured body seconds at the GPU, CPU and memory rate: {total['total']:.4f} USD "
               f"(gpu {total['gpu']:.4f}, cpu {total['cpu']:.4f}, memory {total['memory']:.4f}), "
               f"worst case with the {max_usd:.2f} cap {worst:.4f}")
         print("written: data/modal-device-check.json and data/modal-device-check.md")

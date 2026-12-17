@@ -229,13 +229,20 @@ the generated header and either committed measurement disagree.
   keep their documented bounds under `-ftz=true`, except `cos`; the measurement, the per-target
   icpx record and the documented comparison are in [`docs/ftz.md`](docs/ftz.md). The FTZ suite
   is float32 only; the fp64 line has no `-ftz` counterpart.
-- **Seven GPUs; the rest compile-only.** The device checks passed on seven real GPUs — Tesla
-  T4 (`sm_75`), A100 (`sm_80`), A10 (`sm_86`), L4 (`sm_89`), H100 (`sm_90`), B200 (`sm_100`) and
-  RTX PRO 6000 Blackwell (`sm_120`) — with the same totals; the declared bounds stay the `sm_75`
-  measurement. The compile matrix covers CUDA 11.8 through 12.8; `sm_103` and `sm_121` need
-  CUDA 12.9 and have no hardware here; clang 21.1.8 compiles the device translation units to
-  objects only; AMD and Intel GPU devices are unverified. Details:
+- **Seven GPUs on the 0.7.0 tree; the rest compile-only.** The device checks passed on seven real
+  GPUs — Tesla T4 (`sm_75`), A100 (`sm_80`), A10 (`sm_86`), L4 (`sm_89`), H100 (`sm_90`), B200
+  (`sm_100`) and RTX PRO 6000 Blackwell (`sm_120`) — at `a76285a` on the thirty-four-function
+  tree: 347,384 golden points, 7,899,040 parity comparisons and 356,912 bound comparisons on
+  every row, plus the two `fp64` functions on 54,202 points; the declared bounds stay the
+  `sm_75` measurement. The compile matrix covers CUDA 11.8 through 12.8; `sm_103` and `sm_121`
+  need CUDA 12.9 and have no hardware here; clang 21.1.8 compiles the device translation units
+  to objects only; AMD and Intel GPU devices are unverified. Details:
   [`docs/portability.md`](docs/portability.md).
+- **Blackwell sign xor.** `sm_100` and `sm_120` are why `detail::negate` writes its sign flip as
+  inline `xor.b32`: for Blackwell nvcc 12.8 turns the plain bit xor into `neg.ftz.f32`, which
+  flushes a subnormal operand, and the first pass of that check read 3/4 on those two
+  architectures while `sm_75` to `sm_90` were green. Detail:
+  [`docs/portability.md`](docs/portability.md#nvcc-128-rewrites-the-sign-xor-for-blackwell).
 - **CI: four jobs.** `host-only` runs the suites on Ubuntu 22.04 (GCC) and Windows 2022
   (MSVC); `device-compile` builds the device suites on Ubuntu 22.04 with CUDA 11.8 and runs the
   check only up to the no-GPU skip; `oneapi` runs icpx 2026.0 in its container. No CI job has a

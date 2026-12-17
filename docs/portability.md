@@ -2,22 +2,22 @@
 
 Where the device translation units compile, what a newer toolkit would add, whether the
 four device suites run on seven real GPUs, and whether the alpaka example can prove bit
-parity on CPU executors. Every number here was measured on 2026-12-11, and nothing in this
-page was estimated. The Windows, clang and alpaka runs were taken on one machine, a
-worktree of `b055998`; the 12.8 rows were taken after the rebase onto `4162139`; the seven-GPU
-rows were taken at `21c60d9`. The only library changes across them are a five-line guard in
-`silu.h` and the seven-line ptx sign xor in `detail/bits.h`, and no compile matrix,
-executor measurement or bound depends on either.
+parity on CPU executors. Every number here was measured, and nothing in this page was
+estimated: the Windows, clang and alpaka runs on 2026-12-11 from a worktree of `b055998`; the
+12.8 rows after the rebase onto `4162139`; the first seven-GPU rows at `21c60d9` on the
+twenty-function tree; the seven-GPU rows of the 0.7.0 tree at `a76285a` on 2026-12-17. The
+ptx sign xor in `detail/bits.h` is the fix the first seven-GPU pass needed on `sm_100` and
+`sm_120`, and no compile matrix, executor measurement or bound depends on it.
 The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
 it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
-runs the binaries, on hardware this machine does not have. The measurements in this page are
-from the twenty-function tree at `21c60d9`; M12 adds `pow`, M13 L1 adds `sqrt`, `log10`, `atan`
-and `tan`, M13 L2 adds `sinh`, `cosh`, `asinh`, `acosh` and `atanh`, M13 L3 adds `cbrt`, M13 L4
-adds `fmod` and `remainder`, M13 L5 adds `fma`, and the current local device checks cover 34
-functions, 347,384 golden points, 7,899,040 parity comparisons and 356,912 bound comparisons (see
-`README.md`).
+runs the binaries, on hardware this machine does not have. The measurements in the seven-GPU
+section are from the thirty-four-function tree at `a76285a`; the compile matrices are from the
+twenty-function tree at `21c60d9`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
+M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`)
+and M13 L5 (`fma`). The current device checks cover 34 functions, 347,384 golden points,
+7,899,040 parity comparisons and 356,912 bound comparisons (see `README.md`).
 
 ## Machine and toolchains
 
@@ -159,32 +159,36 @@ The four suites are built and run one container per architecture, in
 with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, and the check reads
 `data/reference` from the mounted tree. This is the one table on this page whose numbers come from
 executing a device binary. The record is committed under `data/`, as a markdown table with the
-per-suite seconds beside it in JSON; all seven rows were measured at `21c60d9`.
+per-suite seconds beside it in JSON; all seven rows were measured at `a76285a` on the
+thirty-four-function tree.
 
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
-| sm_75 | Tesla T4 | 7.5 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.7 |
-| sm_80 | NVIDIA A100-SXM4-40GB | 8.0 | 620.70.10 | 4/4 PASS | 3,131,753 | 202,969 | 49.0 |
-| sm_86 | NVIDIA A10 | 8.6 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 20.2 |
-| sm_89 | NVIDIA L4 | 8.9 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.0 |
-| sm_90 | NVIDIA H100 80GB HBM3 | 9.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.9 |
-| sm_100 | NVIDIA B200 | 10.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 12.1 |
-| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.1 |
+| sm_75 | Tesla T4 | 7.5 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 67.6 |
+| sm_80 | NVIDIA A100-SXM4-40GB | 8.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 50.3 |
+| sm_86 | NVIDIA A10 | 8.6 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 34.8 |
+| sm_89 | NVIDIA L4 | 8.9 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 55.0 |
+| sm_90 | NVIDIA H100 80GB HBM3 | 9.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 42.7 |
+| sm_100 | NVIDIA B200 | 10.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 26.9 |
+| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 21.7 |
 
-Every row is green on every suite: `exp_smoke` 20 of 20 functions,
-`harness_selfcheck` 1 of 1, `fp64_smoke` 2 of 2, and `ftz_check` ending in `Totals: 0 golden + 0
-sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok`
-(the twenty-function tree; M12 adds `pow` to the same totals as `pow ok`). The two counts
-are the ones `README.md` and `docs/compiler-parity.md` quote, identical on all seven
-architectures because they are the same 193,441 golden points and the same 31,978
-two-argument points. Four passes produced the seven rows.
+Every row is green on every suite: `exp_smoke` 34 of 34 functions,
+`harness_selfcheck` 2 of 2 (pair and triple), `fp64_smoke` 2 of 2, and `ftz_check` ending in
+`Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound,
+atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok`. The two counts are the ones
+`README.md` and `docs/compiler-parity.md` quote, identical on all seven architectures because
+they are the same 347,384 golden points and 356,912 bound comparisons. The `container s` column
+is the measured body, compile and the four suites; two passes produced the seven rows, `sm_100`
+and `sm_120` first and the other five after, and the twenty-function rows at `21c60d9` that this
+table replaces are in git history.
 
 ### nvcc 12.8 rewrites the sign xor for Blackwell
 
-The first pass of this check read 3/4 on `sm_100` and `sm_120` while `sm_75` to `sm_90` were
-green. `ftz_check` failed with 4,423 golden and 8,388,607 sweep mismatching points, 249
-points outside the bound, `atan2` 159 of them: at `y=0x803DB06C x=0x3F0345DE` the two
-builds answered `0x80784D5E` and `0x80000000`, and `asin` answered `-0` for the smallest
+The first pass of this check, on the twenty-function tree at `21c60d9`, read 3/4 on `sm_100`
+and `sm_120` while `sm_75` to `sm_90` were green. `ftz_check` failed with 4,423 golden and
+8,388,607 sweep mismatching points, 249 points outside the bound, `atan2` 159 of them: at
+`y=0x803DB06C x=0x3F0345DE` the two builds answered `0x80784D5E` and `0x80000000`, and `asin`
+answered `-0` for the smallest
 negative subnormal `0x807FFFFF`. The header flips the sign by xoring the bit pattern, which
 is an integer operation on `sm_75` to `sm_90`; for `sm_100` and `sm_120` nvcc 12.8
 canonicalises that xor into `neg.ftz.f32`, the fp32 negation, and that instruction flushes
@@ -339,7 +343,9 @@ status row now name the options; `.github/workflows/ci.yml`, whose device compil
 builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
 `AGENTS.md`.
 Later, the seven-GPU section brought the run's script and its two records under `data/`, and the
-seven-line ptx xor in `include/ulpgrad/detail/bits.h`.
+seven-line ptx xor in `include/ulpgrad/detail/bits.h`. The 0.7.0 seven-GPU re-run on the
+thirty-four-function tree rewrote the two records under `data/` and the seven-GPU table of this
+page at `a76285a`; no other file.
 The oneAPI addition brought `tests/oneapi/denormal_probe.cpp`, `tests/oneapi/sycl_smoke.cpp`, the
 `oneapi` job in `.github/workflows/ci.yml`, `IntelLLVM` in the `CMakeLists.txt` warning list, and
 the icpx section in `docs/ftz.md`; nothing under `include/`.
