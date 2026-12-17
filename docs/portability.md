@@ -14,9 +14,9 @@ translation units built with different `-ftz` flags plus a link, the way `run.ba
 it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
 runs the binaries, on hardware this machine does not have. The measurements in this page are
 from the twenty-function tree at `21c60d9`; M12 adds `pow`, M13 L1 adds `sqrt`, `log10`, `atan`
-and `tan`, M13 L2 adds `sinh`, `cosh`, `asinh`, `acosh` and `atanh`, M13 L3 adds `cbrt`, and the
-current local device checks cover 31 functions, 304,028 golden points, 7,641,742 parity comparisons
-and 313,556 bound comparisons (see `README.md`).
+and `tan`, M13 L2 adds `sinh`, `cosh`, `asinh`, `acosh` and `atanh`, M13 L3 adds `cbrt`, M13 L4
+adds `fmod` and `remainder`, and the current local device checks cover 33 functions, 334,916 golden
+points, 7,886,572 parity comparisons and 344,444 bound comparisons (see `README.md`).
 
 ## Machine and toolchains
 

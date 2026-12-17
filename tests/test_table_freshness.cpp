@@ -197,9 +197,10 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const char* expected[] = {"acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt",
-                              "cos", "cosh", "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh",
-                              "hypot", "log", "log10", "log1p", "log2", "pow", "rsqrt", "sigmoid",
-                              "silu", "sin", "sincos", "sinh", "sqrt", "tan", "tanh"};
+                              "cos", "cosh", "erf", "erfc", "exp", "exp2", "expm1", "fmod",
+                              "gelu_tanh", "hypot", "log", "log10", "log1p", "log2", "pow",
+                              "remainder", "rsqrt", "sigmoid", "silu", "sin", "sincos", "sinh",
+                              "sqrt", "tan", "tanh"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -254,7 +255,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 32u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 34u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -331,6 +332,30 @@ TEST(TableFreshness, Expm1BoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("expm1");
     expect_matches(*function, ulpgrad::expm1_error_bounds, ulpgrad::expm1_error_bounds_count,
                    ulpgrad::expm1_max_ulp);
+}
+
+TEST(TableFreshness, FmodBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "fmod");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no fmod entry";
+
+    SCOPED_TRACE("fmod");
+    expect_matches(*function, ulpgrad::fmod_error_bounds, ulpgrad::fmod_error_bounds_count,
+                   ulpgrad::fmod_max_ulp);
+}
+
+TEST(TableFreshness, RemainderBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "remainder");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no remainder entry";
+
+    SCOPED_TRACE("remainder");
+    expect_matches(*function, ulpgrad::remainder_error_bounds,
+                   ulpgrad::remainder_error_bounds_count, ulpgrad::remainder_max_ulp);
 }
 
 TEST(TableFreshness, GeluTanhBoundsMatchTheMeasuredJson) {

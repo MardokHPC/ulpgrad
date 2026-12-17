@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to thirty-one
-float32 functions and 304,028 points, and the fp64 line to its own two files and 54,202.
+M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to thirty-three
+float32 functions and 334,916 points, and the fp64 line to its own two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -368,6 +368,24 @@ product pair in `roots.h`: `q^2` is `ULPGRAD_FMA(q, q, 0)` and the Newton residu
 `ULPGRAD_FMA(-q2, q, y)`, the correction is a single division by `3*q^2`, and the polynomial chain is
 all `ULPGRAD_FMA` with the exponent-mod-3 reduction and the final scaling on the bits. The
 `-ftz=true` side of the same function is in [`ftz.md`](ftz.md).
+
+## M13 L4: fmod and remainder
+
+The fourth tranche of M13 adds two functions, `fmod` and `remainder`, so the sample is thirty-three
+golden files and 334,916 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 334,916 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 334,916 points |
+
+The harness prints 7,886,572 parity comparisons and 344,444 bound ones on this tree, zero mismatches
+on either question; the committed measurements agree per record again, with `fmod` and `remainder`
+0 ULP on both compilers, 100 % exactly rounded, 15,369 measured points each and no worst input
+because every measured point is exact. `include/ulpgrad/remainder.h` forms both results from exact
+integer long division on the significand and exponent fields and assembles the result bits directly:
+it has no fp32 arithmetic at all, no free product and no contraction shape, and the device FTZ check
+confirms the pair sweeps move no bit. The `-ftz=true` side is in [`ftz.md`](ftz.md).
 
 ## What this does not prove
 
