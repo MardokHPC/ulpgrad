@@ -192,6 +192,32 @@
       ]
     },
     {
+      "name": "cbrt",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 11210,
+      "measured_points": 11207,
+      "nan_inputs": 3,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0xC0E65E66",
+      "exactly_rounded_pct": 93.69,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 4925, "exactly_rounded_pct": 93.60, "worst_input": "0x3F23DE51"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 381, "exactly_rounded_pct": 92.65, "worst_input": "0x3FFBE619"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 720, "exactly_rounded_pct": 92.92, "worst_input": "0xC00E2902"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 1439, "exactly_rounded_pct": 90.76, "worst_input": "0xC0E65E66"},
+        {"range": "[8, 16)", "max_ulp": 1, "points": 749, "exactly_rounded_pct": 94.39, "worst_input": "0x410A1334"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 53, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 36, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 2904, "exactly_rounded_pct": 95.25, "worst_input": "0x6C48FCB8"}
+      ]
+    },
+    {
       "name": "cos",
       "output": 0,
       "arity": 1,

@@ -457,5 +457,31 @@ constexpr float asin_5 = 0.0337997191f;  // 0x3D0A7193
 
 }  // namespace inverse_trig_coeffs
 
+/// cbrt: exponent mod 3 on the bits, one polynomial on [1, 8) in the
+/// centred variable t = y - 4.5, then one Newton step in residual form
+/// (`residual = y - q2*q` as one fma), the final 2^k scaling an exact
+/// exponent-field move. The polynomial is a Remez fit on a relative-error
+/// metric, degree 10, 5 iteration(s), converged, residual 7.98e-06; modelled 1 ULP
+/// on 8001 points of [1, 8) (90.89 % exactly rounded). The declared bound is
+/// the golden measurement, not this model.
+namespace cbrt_coeffs {
+
+constexpr float center = 4.5f;  // 0x40900000, 4.5
+
+// cbrt(y) = P(y - center) on y in [1, 8), degree 10
+constexpr float c0 = 1.65097535f;  // 0x3FD35329
+constexpr float c1 = 0.122312523f;  // 0x3DFA7EFD
+constexpr float c2 = -0.00911121909f;  // 0xBC154739
+constexpr float c3 = 0.00108808849f;  // 0x3A8E9E31
+constexpr float c4 = -0.000127519306f;  // 0xB905B6B4
+constexpr float c5 = 3.99548117e-05f;  // 0x38279527
+constexpr float c6 = -1.46614402e-05f;  // 0xB775FA68
+constexpr float c7 = -1.2715966e-06f;  // 0xB5AAABBA
+constexpr float c8 = 9.6307997e-07f;  // 0x3581432D
+constexpr float c9 = 1.57820764e-07f;  // 0x34297571
+constexpr float c10 = -5.42561267e-08f;  // 0xB369073E
+
+}  // namespace cbrt_coeffs
+
 }  // namespace detail
 }  // namespace ulpgrad

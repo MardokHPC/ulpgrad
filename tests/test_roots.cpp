@@ -17,6 +17,9 @@ namespace {
 // bucket 0 covers every subnormal magnitude, the last one is open-ended.
 constexpr int kBucketCount = ulpgrad::sqrt_error_bounds_count;
 
+static_assert(ulpgrad::cbrt_error_bounds_count == kBucketCount,
+              "sqrt and cbrt must be bucketed the same way for one classifier to be valid");
+
 using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
@@ -201,4 +204,108 @@ TEST(Sqrt, SubnormalArgumentsStayWithinTheBound) {
     EXPECT_LE(worst, static_cast<unsigned>(ulpgrad::sqrt_max_ulp))
         << "worst input 0x" << std::hex << worst_bits << std::dec << ", measured " << worst
         << " ULP against a declared " << ulpgrad::sqrt_max_ulp;
+}
+
+// ----------------------------------------------------------------------------- //
+// Cbrt
+// ----------------------------------------------------------------------------- //
+
+TEST(Cbrt, GoldenReferenceUlpIsWithinDeclaredBound) {
+    std::string error;
+    const std::vector<Point> points =
+        read_golden(std::string(ULPGRAD_TEST_DATA_DIR) + "/reference/cbrt.csv", &error);
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_FALSE(points.empty());
+
+    const Stats stats = measure(points, &ulpgrad::cbrt);
+    SCOPED_TRACE("golden points: " + std::to_string(points.size()));
+    EXPECT_EQ(stats.nan_inputs, 3);
+    EXPECT_EQ(stats.nan_outputs, 0);
+    EXPECT_EQ(stats.nan_mismatches, 0) << "a NaN must come back with its own payload";
+    EXPECT_LE(stats.max_ulp, static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+        << "worst input 0x" << std::hex << stats.worst_input << std::dec << " ("
+        << bit_pattern_to_float(stats.worst_input) << "), measured " << stats.max_ulp
+        << " ULP against a declared " << ulpgrad::cbrt_max_ulp;
+    EXPECT_GT(stats.measured, 5000);
+}
+
+TEST(Cbrt, GoldenReferenceUlpIsWithinTheDeclaredBoundOfEveryBucket) {
+    std::string error;
+    const std::vector<Point> points =
+        read_golden(std::string(ULPGRAD_TEST_DATA_DIR) + "/reference/cbrt.csv", &error);
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_FALSE(points.empty());
+
+    const Stats stats = measure(points, &ulpgrad::cbrt);
+    expect_bucket_counts_match(stats, ulpgrad::cbrt_error_bounds);
+    for (int bucket = 0; bucket < kBucketCount; ++bucket) {
+        const ulpgrad::ErrorBound& bound = ulpgrad::cbrt_error_bounds[bucket];
+        EXPECT_GT(bound.points, 0) << "bucket " << bound.range << " measured nothing";
+        EXPECT_LE(stats.bucket_max[bucket], static_cast<unsigned>(bound.max_ulp))
+            << "bucket " << bound.range << " measured " << stats.bucket_max[bucket]
+            << " ULP against a declared " << bound.max_ulp;
+    }
+}
+
+TEST(Cbrt, EveryExponentFieldStaysWithinTheBound) {
+    constexpr std::uint32_t kStride = 2048;
+    unsigned worst = 0;
+    std::uint32_t worst_bits = 0;
+    long long seen = 0;
+    for (std::uint32_t field = 1u; field < 0xFFu; ++field) {
+        for (std::uint32_t fraction = 0u; fraction < 0x00800000u; fraction += kStride) {
+            const std::uint32_t bits = (field << 23) | fraction;
+            const float x = bit_pattern_to_float(bits);
+            const float expected = static_cast<float>(std::cbrt(static_cast<double>(x)));
+            const unsigned distance = ulp_distance(ulpgrad::cbrt(x), expected);
+            ++seen;
+            if (distance > worst) {
+                worst = distance;
+                worst_bits = bits;
+            }
+        }
+    }
+    EXPECT_GT(seen, 1000000);
+    EXPECT_LE(worst, static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+        << "worst input 0x" << std::hex << worst_bits << std::dec << ", measured " << worst
+        << " ULP against a declared " << ulpgrad::cbrt_max_ulp;
+}
+
+TEST(Cbrt, SubnormalArgumentsAreNormalAndWithinTheBound) {
+    std::uint32_t state = 0x5EED1234u;
+    unsigned worst = 0;
+    std::uint32_t worst_bits = 0;
+    for (int i = 0; i < 200000; ++i) {
+        const std::uint32_t magnitude = (next_random(&state) & 0x007FFFFFu) | 1u;
+        const std::uint32_t sign = (next_random(&state) & 1u) != 0u ? 0x80000000u : 0u;
+        const float x = bit_pattern_to_float(magnitude | sign);
+        const float expected = static_cast<float>(std::cbrt(static_cast<double>(x)));
+        const float got = ulpgrad::cbrt(x);
+        const unsigned distance = ulp_distance(got, expected);
+        if (distance > worst) {
+            worst = distance;
+            worst_bits = magnitude | sign;
+        }
+        EXPECT_NE(float_to_bit_pattern(got) & 0x7F800000u, 0u)
+            << "a cbrt result must never be zero or subnormal: input 0x" << std::hex << magnitude;
+    }
+    EXPECT_LE(worst, static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+        << "worst input 0x" << std::hex << worst_bits << std::dec << ", measured " << worst
+        << " ULP against a declared " << ulpgrad::cbrt_max_ulp;
+}
+
+TEST(Cbrt, IsOddAndAgreesWithBinary64) {
+    const std::uint32_t samples[] = {0x00000001u, 0x39000000u, 0x3F800000u, 0x40000000u,
+                                     0x41000000u, 0x43000000u, 0x4B800000u, 0x5F000000u,
+                                     0x7F7FFFFFu};
+    for (const std::uint32_t bits : samples) {
+        const float x = bit_pattern_to_float(bits);
+        const float expected = static_cast<float>(std::cbrt(static_cast<double>(x)));
+        EXPECT_LE(ulp_distance(ulpgrad::cbrt(x), expected),
+                  static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+            << "x = 0x" << std::hex << bits;
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::cbrt(-x)),
+                  float_to_bit_pattern(ulpgrad::cbrt(x)) ^ 0x80000000u)
+            << "x = 0x" << std::hex << bits;
+    }
 }

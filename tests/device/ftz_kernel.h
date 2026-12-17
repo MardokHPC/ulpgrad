@@ -67,6 +67,7 @@ __global__ void apply(const float* x, float* y, int n) {
         y[(24 * kSlotOutputs + 0) * n + i] = ulpgrad::atanh(x[i]);
         y[(25 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
         y[(26 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
+        y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
     }
 }
 

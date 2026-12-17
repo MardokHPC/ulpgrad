@@ -1752,6 +1752,87 @@ def emit_inverse_trig(lines, meta):
 
 
 # --------------------------------------------------------------------------- #
+# cbrt
+#
+# One polynomial on [1, 8), in the centred variable t = y - 4.5, gives the
+# initial estimate for a single Newton step in residual form:
+#   q2 = q*q, residual = y - q2*q (one fma), correction = residual/(3*q2),
+#   root = q + correction.
+# The exponent is split mod 3 on the bits before this, so y is always in [1, 8)
+# and the final 2^k scaling is an exact exponent-field move.
+# --------------------------------------------------------------------------- #
+
+CBRT_DEGREE = 10
+CBRT_CENTER = 4.5
+CBRT_LO = -3.5
+CBRT_HI = 3.5
+
+
+def cbrt_target(t):
+    """cbrt(t + 4.5): the initial estimate the Newton step refines."""
+    return mpmath.cbrt(mpmath.mpf(t) + mpmath.mpf('4.5'))
+
+
+def cbrt_pipeline(y, coefficients, center):
+    """One Newton residual step in float32, as include/ulpgrad/roots.h computes it."""
+    y = np.asarray(y, dtype=np.float32)
+    t = F32(y - F32(center))
+    q = horner(coefficients, t)
+    q2 = fma(q, q, F32(0.0))
+    residual = fma(-q2, q, y)
+    correction = F32(residual / F32(F32(3.0) * q2))
+    return F32(q + correction)
+
+
+def fit_cbrt(verbose=True):
+    fit = remez_fit(cbrt_target, CBRT_DEGREE, mpmath.mpf(CBRT_LO), mpmath.mpf(CBRT_HI),
+                    'cbrt')
+    coefficients = fit['coefficients']
+    center = F32(CBRT_CENTER)
+    grid = np.linspace(1.0, 8.0, 8001).astype(np.float32)
+    reference = reference_bits(grid, mpmath.cbrt)
+    peak, at_peak, total, exact = score(
+        cbrt_pipeline(grid, coefficients, center), reference)
+    if verbose:
+        print('cbrt: degree %d centred at %g: model on %d points: max %d ULP (%d at max), '
+              '%.2f %% exactly rounded'
+              % (CBRT_DEGREE, CBRT_CENTER, total, peak, at_peak, 100.0 * exact / total))
+    return {
+        'tail': coefficients,
+        'fit': fit,
+        'center': center,
+        'model': (peak, at_peak, total, 100.0 * exact / total),
+    }
+
+
+def emit_cbrt(lines, meta):
+    peak, at_peak, total, exact_percent = meta['model']
+    lines.append('/// cbrt: exponent mod 3 on the bits, one polynomial on [1, 8) in the')
+    lines.append('/// centred variable t = y - 4.5, then one Newton step in residual form')
+    lines.append('/// (`residual = y - q2*q` as one fma), the final 2^k scaling an exact')
+    lines.append('/// exponent-field move. The polynomial is a Remez fit on a relative-error')
+    lines.append('/// metric, degree %d, %d iteration(s), %s, residual %.2e; modelled %d ULP'
+                 % (CBRT_DEGREE, meta['fit']['iterations'],
+                    'converged' if meta['fit']['converged'] else 'no convergence',
+                    meta['fit']['residual'], peak))
+    lines.append('/// on %d points of [1, 8) (%.2f %% exactly rounded). The declared bound is'
+                 % (total, exact_percent))
+    lines.append('/// the golden measurement, not this model.')
+    lines.append('namespace cbrt_coeffs {')
+    lines.append('')
+    lines.append('constexpr float center = %s;  // 0x%08X, 4.5'
+                 % (float_literal(meta['center']), hex_of(meta['center'])))
+    lines.append('')
+    lines.append('// cbrt(y) = P(y - center) on y in [1, 8), degree %d' % CBRT_DEGREE)
+    for index, value in enumerate(meta['tail']):
+        lines.append('constexpr float c%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    lines.append('}  // namespace cbrt_coeffs')
+    lines.append('')
+
+
+# --------------------------------------------------------------------------- #
 # block emission
 # --------------------------------------------------------------------------- #
 
@@ -2042,9 +2123,9 @@ def emit(path, blocks):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=OUT_PATH)
-    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf,trig,inverse_trig',
+    parser.add_argument('--sections', default='rsqrt,log,tanh,gelu,erf,trig,inverse_trig,cbrt',
                         help='comma-separated subset of rsqrt, log, tanh, gelu, erf, trig, '
-                             'inverse_trig')
+                             'inverse_trig, cbrt')
     args = parser.parse_args(argv)
 
     mpmath.mp.dps = MP_DPS
@@ -2093,6 +2174,12 @@ def main(argv=None):
         meta = fit_inverse_trig()
         block = []
         emit_inverse_trig(block, meta)
+        generated.append('\n'.join(block))
+
+    if 'cbrt' in wanted:
+        meta = fit_cbrt()
+        block = []
+        emit_cbrt(block, meta)
         generated.append('\n'.join(block))
 
     emit(args.out, preserved + generated)

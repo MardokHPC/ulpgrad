@@ -12,7 +12,7 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 27 one-argument functions run on the
+// columns are counts, not a partition. The 28 one-argument functions run on the
 // union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot and pow run
 // on their own two-argument blocks below, because the union sample carries one
 // argument. The bound is checked only against the file that belongs to the
@@ -69,7 +69,7 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 27;
+constexpr int kFunctionCount = 28;
 constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
@@ -126,6 +126,8 @@ constexpr Function kFunctions[kFunctionCount] = {
      {ulpgrad::cosh_max_ulp, 0}},
     {"sinh", 1, [](float x, float* out) { out[0] = ulpgrad::sinh(x); },
      {ulpgrad::sinh_max_ulp, 0}},
+    {"cbrt", 1, [](float x, float* out) { out[0] = ulpgrad::cbrt(x); },
+     {ulpgrad::cbrt_max_ulp, 0}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
