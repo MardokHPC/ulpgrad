@@ -2,9 +2,11 @@
 
 A kernel that calls `ulpgrad::exp` and `ulpgrad::log` under alpaka 3, next to `alpaka::math`'s own
 answers, and prints the bit pattern of both. It also exercises the adapter in
-`include/ulpgrad/alpaka/math_impl.h` inside the kernel — `Log` and the newer `Sin`, `Cos`, `SinCos`,
-`Atan2`, `Asin`, `Acos`, `Pow` specializations against the direct call — and an ADL probe on a
-class-typed argument.
+`include/ulpgrad/alpaka/math_impl.h` inside the kernel — the adapter defines all 26 `float` functor
+specializations (`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`,
+`Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`,
+`Pow`, `Fmod`, `Remainder`, `Fma`), and the kernel wires 22 of them against the direct call through
+24 wiring counters — including two ADL probes on a class-typed argument.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language

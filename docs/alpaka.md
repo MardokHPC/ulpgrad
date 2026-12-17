@@ -3,8 +3,8 @@
 `include/ulpgrad/alpaka/math_impl.h` lets a kernel that runs under
 [alpaka](https://github.com/alpaka-group/alpaka) call ulpgrad's `float` functions without changing
 alpaka and without changing ulpgrad's core. `examples/alpaka/` is the proof: a kernel that computes
-`exp` and `log` twice, prints the bit pattern of both answers and checks the `Log`, `Sin`, `Cos`,
-`SinCos`, `Atan2`, `Asin`, `Acos` and `Pow` specializations against the direct call.
+`exp` and `log` twice, prints the bit pattern of both answers and checks 22 of the functor
+specializations against the direct calls through 24 wiring counters (22 functors plus 2 ADL probes).
 
 The adapter is opt-in. Nothing under `include/ulpgrad/` outside `include/ulpgrad/alpaka/` includes
 alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
@@ -31,9 +31,9 @@ measured against this one.
 |---|---|
 | `include/ulpgrad/alpaka/math_impl.h` | compiles and dispatches to ulpgrad, on the host and in device code |
 | `examples/alpaka/` | compiles and runs, CPU backend and CUDA backend, on WSL2 |
-| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 11 wiring checks |
+| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 24 wiring checks |
 | CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
-| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 11 wiring checks |
+| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 24 wiring checks |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
 The adapter is header-only, so `find_package(ulpgrad)` installs it whether or not alpaka is present; a
@@ -95,8 +95,9 @@ Flags the example sets on its own, with the reason:
 On a Linux host compiler the two executor options can be turned on with
 `-DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON`: the existing
 example then prints its `exp` / `log` tables and wiring checks under every enabled executor, and
-`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares all twenty-one functions bit
-for bit across them. `docs/portability.md` has that run and its numbers.
+`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares the twenty-one functions of its
+older parity snapshot bit for bit across them (recorded in `docs/portability.md`); the adapter now
+covers 26 of alpaka's 41 functors.
 
 ## What it proves
 
@@ -104,10 +105,11 @@ for bit across them. `docs/portability.md` has that run and its numbers.
    on the CPU backend and on the CUDA backend, with no change to alpaka and no change to the header.
    It works because `ULPGRAD_HD` makes every function `__host__ __device__` under nvcc, which is the
    same thing alpaka's own `ALPAKA_FN_ACC` does.
-2. `ulpgrad::alpaka::MathImpl` plugs into alpaka's internal functors: `Exp::Op<MathImpl, float>`,
-   `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Atan2`, `Asin`, `Acos` and
-   `Pow` all dispatch to ulpgrad, and any other argument type falls through to alpaka's primary
-   template instead of narrowing to `float`.
+2. `ulpgrad::alpaka::MathImpl` plugs into alpaka's internal functors: the 26 `float` specializations
+   (`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`,
+   `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`, `Pow`, `Fmod`,
+   `Remainder`, `Fma`) all dispatch to ulpgrad, and any other argument type falls through to alpaka's
+   primary template instead of narrowing to `float`.
 3. The two answers are different, and the example prints both bit patterns and the ULP distance so
    the difference is visible instead of argued.
 4. **ulpgrad returns the same bits on the CPU and on the GPU**, which is the property the library
@@ -153,6 +155,19 @@ wiring on the device, 8 points
   Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asin : 8/8
   Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acos : 8/8
   Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::pow : 8/8
+  Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt : 8/8
+  Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cbrt : 8/8
+  Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan : 8/8
+  Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atan : 8/8
+  Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sinh : 8/8
+  Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cosh : 8/8
+  Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asinh : 8/8
+  Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acosh : 8/8
+  Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atanh : 8/8
+  Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log10 : 8/8
+  Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fmod : 8/8
+  Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::remainder : 8/8
+  Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fma : 8/8
 ```
 
 CUDA build, the same executable, second backend — `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`:
@@ -192,6 +207,19 @@ wiring on the device, 8 points
   Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asin : 8/8
   Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acos : 8/8
   Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::pow : 8/8
+  Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt : 8/8
+  Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cbrt : 8/8
+  Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan : 8/8
+  Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atan : 8/8
+  Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sinh : 8/8
+  Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cosh : 8/8
+  Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asinh : 8/8
+  Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acosh : 8/8
+  Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atanh : 8/8
+  Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log10 : 8/8
+  Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fmod : 8/8
+  Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::remainder : 8/8
+  Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fma : 8/8
 ```
 
 What the four tables say, read row by row and not summed:
@@ -210,11 +238,13 @@ What the four tables say, read row by row and not summed:
   `::logf` returns `0x7fffffff`. All three are NaN; the dULP column prints `-` because a payload is not
   a distance. This is why the wiring counters compare NaN-aware values and not bits.
 
-The eleven counters at the bottom are computed **inside the kernel** and written to a buffer, so
-they prove the adapter where the code runs, not on the host: `Exp::Op<MathImpl>`,
-`Log::Op<MathImpl>` and the seven specializations added for `Sin`, `Cos`, `SinCos` (both outputs),
-`Atan2`, `Asin`, `Acos` and `Pow` return what the direct call returns, and the two ADL probes on
-`probe::TaggedFloat` go through `alpaka::math` and land in the same place.
+The twenty-four counters at the bottom are computed **inside the kernel** and written to a buffer, so
+they prove the adapter where the code runs, not on the host: the 22 wired functor specializations —
+`Exp`, `Log`, `Sin`, `Cos`, `SinCos` (both outputs), `Atan2`, `Asin`, `Acos`, `Pow`, `Sqrt`, `Cbrt`,
+`Tan`, `Atan`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Log10`, `Fmod`, `Remainder` and `Fma` —
+return what the direct call returns, and the two ADL probes on `probe::TaggedFloat` go through
+`alpaka::math` and land in the same place. The remaining four adapter functors (`Log2`, `Rsqrt`,
+`Tanh`, `Erf`) are specializations in the header with no wiring counter here.
 
 ## What it does not prove
 
@@ -283,19 +313,19 @@ Read from the pinned commit, not from memory, and each statement has its file an
 
 ### Which functions the adapter covers
 
-`Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Atan2`, `Asin`, `Acos`,
-`Pow` — thirteen of ulpgrad's twenty-one, because those are the functors alpaka has. `exp2`,
-`expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh` and `hypot` have no `alpaka::math`
-counterpart at this commit; a kernel calls `ulpgrad::expm1` and the rest directly, which is what
-point 1 above is about.
+`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`,
+`Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`, `Pow`, `Fmod`,
+`Remainder`, `Fma` — twenty-six of ulpgrad's thirty-four `float32` functions, because those are the
+functors alpaka has. The other eight (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`,
+`gelu_tanh` and `hypot`) have no `alpaka::math` counterpart at this commit; a kernel calls
+`ulpgrad::expm1` and the rest directly, which is what point 1 above is about.
 
 The count runs the other way too. `include/alpaka/math/internal/math.hpp` at the pin defines 41
-functors, and 28 of them have no ulpgrad function: 9 transcendentals (`Acosh`, `Cosh`, `Asinh`,
-`Sinh`, `Tan`, `Atan`, `Atanh`, `Cbrt`, `Log10`), 2 remainders (`Fmod`, `Remainder`), the exact,
-bit, integer and hardware-shaped ones (`Abs`, `Ceil`, `Round`, `Lround`, `Llround`, `Trunc`,
-`Floor`, `Sqrt`, `Copysign`, `Min`, `Max`, `Fma`, `Isnan`, `Isinf`, `Isfinite`), and the two
-complex ones (`Arg`, `Conj`). Each specialization claims only `float`; `Atan2::Op` and `Pow::Op`
-claim `(float, float)`, and every other type falls through to alpaka's primary template.
+functors, and the 15 left over are service functors with no ulpgrad function: the exact, bit, integer
+and hardware-shaped ones (`Abs`, `Ceil`, `Round`, `Lround`, `Llround`, `Trunc`, `Floor`, `Copysign`,
+`Min`, `Max`, `Isnan`, `Isinf`, `Isfinite`) and the two complex ones (`Arg`, `Conj`). Each
+specialization claims only `float`; `Atan2`, `Pow`, `Fmod` and `Remainder` claim `(float, float)`,
+`Fma` claims `(float, float, float)`, and every other type falls through to alpaka's primary template.
 
 ## Dependencies and cost of the FetchContent
 

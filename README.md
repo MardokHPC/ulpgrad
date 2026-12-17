@@ -239,10 +239,12 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 
 `include/ulpgrad/alpaka/math_impl.h` lets a kernel that already runs under
 [alpaka](https://github.com/alpaka-group/alpaka) 3 call ulpgrad without changing alpaka or the core.
-It specializes alpaka's internal math functors for `float` — `Exp`, `Log`, `Log2`, `Rsqrt`, `Tanh`,
-`Erf`, `Sin`, `Cos`, `SinCos`, `Atan2`, `Asin`, `Acos`, `Pow` — and stops there:
-`alpaka::math::exp(float)` is dispatched by a trait of alpaka on an api type of alpaka, which an
-adapter may not specialize, so the other eight functions are called directly, as `ulpgrad::expm1` or
+It specializes alpaka's internal math functors for `float` — `Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`,
+`Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`,
+`Atan`, `Atan2`, `Asin`, `Acos`, `Log10`, `Pow`, `Fmod`, `Remainder`, `Fma` (26 of alpaka's 41 functors)
+— and stops there: `alpaka::math::exp(float)` is dispatched by a trait of alpaka on an api type of
+alpaka, which an adapter may not specialize, so the other eight functions (`exp2`, `expm1`, `log1p`,
+`erfc`, `sigmoid`, `silu`, `gelu_tanh` and `hypot`) are called directly, as `ulpgrad::expm1` or
 `ulpgrad::hypot`. It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake
 3.28+), while the core stays C++17, CMake 3.18 and free of any alpaka header. `examples/alpaka/` is
 the runnable proof on the CPU and CUDA backends; [`docs/alpaka.md`](docs/alpaka.md) has the pinned
@@ -271,7 +273,7 @@ commit, the flags and the measured output.
 | `ulpgrad/trig.h` | `sin`, `cos`, `sincos`, `tan` — compensated Cody-Waite below `2^24`, Payne-Hanek above, one polynomial pair | done |
 | `ulpgrad/sigmoid.h` | `sigmoid` — `1/(1+e^-x)`, two branches so the tail does not overflow | done |
 | `ulpgrad/silu.h` | `silu` — `x·sigmoid(x)`, the tail scaled once so the subnormal stays tight | done |
-| `ulpgrad/alpaka/math_impl.h` | `ulpgrad::alpaka::MathImpl` — thirteen `float` functors for alpaka 3, the rest called directly | done, opt-in |
+| `ulpgrad/alpaka/math_impl.h` | `ulpgrad::alpaka::MathImpl` — twenty-six `float` functors for alpaka 3, the rest called directly | done, opt-in |
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
 | `ulpgrad/pow.h` | `pow` — the 9.2.1 special table on the bits, then `exp(y·ln|x|)` in internal binary64 fits | done |
 | `ulpgrad/remainder.h` | `fmod`, `remainder` — exact integer long division on significand and exponent bits, shared IEEE special table, no fp32 arithmetic | done |
@@ -634,7 +636,7 @@ green.
 - **`float32` is the product; `float64` is an opt-in appendix with two functions.** `exp` and `log`
   are shipped in `ulpgrad/fp64/`, 1 ULP each against a 70-digit golden reference, and nothing else:
   no `pow`, no `expm1`, no `log1p`, no vectors, and no alpaka adapter for the line (the adapter
-  covers the thirteen `float32` functors only). The bounds live in `fp64/tables64.h`, so the two claims
+  covers the twenty-six `float32` functors only). The bounds live in `fp64/tables64.h`, so the two claims
   never share a row. No `half`, no vector types.
 - **`erfc` is 3 ULP in the tail, 1 to 2 everywhere else.** The decomposition is measured: two
   roundings build the factor (`P/x` and the `e^{-x^2·lo}` fold) and the exponential spends its own

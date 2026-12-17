@@ -278,15 +278,18 @@ Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries eleven, after the seven extra
-  functor specializations. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each answer 8/8 on
-  all four counters, and the `ulpgrad` bit patterns are identical across the three. Wall
-  under 0.01 s.
-- `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) runs all public `float` functions in
-  one kernel. At the time of this run that was twenty functions and twenty-one numbers per point
-  (`sincos` carries two), 65,536 points per output, 1,376,256 float values per executor, compared
-  bit for bit against the `CpuSerial` executor and against the same twenty calls in a plain host
-  loop; M12 adds `pow`, so the source now carries twenty-one functions and twenty-two outputs.
+  of this run there were four counters; the example now carries 24 after the 13 functor
+  specializations added for M13 (22 wired functors plus 2 ADL probes), and the current
+  CPU/CUDA run answers 8/8 on all 24. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
+  answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
+  across the three. Wall under 0.01 s.
+- `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target
+  recorded here. At the time of this run it carried twenty functions and twenty-one numbers
+  per point (`sincos` carries two); M12 added `pow`, so the source carries twenty-one
+  functions and twenty-two outputs, 65,536 points per output, 1,376,256 float values per
+  executor, compared bit for bit against the `CpuSerial` executor and against the same calls
+  in a plain host loop. M13's new functions are exercised by the adapter wiring counters in
+  `main.cpp`; this older parity target was not widened for them.
   The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
   infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit
   patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`. The target
