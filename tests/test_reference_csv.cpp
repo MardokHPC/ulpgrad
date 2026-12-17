@@ -47,6 +47,7 @@ std::string golden_path(const char* name) {
 }
 
 std::string pair_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/pair.csv"; }
+std::string triple_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/triple.csv"; }
 
 // The fixture's function, exact in float32 on every point it contains.
 void evaluate_pair(const float* arguments, float* results) {
@@ -139,12 +140,13 @@ TEST(ReferenceCsv, RefusesAFileWithoutTheSchemaLine) {
 TEST(ReferenceCsv, RefusesAnArityPastTheLimit) {
     const std::string text =
         "# schema: 2\n"
-        "# function: triple\n"
-        "# arity: 3\n"
+        "# function: quad\n"
+        "# arity: 4\n"
         "# outputs: 1\n"
         "# points: 1\n"
-        "# columns: input1_bits_hex,input2_bits_hex,input3_bits_hex,output1_bits_hex\n"
-        "3f800000,3f800000,3f800000,40400000\n";
+        "# columns: input1_bits_hex,input2_bits_hex,input3_bits_hex,input4_bits_hex,"
+        "output1_bits_hex\n"
+        "3f800000,3f800000,3f800000,3f800000,40800000\n";
     const std::string error = expect_parse_error(text);
     EXPECT_NE(error.find("arity"), std::string::npos) << error;
 }
@@ -245,6 +247,36 @@ TEST(ReferenceCsv, ReadsTwoArgumentsAndTwoResults) {
     EXPECT_EQ(file.input(2, 1), 0x80000000u);
     EXPECT_EQ(file.output(2, 0), 0x00000000u);
     EXPECT_EQ(file.output(2, 1), 0x80000000u);
+}
+
+TEST(ReferenceCsv, ReadsThreeArguments) {
+    ulpgrad_reference::File file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::read(triple_path(), &file, &error)) << error;
+    EXPECT_EQ(file.arity, 3);
+    EXPECT_EQ(file.outputs, 1);
+    ASSERT_EQ(file.rows(), 6u);
+
+    EXPECT_EQ(file.input(0, 0), 0x3FC00000u);
+    EXPECT_EQ(file.input(0, 1), 0x40100000u);
+    EXPECT_EQ(file.input(0, 2), 0x40700000u);
+    EXPECT_EQ(file.output(0, 0), 0x40F00000u);
+
+    EXPECT_EQ(file.input(2, 0), 0x00000000u);
+    EXPECT_EQ(file.input(2, 1), 0x80000000u);
+    EXPECT_EQ(file.input(2, 2), 0x00000000u);
+    EXPECT_EQ(file.output(2, 0), 0x00000000u);
+
+    ulpgrad_measure::Result result;
+    ulpgrad_measure::measure(
+        file,
+        [](const float* in, float* out) { out[0] = in[0] + in[1] + in[2]; }, &result);
+    EXPECT_EQ(result.arity, 3);
+    EXPECT_EQ(result.outputs, 1);
+    EXPECT_EQ(result.points, 6);
+    EXPECT_EQ(result.output[0].max_ulp, 0u);
+    EXPECT_EQ(result.output[0].measured, 6);
+    EXPECT_EQ(result.output[0].exact, 6);
 }
 
 TEST(Measurement, CountsEachOutputSeparately) {
