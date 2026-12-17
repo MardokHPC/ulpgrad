@@ -1078,10 +1078,10 @@ TEST(Cbrt, ZerosInfinitiesSubnormalsAndOddness) {
     expect_bits(ulpgrad::cbrt(from_bits(kNegZero)), kNegZero);
     expect_bits(ulpgrad::cbrt(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::cbrt(from_bits(kNegInf)), kNegInf);
-    for (const std::pair<float, float> cube : {std::pair<float, float>{8.0f, 2.0f},
-                                               std::pair<float, float>{27.0f, 3.0f},
-                                               std::pair<float, float>{-64.0f, -4.0f},
-                                               std::pair<float, float>{1000.0f, 10.0f}}) {
+    for (const std::pair<float, float>& cube : {std::pair<float, float>{8.0f, 2.0f},
+                                                std::pair<float, float>{27.0f, 3.0f},
+                                                std::pair<float, float>{-64.0f, -4.0f},
+                                                std::pair<float, float>{1000.0f, 10.0f}}) {
         EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::cbrt(cube.first), cube.second),
                   static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
             << "cbrt(" << cube.first << ")";
