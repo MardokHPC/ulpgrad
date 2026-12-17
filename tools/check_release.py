@@ -5,11 +5,12 @@ Version: compares the VERSION file, the version CMake derives from it, the tag t
 README tells a consumer to fetch, and the newest released heading in CHANGELOG.md.
 Then the same idea for the prose: the case count in README.md against the TEST()
 macros in tests/, every name in the README's structure tree against the tree
-itself, the README's minimal example against examples/minimal.cpp, and the key
-numbers against the artifacts they come from (the golden files, the float32
-measurement, the seven-GPU run). Last, a guard: no path of this machine in any
-tracked file, since the tree ships and the paths do not. Exit 0 when they agree,
-1 when one of them has drifted. No dependencies.
+itself, the README's minimal example against examples/minimal.cpp, the call sheet
+against examples/all_functions.cpp and its CMake target, and the key numbers
+against the artifacts they come from (the golden files, the float32 measurement,
+the seven-GPU run). Last, a guard: no path of this machine in any tracked file,
+since the tree ships and the paths do not. Exit 0 when they agree, 1 when one of
+them has drifted. No dependencies.
 
 What the number check does not do: it proves the number each artifact produces is
 cited somewhere, which catches a re-measurement that leaves the old figure in the
@@ -169,6 +170,30 @@ def minimal_example(problems):
         )
     else:
         print("OK   README minimal example           %d lines, examples/minimal.cpp" % len(block))
+
+
+def all_functions_example(problems):
+    """The full call sheet exists, the README names it, and CMake builds it."""
+    source = read("examples/all_functions.cpp")
+    if source is None:
+        problems.append(
+            "examples/all_functions.cpp is missing: the README points to it and CI builds it"
+        )
+        return
+    readme = read("README.md") or ""
+    cmake = read("CMakeLists.txt") or ""
+    target = "add_executable(ulpgrad_example_all_functions examples/all_functions.cpp)"
+    if "examples/all_functions.cpp" not in readme:
+        problems.append("README.md does not name examples/all_functions.cpp")
+    elif target not in cmake:
+        problems.append(
+            "CMakeLists.txt does not build examples/all_functions.cpp as the call sheet"
+        )
+    else:
+        print(
+            "OK   README call sheet                %d lines, examples/all_functions.cpp"
+            % len(source.splitlines())
+        )
 
 
 def quoted_numbers(problems):
@@ -365,6 +390,7 @@ def main(argv):
     case_count(problems)
     structure_paths(problems)
     minimal_example(problems)
+    all_functions_example(problems)
     quoted_numbers(problems)
     personal_paths(problems)
 

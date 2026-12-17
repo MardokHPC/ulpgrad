@@ -45,6 +45,14 @@ stay exact instead of cancelling. Measured: 1 ULP in every bucket, 92.21 % exact
 its own division rounding. The polynomial branch measures 1 ULP on its own. A 1 ULP `tanh` needs a
 compensated exponential, not a better polynomial.
 
+## `sigmoid`, `silu`
+
+`sigmoid` and `silu` declare 2 ULP. `sigmoid` spends its budget in the one division of
+`1/(1 + e^-x)`; folding it into `tanh` as `0.5*(1 + tanh(x/2))` would add a cancellation instead
+of removing one. `silu` is `x * sigmoid(x)`; its deep negative tail applies `|x|` before the
+power of two, so the subnormal result is rounded once. That is the difference between the
+declared 2 ULP and the roughly 50 ULP a naive `x * exp(x)` measures.
+
 ## `gelu_tanh`
 
 `gelu_tanh` declares 4 ULP, and the bucket table says where it is spent. The approximation is

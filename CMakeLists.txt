@@ -231,8 +231,8 @@ if(ULPGRAD_BUILD_TESTS)
     endif()
 endif()
 
-# The block README.md quotes, built and run: a code block that does not compile is prose.
-option(ULPGRAD_BUILD_EXAMPLES "Build examples/minimal.cpp, the block the README quotes" OFF)
+# The README block and the full call sheet, built: a code block that does not compile is prose.
+option(ULPGRAD_BUILD_EXAMPLES "Build examples/minimal.cpp and examples/all_functions.cpp" OFF)
 
 if(ULPGRAD_BUILD_EXAMPLES)
     add_executable(ulpgrad_example_minimal examples/minimal.cpp)
@@ -243,7 +243,17 @@ if(ULPGRAD_BUILD_EXAMPLES)
         CXX_EXTENSIONS OFF
     )
     ulpgrad_apply_warnings(ulpgrad_example_minimal)
-    # Registered only beside the suites, so the default configure keeps its 21 tests.
+
+    add_executable(ulpgrad_example_all_functions examples/all_functions.cpp)
+    target_link_libraries(ulpgrad_example_all_functions PRIVATE ulpgrad::ulpgrad)
+    set_target_properties(ulpgrad_example_all_functions PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+    ulpgrad_apply_warnings(ulpgrad_example_all_functions)
+
+    # Registered only beside the suites, so the default configure keeps the examples out of ctest.
     if(ULPGRAD_BUILD_TESTS)
         add_test(NAME example_minimal COMMAND ulpgrad_example_minimal)
     endif()
