@@ -1,6 +1,6 @@
 # What runs where.
 #
-# Three active jobs:
+# Four active jobs:
 #   host-only      — the gate: configure, build and ctest with GCC on Linux and MSVC on
 #                    Windows. Fast feedback (~1 min) and the one that must stay green. It
 #                    also builds and runs examples/minimal.cpp, the block the README quotes.
@@ -8,6 +8,12 @@
 #                    Exists because the host suites structurally cannot catch a
 #                    `__device__`-only intrinsic reached from a `__host__ __device__`
 #                    function: that bug shipped once and this is the answer to it.
+#   oneapi         — builds and runs the host suites with icpx in the oneAPI 2026.0
+#                    container, prints the default fast model's denormal mode with a
+#                    probe, and compiles a SYCL kernel against the headers. icpx enables
+#                    FTZ/DAZ, reassociation and approximate operations by default, so the
+#                    probe documents that default while the gate configures the suites
+#                    with -fp-model=precise.
 #
 # No caching, by choice. Toolkit caches go stale across CUDA versions often enough that a
 # slower honest job is cheaper than a fast lying one. If caching returns, it comes back with
@@ -17,7 +23,8 @@
 # the four device suites and the step after it exits 77 without a device, so a green CI says
 # the headers compile for sm_75, not that a binary ran. The run is local
 # (tests/device/run.bat), and the seven other architectures were run on real GPUs;
-# docs/portability.md is the record of both. A HIP or SYCL job appears only when someone has
+# docs/portability.md is the record of both. oneapi compiles the SYCL kernel and runs it
+# on the CPU runtime when the image ships one. A HIP job appears only when someone has
 # the compiler and the device that say what it measures.
 
 name: CI
@@ -144,4 +151,69 @@ jobs:
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 77 ]; then
             exit "$rc"
           fi
+
+  oneapi:
+    # The container is the one alpaka pins for icpx 2026.0 (commit f008697).
+    name: oneapi (ubuntu-latest, icpx 2026.0)
+    runs-on: ubuntu-latest
+    container:
+      image: intel/oneapi:2026.0.0-devel-ubuntu24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install CMake, Ninja and Python
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake ninja-build python3
+
+      - name: Check toolchain (icpx, CMake, Ninja, SYCL devices)
+        run: |
+          icpx --version
+          cmake --version
+          ninja --version
+          sycl-ls || true
+
+      - name: Probe icpx default denormal mode
+        # Diagnostic only: prints the default fast model's MXCSR FTZ/DAZ and what it
+        # does to a subnormal; the gate below runs with -fp-model=precise.
+        run: |
+          icpx -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+            tests/oneapi/denormal_probe.cpp -o /tmp/denormal_probe
+          /tmp/denormal_probe
+
+      - name: Configure (Ninja, icpx -fp-model=precise, tests ON, the README example ON)
+        # icpx's default fast model fails 14 of 23 targets (docs/ftz.md); the gate
+        # measures the library with -fp-model=precise, warnings still fatal.
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=icpx
+          -DCMAKE_CXX_FLAGS=-fp-model=precise
+          -DULPGRAD_BUILD_TESTS=ON
+          -DULPGRAD_BUILD_EXAMPLES=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Compile the SYCL kernel (no GPU on the runner)
+        run: |
+          mkdir -p build
+          icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+            -c tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke.o
+
+      - name: Run the SYCL kernel on the CPU runtime when the image has one
+        run: |
+          if sycl-ls 2>/dev/null | grep -q "opencl:cpu"; then
+            icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+              tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke
+            ./build/sycl_smoke
+          else
+            echo "no SYCL CPU device in this container: compile-only"
+          fi
+
+      - name: Run ctest (icpx with -fp-model=precise)
+        run: ctest --test-dir build --output-on-failure
 

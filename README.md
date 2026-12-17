@@ -58,7 +58,7 @@ rounding.
 
 | Requirement | Detail |
 |---|---|
-| Compiler | C++17. What has actually been built: MSVC 19.44 (VS 2022, toolset 14.44), GCC 11 on Ubuntu 22.04 in CI, GCC 15.2.0 in WSL2, nvcc 11.8 / 12.4.131 / 12.6.20 / 12.8.93 for the device half, clang 21.1.8 to objects only. No minimum version is promised: none of the older ones is built anywhere |
+| Compiler | C++17. What has actually been built: MSVC 19.44 (VS 2022, toolset 14.44), GCC 11 on Ubuntu 22.04 in CI, GCC 15.2.0 in WSL2, nvcc 11.8 / 12.4.131 / 12.6.20 / 12.8.93 for the device half, clang 21.1.8 to objects only, icpx 2026.0.0 in the oneAPI container for the host suites and a CPU SYCL smoke run (the host suites run with `-fp-model=precise`; the default fast model fails 14 of 23 ctest targets, see [`docs/ftz.md`](docs/ftz.md)). No minimum version is promised: none of the older ones is built anywhere |
 | Build system | CMake 3.18+ |
 | GPU (optional) | CUDA 11.8+ on Linux; **CUDA 12.4+ on Windows**, because MSVC 14.44's STL headers refuse older CUDA with `STL1002` and `--allow-unsupported-compiler` does not bypass a guard that lives in the STL. The tests never need a GPU |
 | Dependencies | none at link time; GoogleTest is fetched only when `ULPGRAD_BUILD_TESTS=ON` |
@@ -77,11 +77,11 @@ ctest --test-dir build --output-on-failure
 [`examples/minimal.cpp`](examples/minimal.cpp) is this block, line for line: the calls live in
 `all_of_them(float x, float y)` and a `main` prints their sum, so the names are declared and the
 statements are inside a function. CI compiles that file with `/W4 /WX` on MSVC and with
-`-Wall -Wextra -Wpedantic -Werror` on GCC, and runs it on both jobs, so the code on this page cannot
-drift from code that builds.
+`-Wall -Wextra -Wpedantic -Werror` on GCC, Clang and icpx, and runs it on every host job, so the
+code on this page cannot drift from code that builds.
 
 ```cpp
-// examples/minimal.cpp: the block README.md quotes, compiled by CI on both host jobs.
+// examples/minimal.cpp: the block README.md quotes, compiled by CI on every host job.
 #include <cstdio>
 
 #include <ulpgrad/erf.h>
@@ -526,8 +526,13 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   a single differing bit, 77 without a GPU. Two fixes reverted in a scratch copy fail this check
   while the plain one still passes, which is the mutation control in [`docs/ftz.md`](docs/ftz.md).
 - Warnings are fatal everywhere: `-Wall -Wextra -Wpedantic -Werror` for GCC/Clang, `/W4 /WX` for MSVC.
-- CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), and compiles the
-  device check on Ubuntu.
+- CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), compiles the
+  device check on Ubuntu, and runs a fourth job with icpx 2026.0 inside the
+  `intel/oneapi:2026.0.0-devel-ubuntu24.04` container. The oneAPI job runs the host suites with
+  `-fp-model=precise` (warning-fatal, 23 of 23 ctest targets pass) and a SYCL kernel compiled with
+  `icpx -fsycl` (run on the CPU runtime when present); a probe prints the compiler's default fast
+  model, under which 14 of 23 targets fail, recorded in [`docs/ftz.md`](docs/ftz.md). No bound was
+  changed.
 - **The declared bound is a test.** `tests/test_exp.cpp` reads the committed golden reference and fails
   if the measured maximum exceeds the number in `tables.h`; `tests/test_table_freshness.cpp` fails if
   the header and either committed measurement disagree. Editing any of them by hand breaks the build.
@@ -660,9 +665,12 @@ green.
   GPUs — a T4, an A100, an A10, an L4, an H100, a B200 and an RTX PRO 6000 — which says the code is
   bit-identical on Turing, Ampere, Ada, Hopper and Blackwell; it does not re-derive the declared
   numbers, which stay the `sm_75` measurement.
-- **What is still not verified.** AMD and Intel devices and CPU vector maths: no `hipcc` or `icpx`
-  build exists, so the headers are written to compile off CUDA but that is a claim about `config.h`,
-  not a measurement — if you build it with one of them and run `tests/device/run.sh` (or
+- **What is still not verified.** AMD and Intel GPU devices and CPU vector maths: no `hipcc` build
+  exists, and the icpx job in CI measures host code and a CPU SYCL smoke run only, not an Intel GPU
+  device. The headers are written to compile off CUDA, but that is a claim about `config.h`; icpx
+  2026.0.0's default fast floating-point model fails 14 of the 23 ctest targets, recorded in
+  [`docs/ftz.md`](docs/ftz.md), while the CI job runs the suite with `-fp-model=precise` (23 of 23
+  targets pass). If you build it with `hipcc` or on a SYCL device and run `tests/device/run.sh` (or
   `tests\device\run.bat`), an issue with the command, the device and the output is worth having.
   `sm_103` and `sm_121`, which need CUDA 12.9 and have no hardware here. Clang, which compiles the
   device translation units to objects and never links them, because the WSL install ships no
@@ -757,6 +765,9 @@ ulpgrad/
 │   ├── test_fp64_log.cpp     # golden bound, the branch, the subnormal reduction
 │   ├── test_fp64_table_freshness.cpp
 │   ├── error_bounds_json.h   # one scanner for both freshness suites
+│   ├── oneapi/
+│   │   ├── denormal_probe.cpp  # icpx default MXCSR FTZ/DAZ and subnormal arithmetic
+│   │   └── sycl_smoke.cpp      # SYCL kernel compiled with icpx -fsycl, run when CPU runtime exists
 │   └── device/
 │       ├── exp_smoke.cu      # compiles the real float32 headers for sm_75, golden parity + bound
 │       ├── fp64_smoke.cu     # the same for the two binary64 functions, own translation unit

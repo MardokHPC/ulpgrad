@@ -325,6 +325,95 @@ because a NaN is at an end, and the provenance. `tests\device\ftz_libdevice.bat`
 both binaries and rewrites both files.
 The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
+## icpx 2026.0: the fast model on by default, and -fp-model=precise
+
+The other host compiler is `icpx` (Intel oneAPI DPC++/C++ 2026.0.0, build
+`2026.0.0.20260331`), in the container `intel/oneapi:2026.0.0-devel-ubuntu24.04`
+(Docker Hub digest `sha256:5a71507a519c7c05302b53fa32487304df2ee211d6d737d7d948eb53726d4d6f`).
+The `oneapi` job in `.github/workflows/ci.yml` builds with
+`-DCMAKE_CXX_COMPILER=icpx`, adds the same fatal warnings as GCC and Clang
+(`-Wall -Wextra -Wpedantic -Werror` in `CMakeLists.txt` for `IntelLLVM`), prints
+the compiler's default denormal mode with `tests/oneapi/denormal_probe.cpp`, and
+configures the suites with `-DCMAKE_CXX_FLAGS=-fp-model=precise`: the probe
+documents the default, the gate measures the library without it.
+
+`tests/oneapi/denormal_probe.cpp`, compiled with the same compiler and default
+flags, prints what the default leaves on:
+
+| compile flags | MXCSR | FTZ | DAZ | `min_subnormal*2` | `min_normal*0.5` | `fma(min_subnormal, 2, 0)` |
+|---|---|---:|---:|---|---|---|
+| default (`-O2`) | `0x00009fc0` | 1 | 1 | `0x00000000` | `0x00000000` | `0x00000000` |
+| `-fp-model=precise` | `0x00001f80` | 0 | 0 | `0x00000002` | `0x00400000` | `0x00000002` |
+| `-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign` | `0x00009fc0` | 1 | 1 | `0x00000000` | `0x00000000` | `0x00000000` |
+
+The default is wider than the flush: `icpx -v` shows `-fapprox-func
+-funsafe-math-optimizations -fno-signed-zeros -mreassociate -freciprocal-math
+-fdenormal-fp-math=preserve-sign,preserve-sign -ffp-contract=fast-honor-pragmas`
+and `-fveclib=SVML` passed to `clang -cc1`. With `-fp-model=precise` none of
+those flags is present; adding `-fdenormal-fp-math=preserve-sign,preserve-sign`
+puts back only the flush, as `icpx -v` shows `-fdenormal-fp-math` alone.
+
+### Measured result, default flags
+
+Run on 2026-12-17 inside the container above (WSL2 Docker, Ubuntu 24.04.4 LTS,
+icpx 2026.0.0, CMake 3.28.3, Ninja 1.11.1, Python 3.12.3; the GitHub Actions run
+is pending a public push). Under the default flags `ctest` passes **9 of 23**
+targets and fails **14**; the list below is the target and the first failure the
+suite prints. This is what the probe and this table document; the CI gate does
+not run this configuration.
+
+| ctest target | result | measured failure |
+|---|---|---|
+| `test_exp` | fail | `expm1` 2 ULP against 1 at `0x3EC12223` (0.37721357) |
+| `test_erf` | fail | `erfc` 63 ULP against 3 at `0x410D046E` (8.81358147); tail test fails at `x = 9.19454956` on `EXPECT_GT(value, 0.0f)` (prints actual 0 vs 0) |
+| `test_log` | fail | `log` 2 ULP against 1 at `0x3F83592B`; `log2` 2 ULP against 1 at `0x3F6C8E5F`; `log1p` 2 ULP against 1 at `0x3F0CCD3B`; `Log2.PowersOfTwoAreExactlyRepresentable` fails |
+| `test_rsqrt` | fail | subnormal sweep worst 545,259,513 ULP against 1 at `0x007FFFF1` |
+| `test_trig` | fail | `sin` 137,639,268 ULP against 1 at `0x47CD246F` (105032.8671875); `cos` 2,090,645,918 ULP against 1 at `0x4B4EE8BB` (13559995) |
+| `test_inverse_trig` | fail | `atan2` 3 ULP against 2 at `0x5908BB79 0x59984B8A` |
+| `test_hypot` | fail | subnormal pairs, first failure 5,798 ULP against 2; `TheIntermediateNeverOverflowsNorUnderflows` fails |
+| `test_pow` | fail | reciprocal 16,777,215 ULP against 1; binade square fails from 512 ULP against 1 |
+| `test_gelu` | fail | `gelu_tanh` 141 ULP against 4 at `0xC11567B4` (-9.33781815) |
+| `test_sigmoid_silu` | fail | `sigmoid` bucket `[2, 4)` 2 ULP against 1; `silu` passes |
+| `test_special_cases` | fail | 2 of 49 tests: `Rsqrt.SubnormalArgumentIsRenormalisedNotFlushed`, `Erfc.ZeroThresholdAndSubnormalOnsetAreExactOnBothSides` |
+| `test_fp64_bits` | fail | `Fp64Bits.ScaleByPow2IsExactWhereTheResultIsNormal` |
+| `test_fp64_exp` | fail | `Fp64Exp.ResultsInTheSubnormalBandArePositiveSubnormals` |
+| `test_fp64_log` | fail | `fp64::log` 2 ULP against 1 at `0x3FF5FF25857DF1D1` (1.37479164); subnormal reduction fails |
+
+The 9 passing targets are `test_config`, `test_bits`, `test_tanh`,
+`test_table_freshness`, `test_reference_csv`, `test_fp64_table_freshness`,
+`test_release_versions`, `test_gen_table_selfcheck` and `example_minimal`.
+
+### The CI gate: -fp-model=precise
+
+Configured exactly as the `oneapi` job does, with
+`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **23 of 23** targets in the
+same container (measured 2026-12-17). Warnings remain fatal: the compile line
+carries `-fp-model=precise` before `-std=c++17 -Wall -Wextra -Wpedantic -Werror`,
+and the project targets build clean. No bound in `tables.h` or
+`data/error-bounds*.json` was changed.
+
+### Precise with FTZ/DAZ only
+
+With
+`-DCMAKE_CXX_FLAGS="-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign"`
+the probe reports `mxcsr=0x00009fc0 ftz=1 daz=1` and `icpx -v` shows only
+`-fdenormal-fp-math=preserve-sign,preserve-sign` added to the precise flags.
+`ctest` passes **14 of 23** targets and fails **9**: `test_erf`, `test_log`,
+`test_rsqrt`, `test_hypot`, `test_pow`, `test_special_cases`, `test_fp64_bits`,
+`test_fp64_exp` and `test_fp64_log`. Every golden bound test passes; the 9
+failures are the subnormal-specific tests whose own `ldexp`, `1/x`, casts and
+comparisons run under DAZ/FTZ. The run is not a clean suite, and it is not the
+CI gate; it is recorded because it separates the flush from the rest of the
+fast model.
+
+### SYCL
+
+The SYCL half compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl -std=c++17
+-O2 -Wall -Wextra -Wpedantic -Werror -I include -c` (exit 0), and the same file
+linked and ran on the container's `opencl:cpu` device (`Intel(R) OpenCL, Intel(R)
+Core(TM) i7-8700K CPU`), comparing four functions on five points including the
+subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
+
 ## What this does not prove
 
 - **The sample, not the domain.** The golden sample is 206,658 points; the sweep
@@ -334,10 +423,14 @@ The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 - **One toolchain pair per platform.** nvcc 12.4.131 with GCC 15.2.0 in WSL2 and
   nvcc 12.6.20 with MSVC 14.44 on Windows, `sm_75`, driver 610.88. Another CUDA
   release is another measurement, and it is another libdevice: the table in the previous
-  section moves with the toolkit too.
+  section moves with the toolkit too. The icpx run is a host-side measurement in one
+  container: the gate runs with `-fp-model=precise`, the default fast model is documented
+  by the probe, and it is not a device pair; no bound was re-derived for it.
 - **`-ftz=true` is not `-ffast-math`.** This page says nothing about GCC's
   `-ffast-math`, which also reassociates and changes the argument reduction; the
-  recipe is for the flush, not for a fast-math build.
+  recipe is for the flush, not for a fast-math build. The icpx section above measures
+  the shipped default with the probe and the gate with `-fp-model=precise`, not a GCC
+  fast-math build anyone opted into.
 - **One rounding on the grid, measured.** `multiply_scaled` and `divide_scaled`
   round the significand in the normal range and the grid afterwards; a tie that
   sat between the two could differ from a single correctly rounded operation.
@@ -353,4 +446,19 @@ bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 # Windows, MSVC host
 tests\device\run.bat --ftz
 tests\device\run.bat
+
+# oneAPI/icpx host suites, the `oneapi` job in .github/workflows/ci.yml
+docker run --rm -v "$PWD:/src:ro" intel/oneapi:2026.0.0-devel-ubuntu24.04 bash -lc '
+  apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake ninja-build python3
+  cp -a /src /work && cd /work
+  icpx -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+       tests/oneapi/denormal_probe.cpp -o /tmp/denormal_probe && /tmp/denormal_probe
+  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=icpx \
+        -DCMAKE_CXX_FLAGS=-fp-model=precise -DULPGRAD_BUILD_TESTS=ON -DULPGRAD_BUILD_EXAMPLES=ON
+  cmake --build build
+  icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+       -c tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke.o
+  icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+       tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke && ./build/sycl_smoke
+  ctest --test-dir build --output-on-failure'
 ```
