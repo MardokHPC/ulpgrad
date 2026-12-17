@@ -283,6 +283,24 @@ constexpr ErrorBound expm1_error_bounds[] = {
 
 constexpr int expm1_error_bounds_count = 8;
 
+// Declared bound for fma, 11,619 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int fma_max_ulp = 0;
+
+constexpr ErrorBound fma_error_bounds[] = {
+    {"[0, 1)", 0, 2456LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 431LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 373LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 183LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 166LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 196LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 178LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7636LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int fma_error_bounds_count = 8;
+
 // Declared bound for fmod, 15,369 points, 100.00% exactly rounded in the worst measurement.
 //   MSVC 35229: 0 ulp
 //   GCC 15.2.0: 0 ulp

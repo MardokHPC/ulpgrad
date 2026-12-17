@@ -3,6 +3,7 @@
 
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/gelu.h>
@@ -21,7 +22,7 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: thirty-three functions, every header compiles for host and device
+    // float32: thirty-four functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -56,6 +57,7 @@ float all_of_them(float x, float y) {
     float pw   = ulpgrad::pow(x, y);     // exp(y*ln x) in binary64 inside: 1 ULP on the sample
     float fm   = ulpgrad::fmod(x, y);    // exact integer remainder on the bits, sign of x
     float rm   = ulpgrad::remainder(x, y);  // nearest-even quotient, exact, |r| <= |y|/2
+    float fm2  = ulpgrad::fma(x, y, y);  // x*y + y once: ULPGRAD_FMA fast path, exact fallback
 
     // float64, opt-in: two functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
@@ -64,11 +66,11 @@ float all_of_them(float x, float y) {
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
            ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
-           pw + fm + rm + static_cast<float>(dex) + static_cast<float>(dlg);
+           pw + fm + rm + fm2 + static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the thirty-six results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the thirty-seven results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

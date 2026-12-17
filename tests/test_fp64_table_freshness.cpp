@@ -132,9 +132,9 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
     // The line is opt-in: a float32 header that included fp64 would make every
     // consumer of `ulpgrad/exp.h` compile binary64 code it never asked for.
     const std::string source = ULPGRAD_SOURCE_DIR;
-    const char* headers[] = {"exp.h",  "log.h",  "erf.h",  "gelu.h", "hyperbolic.h", "hypot.h",
-                             "inverse_hyperbolic.h", "pow.h", "remainder.h", "roots.h", "rsqrt.h",
-                             "sigmoid.h", "silu.h", "tanh.h", "trig.h", "inverse_trig.h",
+    const char* headers[] = {"exp.h",  "fma.h",  "log.h",  "erf.h",  "gelu.h", "hyperbolic.h",
+                             "hypot.h", "inverse_hyperbolic.h", "pow.h", "remainder.h", "roots.h",
+                             "rsqrt.h", "sigmoid.h", "silu.h", "tanh.h", "trig.h", "inverse_trig.h",
                              "detail/pow_coefficients.h"};
     for (const char* header : headers) {
         std::ifstream stream(source + "/include/ulpgrad/" + header);

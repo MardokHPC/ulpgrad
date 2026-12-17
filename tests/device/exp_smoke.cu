@@ -26,6 +26,7 @@
 
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -121,6 +122,9 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
     {"remainder", 2, 1,
      [](const float* in, float* out) { out[0] = ulpgrad::remainder(in[0], in[1]); },
      {ulpgrad::remainder_max_ulp, 0}},
+    {"fma", 3, 1,
+     [](const float* in, float* out) { out[0] = ulpgrad::fma(in[0], in[1], in[2]); },
+     {ulpgrad::fma_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -164,12 +168,15 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
             y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
             y[(30 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
-        } else {
+        } else if (arity == 2) {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);
             y[(20 * kSlotOutputs + 0) * n + i] = ulpgrad::pow(x[i], x[1 * n + i]);
             y[(31 * kSlotOutputs + 0) * n + i] = ulpgrad::fmod(x[i], x[1 * n + i]);
             y[(32 * kSlotOutputs + 0) * n + i] = ulpgrad::remainder(x[i], x[1 * n + i]);
+        } else {
+            y[(33 * kSlotOutputs + 0) * n + i] =
+                ulpgrad::fma(x[i], x[1 * n + i], x[2 * n + i]);
         }
     }
 }

@@ -33,6 +33,7 @@
 
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
+#include "ulpgrad/fma.h"
 #include "ulpgrad/gelu.h"
 #include "ulpgrad/hyperbolic.h"
 #include "ulpgrad/hypot.h"
@@ -85,6 +86,7 @@ constexpr struct {
     {"exp", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp(in[0]); }},
     {"exp2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp2(in[0]); }},
     {"expm1", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::expm1(in[0]); }},
+    {"fma", 3, 1, [](const float* in, float* out) { out[0] = ulpgrad::fma(in[0], in[1], in[2]); }},
     {"fmod", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::fmod(in[0], in[1]); }},
     {"gelu_tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::gelu_tanh(in[0]); }},
     {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); }},

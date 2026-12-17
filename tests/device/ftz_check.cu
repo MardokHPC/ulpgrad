@@ -30,6 +30,7 @@
 #include <ulpgrad/detail/bits.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -67,6 +68,8 @@ void run_ftz_off_fmod(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_on_fmod(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_off_remainder(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_on_remainder(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_off_fma(const float* x_in, const float* y_in, const float* z_in, float* out, int n);
+void run_ftz_on_fma(const float* x_in, const float* y_in, const float* z_in, float* out, int n);
 
 namespace {
 
@@ -530,6 +533,308 @@ bool check_pair(const std::string& directory, const PairFunction& pair) {
     return ok;
 }
 
+// The ternary fma check: golden triples, then every subnormal pattern in each
+// of the three positions against a reduced set of fixed companion pairs.
+using TripleRun = void (*)(const float*, const float*, const float*, float*, int);
+
+bool run_triple_both(const std::vector<std::uint32_t>& xs, const std::vector<std::uint32_t>& ys,
+                     const std::vector<std::uint32_t>& zs, TripleRun run_off, TripleRun run_on,
+                     std::vector<float>* off, std::vector<float>* on) {
+    const int n = static_cast<int>(xs.size());
+    std::vector<float> floats_x(xs.size());
+    std::vector<float> floats_y(ys.size());
+    std::vector<float> floats_z(zs.size());
+    for (std::size_t i = 0; i < xs.size(); ++i) {
+        floats_x[i] = bit_pattern_to_float(xs[i]);
+        floats_y[i] = bit_pattern_to_float(ys[i]);
+        floats_z[i] = bit_pattern_to_float(zs[i]);
+    }
+    const std::size_t bytes = floats_x.size() * sizeof(float);
+    float* device_x = nullptr;
+    float* device_y = nullptr;
+    float* device_z = nullptr;
+    float* device_off = nullptr;
+    float* device_on = nullptr;
+    if (cudaMalloc(&device_x, bytes) != cudaSuccess || cudaMalloc(&device_y, bytes) != cudaSuccess ||
+        cudaMalloc(&device_z, bytes) != cudaSuccess ||
+        cudaMalloc(&device_off, bytes) != cudaSuccess ||
+        cudaMalloc(&device_on, bytes) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMalloc failed (fma)\n");
+        cudaFree(device_x);
+        cudaFree(device_y);
+        cudaFree(device_z);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    if (cudaMemcpy(device_x, floats_x.data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess ||
+        cudaMemcpy(device_y, floats_y.data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess ||
+        cudaMemcpy(device_z, floats_z.data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to device failed (fma)\n");
+        cudaFree(device_x);
+        cudaFree(device_y);
+        cudaFree(device_z);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    run_off(device_x, device_y, device_z, device_off, n);
+    const cudaError_t off_error = cudaDeviceSynchronize();
+    run_on(device_x, device_y, device_z, device_on, n);
+    const cudaError_t on_error = cudaDeviceSynchronize();
+    if (off_error != cudaSuccess || on_error != cudaSuccess) {
+        std::fprintf(stderr, "kernel failed (fma): %s\n",
+                     cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+        cudaFree(device_x);
+        cudaFree(device_y);
+        cudaFree(device_z);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    off->resize(xs.size());
+    on->resize(xs.size());
+    if (cudaMemcpy(off->data(), device_off, bytes, cudaMemcpyDeviceToHost) != cudaSuccess ||
+        cudaMemcpy(on->data(), device_on, bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to host failed (fma)\n");
+        cudaFree(device_x);
+        cudaFree(device_y);
+        cudaFree(device_z);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    cudaFree(device_x);
+    cudaFree(device_y);
+    cudaFree(device_z);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    return true;
+}
+
+struct TripleStats {
+    long long points = 0;
+    long long mismatches = 0;
+    long long host_mismatches = 0;
+    unsigned max_delta = 0;
+    std::uint32_t worst_x = 0;
+    std::uint32_t worst_y = 0;
+    std::uint32_t worst_z = 0;
+    std::uint32_t worst_off = 0;
+    std::uint32_t worst_on = 0;
+};
+
+void account_triple(TripleStats* stats, std::uint32_t x_bits, std::uint32_t y_bits,
+                    std::uint32_t z_bits, std::uint32_t off_bits, std::uint32_t on_bits) {
+    ++stats->points;
+    if (off_bits == on_bits) {
+        return;
+    }
+    ++stats->mismatches;
+    if (!is_nan_bits(off_bits) && !is_nan_bits(on_bits)) {
+        const unsigned delta = ulp_distance(bit_pattern_to_float(off_bits),
+                                            bit_pattern_to_float(on_bits));
+        if (delta > stats->max_delta) {
+            stats->max_delta = delta;
+            stats->worst_x = x_bits;
+            stats->worst_y = y_bits;
+            stats->worst_z = z_bits;
+            stats->worst_off = off_bits;
+            stats->worst_on = on_bits;
+        }
+    }
+}
+
+bool check_fma(const std::string& directory, const char* name, int bound,
+               float (*evaluate)(float, float, float), TripleRun run_off, TripleRun run_on) {
+    ulpgrad_reference::File file;
+    std::string error;
+    const std::string path = directory + "/" + name + ".csv";
+    if (!ulpgrad_reference::read(path, &file, &error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return false;
+    }
+    if (file.arity != 3 || file.outputs != 1) {
+        std::fprintf(stderr, "error: %s declares arity %d and %d outputs, %s is 3 and 1\n",
+                     path.c_str(), file.arity, file.outputs, name);
+        return false;
+    }
+    const int n = static_cast<int>(file.rows());
+    std::vector<std::uint32_t> xs(file.rows());
+    std::vector<std::uint32_t> ys(file.rows());
+    std::vector<std::uint32_t> zs(file.rows());
+    for (std::size_t row = 0; row < file.rows(); ++row) {
+        xs[row] = file.input(row, 0);
+        ys[row] = file.input(row, 1);
+        zs[row] = file.input(row, 2);
+    }
+    std::vector<float> off;
+    std::vector<float> on;
+    if (!run_triple_both(xs, ys, zs, run_off, run_on, &off, &on)) {
+        return false;
+    }
+    TripleStats golden;
+    long long bound_failures = 0;
+    unsigned bound_ulp = 0;
+    std::uint32_t bound_worst_x = 0;
+    std::uint32_t bound_worst_y = 0;
+    std::uint32_t bound_worst_z = 0;
+    for (int row = 0; row < n; ++row) {
+        const std::uint32_t off_bits = float_to_bit_pattern(off[static_cast<std::size_t>(row)]);
+        const std::uint32_t on_bits = float_to_bit_pattern(on[static_cast<std::size_t>(row)]);
+        account_triple(&golden, xs[static_cast<std::size_t>(row)],
+                       ys[static_cast<std::size_t>(row)], zs[static_cast<std::size_t>(row)],
+                       off_bits, on_bits);
+        const float host = evaluate(bit_pattern_to_float(xs[static_cast<std::size_t>(row)]),
+                                    bit_pattern_to_float(ys[static_cast<std::size_t>(row)]),
+                                    bit_pattern_to_float(zs[static_cast<std::size_t>(row)]));
+        if (float_to_bit_pattern(host) != on_bits) {
+            ++golden.host_mismatches;
+        }
+        const std::uint32_t expected = file.output(static_cast<std::size_t>(row), 0);
+        const bool argument_is_nan = is_nan_bits(xs[static_cast<std::size_t>(row)]) ||
+                                     is_nan_bits(ys[static_cast<std::size_t>(row)]) ||
+                                     is_nan_bits(zs[static_cast<std::size_t>(row)]);
+        if (argument_is_nan || is_nan_bits(expected)) {
+            if (on_bits != expected) {
+                ++bound_failures;
+            }
+            continue;
+        }
+        const unsigned distance = ulp_distance(bit_pattern_to_float(on_bits),
+                                               bit_pattern_to_float(expected));
+        if (distance > bound_ulp) {
+            bound_ulp = distance;
+            bound_worst_x = xs[static_cast<std::size_t>(row)];
+            bound_worst_y = ys[static_cast<std::size_t>(row)];
+            bound_worst_z = zs[static_cast<std::size_t>(row)];
+        }
+        if (distance > static_cast<unsigned>(bound)) {
+            ++bound_failures;
+        }
+    }
+
+    std::printf("\n== %s: golden triples (%d points) and the reduced ternary subnormal grid\n",
+                name, n);
+    std::printf("%-10s %9s %9s %9s %6s %8s %8s  worst x=0x%08X y=0x%08X z=0x%08X\n", "function",
+                "points", "off!=on", "host!=on", "bound", "max_ulp", "fails", bound_worst_x,
+                bound_worst_y, bound_worst_z);
+    std::printf("%-10s %9lld %9lld %9lld %6s %8u %8lld  x=0x%08X y=0x%08X z=0x%08X\n", name,
+                golden.points, golden.mismatches, golden.host_mismatches,
+                bound_failures == 0 ? "ok" : "FAIL", bound_ulp, bound_failures, bound_worst_x,
+                bound_worst_y, bound_worst_z);
+    if (golden.mismatches != 0) {
+        std::printf("    example x=0x%08X y=0x%08X z=0x%08X off=0x%08X on=0x%08X delta=%u\n",
+                    golden.worst_x, golden.worst_y, golden.worst_z, golden.worst_off,
+                    golden.worst_on, golden.max_delta);
+    }
+
+    struct CompanionPair {
+        std::uint32_t first;
+        std::uint32_t second;
+    };
+    const CompanionPair companions[] = {
+        {0x00000000u, 0x00000000u},  // 0, 0
+        {0x3F800000u, 0x00000000u},  // +1, 0
+        {0xBF800000u, 0x00000000u},  // -1, 0
+        {0x3F800000u, 0x3F800000u},  // +1, +1
+        {0xBF800000u, 0x3F800000u},  // -1, +1
+        {0x00000001u, 0x3F800000u},  // +min subnormal, +1
+        {0x80000001u, 0x3F800000u},  // -min subnormal, +1
+        {0x7F7FFFFFu, 0x7F7FFFFFu},  // +max finite, +max finite
+        {0xFF7FFFFFu, 0xFF7FFFFFu},  // -max finite, -max finite
+        {0x7F800000u, 0x3F800000u},  // +inf, +1
+        {0xFF800000u, 0xBF800000u},  // -inf, -1
+        {0x7FC00001u, 0x3F800000u},  // NaN payload, +1
+        {0x3FC00000u, 0xC0000000u},  // sample: 1.5, -2.0
+        {0x00800000u, 0x3F000000u},  // sample: min normal, 0.5
+    };
+    constexpr int kCompanionCount = static_cast<int>(sizeof companions / sizeof companions[0]);
+    constexpr int kChunk = 1 << 21;
+    const std::size_t kPositive = 0x007FFFFFu;
+    const std::size_t kSubnormalCount = 2 * kPositive + 2;
+    TripleStats sweep;
+    std::vector<std::uint32_t> moving;
+    std::vector<std::uint32_t> xs_chunk;
+    std::vector<std::uint32_t> ys_chunk;
+    std::vector<std::uint32_t> zs_chunk;
+    moving.reserve(kChunk);
+    xs_chunk.reserve(kChunk);
+    ys_chunk.reserve(kChunk);
+    zs_chunk.reserve(kChunk);
+    std::size_t index = 0;
+    int chunks = 0;
+    while (index < kSubnormalCount) {
+        moving.clear();
+        while (index < kSubnormalCount &&
+               static_cast<int>(moving.size()) < kChunk) {
+            const std::size_t k = index++;
+            std::uint32_t bits = 0u;
+            if (k < kPositive) {
+                bits = static_cast<std::uint32_t>(k + 1);
+            } else if (k < 2 * kPositive) {
+                bits = 0x80000000u | static_cast<std::uint32_t>(k - kPositive + 1);
+            } else if (k == 2 * kPositive) {
+                bits = 0x00000000u;
+            } else {
+                bits = 0x80000000u;
+            }
+            moving.push_back(bits);
+        }
+        const int count = static_cast<int>(moving.size());
+        xs_chunk.resize(static_cast<std::size_t>(count));
+        ys_chunk.resize(static_cast<std::size_t>(count));
+        zs_chunk.resize(static_cast<std::size_t>(count));
+        for (int position = 0; position < 3; ++position) {
+            for (int c = 0; c < kCompanionCount; ++c) {
+                const std::uint32_t first = companions[c].first;
+                const std::uint32_t second = companions[c].second;
+                for (int i = 0; i < count; ++i) {
+                    const std::uint32_t value = moving[static_cast<std::size_t>(i)];
+                    if (position == 0) {
+                        xs_chunk[static_cast<std::size_t>(i)] = value;
+                        ys_chunk[static_cast<std::size_t>(i)] = first;
+                        zs_chunk[static_cast<std::size_t>(i)] = second;
+                    } else if (position == 1) {
+                        xs_chunk[static_cast<std::size_t>(i)] = first;
+                        ys_chunk[static_cast<std::size_t>(i)] = value;
+                        zs_chunk[static_cast<std::size_t>(i)] = second;
+                    } else {
+                        xs_chunk[static_cast<std::size_t>(i)] = first;
+                        ys_chunk[static_cast<std::size_t>(i)] = second;
+                        zs_chunk[static_cast<std::size_t>(i)] = value;
+                    }
+                }
+                if (!run_triple_both(xs_chunk, ys_chunk, zs_chunk, run_off, run_on, &off, &on)) {
+                    return false;
+                }
+                for (int i = 0; i < count; ++i) {
+                    account_triple(&sweep, xs_chunk[static_cast<std::size_t>(i)],
+                                   ys_chunk[static_cast<std::size_t>(i)],
+                                   zs_chunk[static_cast<std::size_t>(i)],
+                                   float_to_bit_pattern(off[static_cast<std::size_t>(i)]),
+                                   float_to_bit_pattern(on[static_cast<std::size_t>(i)]));
+                }
+            }
+        }
+        ++chunks;
+    }
+    std::printf("%-10s %9lld %9lld %9s %9s %8u  x=0x%08X y=0x%08X z=0x%08X\n", "grid",
+                sweep.points, sweep.mismatches, "", "", sweep.max_delta, sweep.worst_x,
+                sweep.worst_y, sweep.worst_z);
+    if (sweep.mismatches != 0) {
+        std::printf("    example x=0x%08X y=0x%08X z=0x%08X off=0x%08X on=0x%08X delta=%u\n",
+                    sweep.worst_x, sweep.worst_y, sweep.worst_z, sweep.worst_off,
+                    sweep.worst_on, sweep.max_delta);
+    }
+    const bool ok = golden.mismatches == 0 && golden.host_mismatches == 0 &&
+                    sweep.mismatches == 0 && bound_failures == 0;
+    std::printf("%s: %s golden %lld mismatches, grid %lld mismatches, %lld bound failures\n",
+                ok ? "PASS" : "FAIL", name, golden.mismatches, sweep.mismatches, bound_failures);
+    (void)chunks;
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -760,15 +1065,18 @@ int main(int argc, char** argv) {
     const bool remainder_ok = check_pair(
         directory, {"remainder", ulpgrad::remainder_max_ulp, &ulpgrad::remainder,
                     &run_ftz_off_remainder, &run_ftz_on_remainder});
+    const bool fma_ok = check_fma(directory, "fma", ulpgrad::fma_max_ulp, &ulpgrad::fma,
+                                  &run_ftz_off_fma, &run_ftz_on_fma);
 
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
-                "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s\n",
+                "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s, "
+                "fma %s\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
                 atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL",
-                fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL");
+                fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL", fma_ok ? "ok" : "FAIL");
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
                       total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok && fmod_ok &&
-                      remainder_ok;
+                      remainder_ok && fma_ok;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

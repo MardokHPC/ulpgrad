@@ -307,6 +307,26 @@ and `remainder`: golden pairs plus 201,326,592 companion pairs each, 0 mismatche
 `remainder` bound 0); 0 host/device differences; every `max_ulp` within the declared bound under the
 flag. No mismatch on the golden sample, the subnormal sweep or any pair block.
 
+## M13 L5: fma
+
+The check covers thirty-four functions and thirty-five outputs since M13 L5. `fma` joins the golden
+sample on its 12,468-point three-argument file and gets a reduced ternary grid because a full
+three-dimensional subnormal sweep is infeasible: every float32 subnormal pattern (both signs, plus
+`±0`: 16,777,216 patterns) is placed in each of `x`, `y` and `z` in turn, and the other two arguments
+take 14 fixed companion pairs — `(0,0)`, `(+1,0)`, `(-1,0)`, `(+1,+1)`, `(-1,+1)`,
+`(+min_subnormal,+1)`, `(-min_subnormal,+1)`, `(+max_finite,+max_finite)`,
+`(-max_finite,-max_finite)`, `(+inf,+1)`, `(-inf,-1)`, `(NaN payload,+1)`, and two normal samples
+`(1.5,-2.0)` and `(min_normal,0.5)` — so the grid is `16,777,216 × 3 × 14 = 704,643,072` points. On
+Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0
+mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight one-argument
+golden files — 258,833 points — and 0 on the 16,777,216 unary subnormal arguments; the five
+two-argument blocks remain 0 mismatches on their 201,326,592 companion pairs each; `fma` golden
+12,468 points and grid 704,643,072 points, 0 mismatches, 0 host/device differences, max_ulp 0
+(bound 0). The fast path runs `ULPGRAD_FMA` only when `x`, `y` and `z` are normal, the product
+exponent range keeps the product normal, and the result is finite normal; subnormal operands or
+results, zero and infinite results and cancellations take the exact integer path, so no subnormal
+passes through `fma.rn.ftz.f32`.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -414,25 +434,29 @@ puts back only the flush, as `icpx -v` shows `-fdenormal-fp-math` alone.
 ### Measured result, default flags
 
 Run on 2026-12-17 inside the container above (WSL2 Docker, Ubuntu 24.04.4 LTS,
-icpx 2026.0.0, CMake 3.28.3, Ninja 1.11.1, Python 3.12.3; the GitHub Actions run
-is pending a public push). Under the default flags `ctest` passes **9 of 23**
-targets and fails **14**; the list below is the target and the first failure the
-suite prints. This is what the probe and this table document; the CI gate does
-not run this configuration.
+icpx 2026.0.0, CMake 3.28.3, Ninja 1.11.1, Python 3.12.3). Under the default flags
+`ctest` passes **9 of 28** targets and fails **19**; the list below is the target and
+the first failure the suite prints. This is what the probe and this table document;
+the CI gate does not run this configuration.
 
 | ctest target | result | measured failure |
 |---|---|---|
 | `test_exp` | fail | `expm1` 2 ULP against 1 at `0x3EC12223` (0.37721357) |
 | `test_erf` | fail | `erfc` 63 ULP against 3 at `0x410D046E` (8.81358147); tail test fails at `x = 9.19454956` on `EXPECT_GT(value, 0.0f)` (prints actual 0 vs 0) |
 | `test_log` | fail | `log` 2 ULP against 1 at `0x3F83592B`; `log2` 2 ULP against 1 at `0x3F6C8E5F`; `log1p` 2 ULP against 1 at `0x3F0CCD3B`; `Log2.PowersOfTwoAreExactlyRepresentable` fails |
-| `test_rsqrt` | fail | subnormal sweep worst 545,259,513 ULP against 1 at `0x007FFFF1` |
+| `test_rsqrt` | fail | subnormal sweep worst 545,259,513 ULP against 1 at `0x7FFFF1` |
+| `test_roots` | fail | `sqrt` subnormal sweep 536,870,897 ULP against 0 at `0x7FFFF1`; `cbrt` bucket `[16, 32)` 1 ULP against 0 |
+| `test_hyperbolic` | fail | `cosh` bucket `[8, 16)` 1 ULP against 0 |
+| `test_inverse_hyperbolic` | fail | `asinh` 3 ULP against 2 at `0x3EC16F68` (0.37780309) |
 | `test_trig` | fail | `sin` 137,639,268 ULP against 1 at `0x47CD246F` (105032.8671875); `cos` 2,090,645,918 ULP against 1 at `0x4B4EE8BB` (13559995) |
-| `test_inverse_trig` | fail | `atan2` 3 ULP against 2 at `0x5908BB79 0x59984B8A` |
-| `test_hypot` | fail | subnormal pairs, first failure 5,798 ULP against 2; `TheIntermediateNeverOverflowsNorUnderflows` fails |
+| `test_inverse_trig` | fail | `atan` bucket `[4, 8)` 1 ULP against 0 |
+| `test_hypot` | fail | `hypot(0x7FFFFF, 0x7FFFFF)` returned `0xB504F2`, 11,863,282 ULP against 2 |
 | `test_pow` | fail | reciprocal 16,777,215 ULP against 1; binade square fails from 512 ULP against 1 |
+| `test_remainder` | fail | `fmod` random binary64-oracle pairs diverge under the fast model, first `x=0x758154AE y=0xBB9435` (6,747,978 vs 0) |
+| `test_fma` | fail | `fma` golden 11,311 of 11,619 exact, max 422 ULP against 0 at `0xB8B6505 0x53A80FEE 0x9FB72F38` |
 | `test_gelu` | fail | `gelu_tanh` 141 ULP against 4 at `0xC11567B4` (-9.33781815) |
 | `test_sigmoid_silu` | fail | `sigmoid` bucket `[2, 4)` 2 ULP against 1; `silu` passes |
-| `test_special_cases` | fail | 2 of 49 tests: `Rsqrt.SubnormalArgumentIsRenormalisedNotFlushed`, `Erfc.ZeroThresholdAndSubnormalOnsetAreExactOnBothSides` |
+| `test_special_cases` | fail | 5 of 64 tests: `Rsqrt.SubnormalArgumentIsRenormalisedNotFlushed`, `Erfc.ZeroThresholdAndSubnormalOnsetAreExactOnBothSides`, `Sqrt.ExactSquaresAndSubnormalArguments`, `Log10.SubnormalArgumentsStayFiniteAndTight`, `Cbrt.ZerosInfinitiesSubnormalsAndOddness` |
 | `test_fp64_bits` | fail | `Fp64Bits.ScaleByPow2IsExactWhereTheResultIsNormal` |
 | `test_fp64_exp` | fail | `Fp64Exp.ResultsInTheSubnormalBandArePositiveSubnormals` |
 | `test_fp64_log` | fail | `fp64::log` 2 ULP against 1 at `0x3FF5FF25857DF1D1` (1.37479164); subnormal reduction fails |
@@ -444,8 +468,8 @@ The 9 passing targets are `test_config`, `test_bits`, `test_tanh`,
 ### The CI gate: -fp-model=precise
 
 Configured exactly as the `oneapi` job does, with
-`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **23 of 23** targets in the
-same container (measured 2026-12-17). Warnings remain fatal: the compile line
+`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **28 of 28** targets in the
+same container (measured 2026-12-17, 0.48 s). Warnings remain fatal: the compile line
 carries `-fp-model=precise` before `-std=c++17 -Wall -Wextra -Wpedantic -Werror`,
 and the project targets build clean. No bound in `tables.h` or
 `data/error-bounds*.json` was changed.
@@ -456,13 +480,13 @@ With
 `-DCMAKE_CXX_FLAGS="-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign"`
 the probe reports `mxcsr=0x00009fc0 ftz=1 daz=1` and `icpx -v` shows only
 `-fdenormal-fp-math=preserve-sign,preserve-sign` added to the precise flags.
-`ctest` passes **14 of 23** targets and fails **9**: `test_erf`, `test_log`,
-`test_rsqrt`, `test_hypot`, `test_pow`, `test_special_cases`, `test_fp64_bits`,
-`test_fp64_exp` and `test_fp64_log`. Every golden bound test passes; the 9
-failures are the subnormal-specific tests whose own `ldexp`, `1/x`, casts and
-comparisons run under DAZ/FTZ. The run is not a clean suite, and it is not the
-CI gate; it is recorded because it separates the flush from the rest of the
-fast model.
+`ctest` passes **16 of 28** targets and fails **12**: `test_erf`, `test_log`,
+`test_rsqrt`, `test_roots`, `test_hypot`, `test_pow`, `test_remainder`,
+`test_fma`, `test_special_cases`, `test_fp64_bits`, `test_fp64_exp` and
+`test_fp64_log`. Every golden bound test passes; the 12 failures are the
+subnormal-specific tests whose own `ldexp`, `1/x`, casts and comparisons run under
+DAZ/FTZ. The run is not a clean suite, and it is not the CI gate; it is recorded
+because it separates the flush from the rest of the fast model.
 
 ### SYCL
 
@@ -474,7 +498,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 334,916 points; the sweep
+- **The sample, not the domain.** The golden sample is 347,384 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
