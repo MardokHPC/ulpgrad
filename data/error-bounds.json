@@ -400,6 +400,32 @@
       ]
     },
     {
+      "name": "fmod",
+      "output": 0,
+      "arity": 2,
+      "outputs": 1,
+      "reference": "exact fractions.Fraction arithmetic from the float32 inputs, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 15444,
+      "measured_points": 15369,
+      "nan_inputs": 51,
+      "nan_outputs": 24,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000 0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 5257, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 718, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 760, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 448, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 451, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 454, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 455, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 6826, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"}
+      ]
+    },
+    {
       "name": "gelu_tanh",
       "output": 0,
       "arity": 1,
@@ -579,6 +605,32 @@
         {"range": "[16, 32)", "max_ulp": 0, "points": 318, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
         {"range": "[32, 64)", "max_ulp": 0, "points": 184, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
         {"range": "[64, inf)", "max_ulp": 1, "points": 6487, "exactly_rounded_pct": 99.94, "worst_input": "0x3F000000 0x43160000"}
+      ]
+    },
+    {
+      "name": "remainder",
+      "output": 0,
+      "arity": 2,
+      "outputs": 1,
+      "reference": "exact fractions.Fraction arithmetic from the float32 inputs, nearest-even integer quotient, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 15444,
+      "measured_points": 15369,
+      "nan_inputs": 51,
+      "nan_outputs": 24,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000 0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 5257, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 718, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 760, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 448, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 451, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 454, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 455, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 6826, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"}
       ]
     },
     {

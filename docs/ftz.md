@@ -294,6 +294,19 @@ patterns, so `y` in `[1, 8)` and every result are normal; the polynomial `q`, `q
 and the quotient are all normal or zero, and the final `2^k` scaling is an exponent-field move.
 No mismatch on the golden sample or the subnormal sweep.
 
+## M13 L4: fmod and remainder
+
+The check covers thirty-three functions and thirty-four outputs since M13 L4. `fmod` and `remainder`
+join the pair blocks: they are integer arithmetic on the significand and exponent bits with no fp32
+operation at all, so the two compilations agree by construction and the measured rows are all zeros.
+On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`):
+0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight
+one-argument golden files — 258,833 points — and 0 on the 16,777,216 subnormal arguments of the
+unary sweep; the five two-argument functions keep their own blocks (`atan2`, `hypot`, `pow`, `fmod`
+and `remainder`: golden pairs plus 201,326,592 companion pairs each, 0 mismatches; `fmod` and
+`remainder` bound 0); 0 host/device differences; every `max_ulp` within the declared bound under the
+flag. No mismatch on the golden sample, the subnormal sweep or any pair block.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -461,7 +474,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 304,028 points; the sweep
+- **The sample, not the domain.** The golden sample is 334,916 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.

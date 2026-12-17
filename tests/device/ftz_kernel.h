@@ -18,6 +18,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -95,6 +96,20 @@ __global__ void apply_pow(const float* base_in, const float* exponent_in, float*
     }
 }
 
+__global__ void apply_fmod(const float* x_in, const float* y_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::fmod(x_in[i], y_in[i]);
+    }
+}
+
+__global__ void apply_remainder(const float* x_in, const float* y_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::remainder(x_in[i], y_in[i]);
+    }
+}
+
 }  // namespace
 
 void FTZ_RUN(const float* x, float* y, int n) {
@@ -111,4 +126,12 @@ void FTZ_RUN_HYPOT(const float* y_in, const float* x_in, float* out, int n) {
 
 void FTZ_RUN_POW(const float* base_in, const float* exponent_in, float* out, int n) {
     apply_pow<<<(n + 255) / 256, 256>>>(base_in, exponent_in, out, n);
+}
+
+void FTZ_RUN_FMOD(const float* x_in, const float* y_in, float* out, int n) {
+    apply_fmod<<<(n + 255) / 256, 256>>>(x_in, y_in, out, n);
+}
+
+void FTZ_RUN_REMAINDER(const float* x_in, const float* y_in, float* out, int n) {
+    apply_remainder<<<(n + 255) / 256, 256>>>(x_in, y_in, out, n);
 }

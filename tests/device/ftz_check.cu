@@ -13,12 +13,12 @@
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
 // columns are counts, not a partition. The 28 one-argument functions run on the
-// union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot and pow run
-// on their own two-argument blocks below, because the union sample carries one
-// argument. The bound is checked only against the file that belongs to the
-// function, once per output, because `sincos` is a claim about two numbers and
-// one combined row would hide half of it. Then every subnormal argument is
-// tried, both signs, because the golden sample holds hundreds, not all 16.7
+// union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot, pow, fmod
+// and remainder run on their own two-argument blocks below, because the union
+// sample carries one argument. The bound is checked only against the file that
+// belongs to the function, once per output, because `sincos` is a claim about two
+// numbers and one combined row would hide half of it. Then every subnormal argument
+// is tried, both signs, because the golden sample holds hundreds, not all 16.7
 // million.
 //
 // Exit code 0 only when the two variants agree on every point and every function
@@ -37,6 +37,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -62,6 +63,10 @@ void run_ftz_off_hypot(const float* y_in, const float* x_in, float* out, int n);
 void run_ftz_on_hypot(const float* y_in, const float* x_in, float* out, int n);
 void run_ftz_off_pow(const float* base_in, const float* exponent_in, float* out, int n);
 void run_ftz_on_pow(const float* base_in, const float* exponent_in, float* out, int n);
+void run_ftz_off_fmod(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_on_fmod(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_off_remainder(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_on_remainder(const float* x_in, const float* y_in, float* out, int n);
 
 namespace {
 
@@ -750,13 +755,20 @@ int main(int argc, char** argv) {
                                                  &run_ftz_off_hypot, &run_ftz_on_hypot});
     const bool pow_ok = check_pair(directory, {"pow", ulpgrad::pow_max_ulp, &ulpgrad::pow,
                                                &run_ftz_off_pow, &run_ftz_on_pow});
+    const bool fmod_ok = check_pair(directory, {"fmod", ulpgrad::fmod_max_ulp, &ulpgrad::fmod,
+                                                &run_ftz_off_fmod, &run_ftz_on_fmod});
+    const bool remainder_ok = check_pair(
+        directory, {"remainder", ulpgrad::remainder_max_ulp, &ulpgrad::remainder,
+                    &run_ftz_off_remainder, &run_ftz_on_remainder});
 
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
-                "%d points outside the bound, atan2 %s, hypot %s, pow %s\n",
+                "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
-                atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL");
+                atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL",
+                fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL");
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
-                      total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok;
+                      total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok && fmod_ok &&
+                      remainder_ok;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

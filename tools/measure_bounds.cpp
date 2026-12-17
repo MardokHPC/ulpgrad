@@ -40,6 +40,7 @@
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/pow.h"
+#include "ulpgrad/remainder.h"
 #include "ulpgrad/roots.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
@@ -84,6 +85,7 @@ constexpr struct {
     {"exp", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp(in[0]); }},
     {"exp2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp2(in[0]); }},
     {"expm1", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::expm1(in[0]); }},
+    {"fmod", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::fmod(in[0], in[1]); }},
     {"gelu_tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::gelu_tanh(in[0]); }},
     {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); }},
     {"log", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log(in[0]); }},
@@ -91,6 +93,7 @@ constexpr struct {
     {"log1p", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log1p(in[0]); }},
     {"log2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log2(in[0]); }},
     {"pow", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::pow(in[0], in[1]); }},
+    {"remainder", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::remainder(in[0], in[1]); }},
     {"rsqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::rsqrt(in[0]); }},
     {"sigmoid", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sigmoid(in[0]); }},
     {"silu", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::silu(in[0]); }},

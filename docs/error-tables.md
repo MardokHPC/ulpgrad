@@ -10,12 +10,12 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE |
+| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/fmod.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/remainder.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE; `fmod` and `remainder` use exact `fractions.Fraction` arithmetic from the float32 bits, direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_roots.cpp`, `tests/test_hyperbolic.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_inverse_hyperbolic.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_roots.cpp`, `tests/test_hyperbolic.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_inverse_hyperbolic.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_remainder.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -547,6 +547,40 @@ does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.
 
+## `fmod`
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,444 |
+| points carrying a ULP distance | 15,369 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 24 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | exact fractions.Fraction arithmetic from the float32 inputs, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000 0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 5,257 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 718 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 760 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 448 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 451 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 454 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 455 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 6,826 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
 ## `gelu_tanh`
 
 | metric | value |
@@ -781,6 +815,40 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 6,487 | 1 | 1 | 1 | 99.94 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `remainder`
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,444 |
+| points carrying a ULP distance | 15,369 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 24 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | exact fractions.Fraction arithmetic from the float32 inputs, nearest-even integer quotient, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000 0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 5,257 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 718 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 760 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 448 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 451 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 454 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 455 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 6,826 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.

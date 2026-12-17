@@ -242,6 +242,24 @@ order 1). One Newton step then runs in residual form: `q2 = fma(q, q, 0)`,
 `cbrt(±0) = ±0`, `cbrt(±inf) = ±inf`, a NaN keeps its payload and the sign is applied on the bits.
 The worst point is `0xC0E65E66` (`-7.19902325`), in `[4, 8)`.
 
+## `fmod`, `remainder`
+
+`fmod` and `remainder` are 0 ULP: both are exact, 100 % exactly rounded on the sample. They never
+evaluate a floating-point operation at all: the sign, exponent and significand are read from the bit
+patterns, the significand is renormalised to 24 bits in `[2^23, 2^24)` (subnormals included, with
+integer shifts), and the remainder is formed by integer long division on
+`(significand_x << (e_x - e_y)) / significand_y`, with the quotient parity tracked for the tie. The
+result is assembled back into a float32 pattern on the bits, so no operand, intermediate or result
+ever reaches an FTZ-flushed fp32 instruction; the quotient is `floor` for `fmod` (nonnegative remainder
+magnitude) and the nearest integer with ties to even for `remainder` (compare `2*remainder` with the
+divisor; when equal, the floor quotient's parity picks the side), so `|fmod| < |y|` and
+`|remainder| <= |y|/2`. `fmod` keeps the sign of `x`; `remainder` keeps it on a zero result, while a
+nonzero remainder has the sign of `x - n*y`. The shared special table
+runs first on the bits: a NaN keeps its payload, first argument first; `y = ±0` or `x = ±inf` returns
+the canonical quiet NaN; `y = ±inf` returns `x`; `x = ±0` returns `±0`. The two-argument golden files
+have 15,444 points each: 15,369 measured, 51 NaN inputs and 24 domain-NaN outputs bit for bit, all
+eight buckets populated and every point exact.
+
 ## `pow`
 
 `pow` is 1 ULP and is the only function whose internal arithmetic is binary64. The reason is the
@@ -271,5 +289,5 @@ just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add u
 near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
 1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
 just above one), `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP) and `cbrt` at `0xC0E65E66`
-(`-7.19902325`, 1 ULP). `sqrt` has no worst input because every measured point is exact. No bucket
-grows with the argument.
+(`-7.19902325`, 1 ULP). `sqrt`, `fmod` and `remainder` have no worst input because every measured
+point is exact. No bucket grows with the argument.

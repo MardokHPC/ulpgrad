@@ -283,6 +283,24 @@ constexpr ErrorBound expm1_error_bounds[] = {
 
 constexpr int expm1_error_bounds_count = 8;
 
+// Declared bound for fmod, 15,369 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int fmod_max_ulp = 0;
+
+constexpr ErrorBound fmod_error_bounds[] = {
+    {"[0, 1)", 0, 5257LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 718LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 760LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 448LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 451LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 454LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 455LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 6826LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int fmod_error_bounds_count = 8;
+
 // Declared bound for gelu_tanh, 9,157 points, 78.70% exactly rounded in the worst measurement.
 //   MSVC 35229: 4 ulp
 //   GCC 15.2.0: 4 ulp
@@ -408,6 +426,24 @@ constexpr ErrorBound pow_error_bounds[] = {
 };
 
 constexpr int pow_error_bounds_count = 8;
+
+// Declared bound for remainder, 15,369 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int remainder_max_ulp = 0;
+
+constexpr ErrorBound remainder_error_bounds[] = {
+    {"[0, 1)", 0, 5257LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 718LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 760LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 448LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 451LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 454LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 455LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 6826LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int remainder_error_bounds_count = 8;
 
 // Declared bound for rsqrt, 7,829 points, 88.22% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp

@@ -7,6 +7,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
@@ -55,6 +56,9 @@ static_assert(noexcept(ulpgrad::acos(1.0f)), "acos cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::atan2(1.0f, 1.0f)), "atan2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::hypot(1.0f, 1.0f)), "hypot cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::pow(1.0f, 1.0f)), "pow cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fmod(1.0f, 1.0f)), "fmod cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::remainder(1.0f, 1.0f)),
+              "remainder cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::sqrt(1.0f)), "sqrt cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::log10(1.0f)), "log10 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atan(1.0f)), "atan cannot fail, so it cannot throw");
@@ -130,6 +134,10 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::acosh(from_bits(bits)), bits);
         expect_bits(ulpgrad::atanh(from_bits(bits)), bits);
         expect_bits(ulpgrad::cbrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fmod(from_bits(bits), 1.0f), bits);
+        expect_bits(ulpgrad::fmod(1.0f, from_bits(bits)), bits);
+        expect_bits(ulpgrad::remainder(from_bits(bits), 1.0f), bits);
+        expect_bits(ulpgrad::remainder(1.0f, from_bits(bits)), bits);
     }
 }
 
@@ -1097,4 +1105,42 @@ TEST(Cbrt, ZerosInfinitiesSubnormalsAndOddness) {
         EXPECT_NE(bits_of(ulpgrad::cbrt(x)) & 0x7F800000u, 0u)
             << "a subnormal input has a normal cube root";
     }
+}
+
+// ----------------------------------------------------------------------------- //
+// fmod and remainder
+// ----------------------------------------------------------------------------- //
+
+TEST(Fmod, ZerosInfinitiesSubnormalsAndSign) {
+    expect_bits(ulpgrad::fmod(0.0f, 2.0f), kPosZero);
+    expect_bits(ulpgrad::fmod(from_bits(kNegZero), 2.0f), kNegZero);
+    expect_bits(ulpgrad::fmod(1.0f, 0.0f), kQuietNan);
+    expect_bits(ulpgrad::fmod(1.0f, from_bits(kNegZero)), kQuietNan);
+    expect_bits(ulpgrad::fmod(from_bits(kPosInf), 2.0f), kQuietNan);
+    expect_bits(ulpgrad::fmod(from_bits(kNegInf), 2.0f), kQuietNan);
+    expect_bits(ulpgrad::fmod(3.0f, from_bits(kPosInf)), 0x40400000u);
+    expect_bits(ulpgrad::fmod(from_bits(0xBF800000u), from_bits(kNegInf)), bits_of(-1.0f));
+    expect_bits(ulpgrad::fmod(-6.0f, 2.0f), kNegZero);
+    expect_bits(ulpgrad::fmod(3.0f, -2.0f), kOne);
+    expect_bits(ulpgrad::fmod(-3.0f, 2.0f), bits_of(-1.0f));
+    expect_bits(ulpgrad::fmod(1.0f, from_bits(0x00000003u)), 0x00000002u);
+    expect_bits(ulpgrad::fmod(from_bits(kMinSubnormal), from_bits(0x00000003u)),
+                kMinSubnormal);
+}
+
+TEST(Remainder, TiesSignsSubnormalsAndSpecialTable) {
+    expect_bits(ulpgrad::remainder(0.0f, 2.0f), kPosZero);
+    expect_bits(ulpgrad::remainder(from_bits(kNegZero), 2.0f), kNegZero);
+    expect_bits(ulpgrad::remainder(1.0f, 0.0f), kQuietNan);
+    expect_bits(ulpgrad::remainder(from_bits(kPosInf), 2.0f), kQuietNan);
+    expect_bits(ulpgrad::remainder(3.0f, from_bits(kNegInf)), 0x40400000u);
+    expect_bits(ulpgrad::remainder(3.0f, 2.0f), bits_of(-1.0f));
+    expect_bits(ulpgrad::remainder(5.0f, 2.0f), kOne);
+    expect_bits(ulpgrad::remainder(-5.0f, 2.0f), bits_of(-1.0f));
+    expect_bits(ulpgrad::remainder(1.0f, 2.0f), kOne);
+    expect_bits(ulpgrad::remainder(-4.0f, 2.0f), kNegZero);
+    expect_bits(ulpgrad::remainder(1.0f, from_bits(0x00000003u)), 0x80000001u);
+    expect_bits(ulpgrad::remainder(-1.0f, from_bits(0x00000003u)), kMinSubnormal);
+    expect_bits(ulpgrad::remainder(from_bits(kMinSubnormal), from_bits(0x00000003u)),
+                kMinSubnormal);
 }

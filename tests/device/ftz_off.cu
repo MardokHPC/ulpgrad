@@ -3,4 +3,6 @@
 #define FTZ_RUN_ATAN2 run_ftz_off_atan2
 #define FTZ_RUN_HYPOT run_ftz_off_hypot
 #define FTZ_RUN_POW run_ftz_off_pow
+#define FTZ_RUN_FMOD run_ftz_off_fmod
+#define FTZ_RUN_REMAINDER run_ftz_off_remainder
 #include "ftz_kernel.h"

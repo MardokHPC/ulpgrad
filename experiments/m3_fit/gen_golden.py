@@ -68,6 +68,7 @@ import math
 import os
 import sys
 import time
+from fractions import Fraction
 
 import mpmath
 import numpy as np
@@ -205,6 +206,41 @@ def ref_cbrt(x):
     sign = -1 if x < 0 else 1
     value = mpmath.cbrt(mpmath.mpf(abs(x)))
     return -value if sign < 0 else value
+
+
+def ref_fmod(x, y):
+    """fmod(x, y) away from the special table: exact Fraction remainder, sign of x."""
+    ax = Fraction(abs(x))
+    ay = Fraction(abs(y))
+    remainder = ax % ay
+    negative = math.copysign(1.0, x) < 0.0
+    if remainder == 0:
+        return -0.0 if negative else 0.0
+    magnitude = float(remainder)
+    return -magnitude if negative else magnitude
+
+
+def ref_remainder(x, y):
+    """remainder(x, y) away from the special table: nearest-even quotient, exact Fraction."""
+    ax = Fraction(abs(x))
+    ay = Fraction(abs(y))
+    quotient = ax / ay
+    floor_quotient = quotient.numerator // quotient.denominator
+    fraction = quotient - floor_quotient
+    half = Fraction(1, 2)
+    if fraction > half:
+        nearest = floor_quotient + 1
+    elif fraction < half:
+        nearest = floor_quotient
+    else:
+        nearest = floor_quotient if floor_quotient % 2 == 0 else floor_quotient + 1
+    signed_magnitude = ax - nearest * ay
+    negative_x = math.copysign(1.0, x) < 0.0
+    if signed_magnitude == 0:
+        return -0.0 if negative_x else 0.0
+    negative = (signed_magnitude < 0) != negative_x
+    magnitude = float(abs(signed_magnitude))
+    return -magnitude if negative else magnitude
 
 
 def ref_gelu_tanh(x):
@@ -1114,6 +1150,156 @@ def cbrt_sample(seed, uniform_dense, uniform_wide, subnormal_points):
         ('borders', cbrt_borders()),
         ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
         ('specials', special_bits()),
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# fmod and remainder
+#
+# Both are exact integer arithmetic on the significands and exponents of the
+# bit patterns, with no rounded fp32 step; the reference uses exact
+# fractions.Fraction on the same inputs, and the special table is shared.
+# --------------------------------------------------------------------------- #
+
+
+def modulo_special_bits(bits_list, rounding):
+    """Shared IEEE special table for fmod and remainder, on the bit patterns."""
+    xb, yb = int(bits_list[0]), int(bits_list[1])
+    xm, ym = xb & 0x7FFFFFFF, yb & 0x7FFFFFFF
+    if xm > 0x7F800000:
+        return [xb]                       # NaN keeps its payload, first argument first
+    if ym > 0x7F800000:
+        return [yb]
+    if ym == 0 or xm == 0x7F800000:
+        return [F32_QNAN]                 # y +-0 or x +-inf
+    if ym == 0x7F800000:
+        return [xb]                       # y +-inf, x finite (zero included)
+    return None
+
+
+def _field_bits(rng, count, lo_field, hi_field):
+    fields = rng.integers(lo_field, hi_field + 1, size=count, dtype=np.uint32)
+    fractions = rng.integers(0, 1 << 23, size=count, dtype=np.uint32).astype(np.uint32)
+    signs = (rng.integers(0, 2, size=count, dtype=np.uint32) << np.uint32(31)).astype(np.uint32)
+    return (((fields << np.uint32(23)) | fractions | signs).astype(np.uint32))
+
+
+def _field_pair_bits(rng, count, x_fields, y_fields):
+    return np.stack([_field_bits(rng, count, x_fields[0], x_fields[1]),
+                     _field_bits(rng, count, y_fields[0], y_fields[1])],
+                    axis=1).astype(np.uint32)
+
+
+def _multiple_pair_bits(rng, count, halves):
+    """Exact integer or half-integer multiples of y: multiples hit zero, halves hit ties."""
+    ey = rng.integers(-80, 81, size=count, dtype=np.int64)
+    top = rng.integers(0, 1 << 15, size=count, dtype=np.uint64)
+    signs = (rng.integers(0, 2, size=(count, 2), dtype=np.uint32) << np.uint32(31)).astype(np.uint32)
+    if halves:
+        factor = rng.integers(0, 128, size=count, dtype=np.uint64) * 2 + 1
+        base_shift = 1
+    else:
+        factor = rng.integers(1, 256, size=count, dtype=np.uint64)
+        base_shift = 0
+    pairs = []
+    for i in range(count):
+        sig_y = int(0x00800000 | (int(top[i]) << 8))
+        product = sig_y * int(factor[i])
+        shift = product.bit_length() - 24
+        sig_x = product >> shift
+        ex = int(ey[i]) + shift - base_shift
+        y_bits = ((int(ey[i]) + 127) << 23) | (sig_y & 0x7FFFFF) | int(signs[i, 1])
+        x_bits = ((ex + 127) << 23) | (sig_x & 0x7FFFFF) | int(signs[i, 0])
+        pairs.append((x_bits, y_bits))
+    return np.array(pairs, dtype=np.uint32)
+
+
+def fmod_remainder_borders():
+    """Exponent edges, same-size pairs, neighbours and special magnitudes, both orders."""
+    pairs = []
+
+    def add(xbits, ybits):
+        pairs.append((int(xbits), int(ybits)))
+
+    fields = [1, 2, 3, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 150, 200, 254]
+    fractions = [0x000000, 0x400000, 0x7FFFFF]
+    magnitudes = [(field << 23) | fraction for field in fields for fraction in fractions]
+    neutral = [0x3F800000, 0x3FC00000, 0x40000000, 0x3F000000,
+               0x7F7FFFFF, 0x00000001, 0x00800000, 0x40490FDB]
+    for magnitude in magnitudes:
+        for other in neutral:
+            for sx in (0, 0x80000000):
+                for sy in (0, 0x80000000):
+                    add(magnitude | sx, other | sy)
+                    add(other | sx, magnitude | sy)
+    edges = [0x3F800000, 0x3FC00000, 0x40000000, 0x3F000000, 0x00000001,
+             0x00800000, 0x3F7FFFFF, 0x3F800001, 0x7F7FFFFF]
+    for base in edges:
+        neighbours = [base - 1, base, base + 1] if base > 0x00800000 else [base, base + 1]
+        for neighbour in neighbours:
+            if neighbour <= 0 or neighbour >= 0x7F800000:
+                continue
+            for sx in (0, 0x80000000):
+                for sy in (0, 0x80000000):
+                    add(base | sx, neighbour | sy)
+                    add(neighbour | sx, base | sy)
+    return np.array(pairs, dtype=np.uint32)
+
+
+def _band_pair_bits(rng):
+    """Pairs whose larger magnitude falls in each of the eight measurement buckets."""
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        if bucket == 0:
+            chunks.append(_field_pair_bits(rng, per_bucket, (0, 126), (0, 126)))
+        elif bucket == 7:
+            chunks.append(_field_pair_bits(rng, per_bucket, (133, 254), (0, 254)))
+        else:
+            top = 126 + bucket
+            pairs = _field_pair_bits(rng, per_bucket, (top, top), (0, top))
+            chunks.append(pairs)
+            chunks.append(np.stack([pairs[:, 1], pairs[:, 0]], axis=1))
+    return np.concatenate(chunks, axis=0).astype(np.uint32)
+
+
+def fmod_remainder_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by fmod and remainder: exact multiples, half ties, every bucket, subnormals."""
+    rng = np.random.default_rng(seed)
+    uniform = _field_pair_bits(rng, uniform_dense, (1, 254), (1, 254))
+    fields = rng.integers(1, 255, size=uniform_wide, dtype=np.uint32)
+    fractions_x = rng.integers(0, 1 << 23, size=uniform_wide, dtype=np.uint32).astype(np.uint32)
+    fractions_y = rng.integers(0, 1 << 23, size=uniform_wide, dtype=np.uint32).astype(np.uint32)
+    signs_x = (rng.integers(0, 2, size=uniform_wide, dtype=np.uint32) << np.uint32(31)).astype(np.uint32)
+    signs_y = (rng.integers(0, 2, size=uniform_wide, dtype=np.uint32) << np.uint32(31)).astype(np.uint32)
+    close = np.stack([(fields << np.uint32(23)) | fractions_x | signs_x,
+                      (fields << np.uint32(23)) | fractions_y | signs_y],
+                     axis=1).astype(np.uint32)
+    multiples = _multiple_pair_bits(rng, 1200, halves=False)
+    halves = _multiple_pair_bits(rng, 1200, halves=True)
+    bands = _band_pair_bits(rng)
+    borders = fmod_remainder_borders()
+    sub = subnormal_bits(subnormal_points, seed ^ 0x51ED270B)
+    sub_other = subnormal_bits(subnormal_points, seed ^ 0x7A5B3C1D)
+    normal = _field_bits(rng, subnormal_points, 1, 254)
+    subnormal = np.concatenate([
+        np.stack([sub, normal], axis=1),
+        np.stack([normal, sub], axis=1),
+        np.stack([sub, sub_other], axis=1),
+        np.stack([sub, sub], axis=1),
+    ], axis=0).astype(np.uint32)
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', uniform),
+        ('close', close),
+        ('multiples', multiples),
+        ('halves', halves),
+        ('bands', bands),
+        ('borders', borders),
+        ('subnormal', subnormal),
+        ('specials', special_pairs),
     ]
 
 
@@ -2263,11 +2449,13 @@ FUNCTIONS = {
     'erfc': (ref_erfc, erfc_sample, 1, 1, 40),
     'exp': (ref_exp, exp_sample, 1, 1, 40),
     'exp2': (ref_exp2, exp2_sample, 1, 1, 40),
+    'fmod': (ref_fmod, fmod_remainder_sample, 2, 1, 40, modulo_special_bits),
     'cosh': (ref_cosh, cosh_sample, 1, 1, HYPERBOLIC_DPS),
     'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
     'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
     'hypot': (ref_hypot, hypot_sample, 2, 1, HYPOT_DPS, True),
     'pow': (ref_pow, pow_sample, 2, 1, POW_DPS, pow_special_bits),
+    'remainder': (ref_remainder, fmod_remainder_sample, 2, 1, 40, modulo_special_bits),
     'log': (ref_log, log_sample, 1, 1, 40),
     'log1p': (ref_log1p, log1p_sample, 1, 1, 40),
     'log10': (ref_log10, log_sample, 1, 1, 40),
@@ -2290,6 +2478,15 @@ FUNCTIONS = {
 FP64_FUNCTIONS = {
     'exp': (ref_exp64, exp64_sample, 1, 1, F64_DPS),
     'log': (ref_log64, log64_sample, 1, 1, F64_DPS),
+}
+
+# Exact-arithmetic references replace the mpmath sentence without changing any
+# existing file: the default note stays byte-identical for the mpmath functions.
+EXACT_REFERENCE_NOTES = {
+    'fmod': 'exact fractions.Fraction arithmetic from the float32 inputs, direct '
+            'round-to-nearest-even to float32',
+    'remainder': 'exact fractions.Fraction arithmetic from the float32 inputs, nearest-even '
+                 'integer quotient, direct round-to-nearest-even to float32',
 }
 
 
@@ -2379,8 +2576,10 @@ def main(argv=None):
             special, infinity_outranks_nan = None, bool(extra)
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
-        reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
-                          '%s' % (mpmath.__version__, digits, rounding['depth']))
+        reference_note = EXACT_REFERENCE_NOTES.get(name)
+        if reference_note is None:
+            reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
+                              '%s' % (mpmath.__version__, digits, rounding['depth']))
         categories = build(args.seed, args.dense_points, args.wide_points,
                            args.subnormal_points)
         xbits = np.concatenate([block for _, block in categories]).astype(np.uint64
