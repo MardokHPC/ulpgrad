@@ -1740,6 +1740,295 @@ def tan_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 # --------------------------------------------------------------------------- #
+# sinh, cosh, asinh, acosh, atanh
+#
+# The hyperbolic pair is odd/even with an overflow edge near 89.4; the inverse
+# functions have a domain edge (acosh >= 1, atanh |x| < 1), a near-zero linear
+# range, and a large-argument tail where ln(2|x|) replaces the algebraic form.
+# The sample walks all of them; the golden reference is mpmath at 40 digits.
+# --------------------------------------------------------------------------- #
+
+HYPERBOLIC_DPS = 40
+
+
+def ref_sinh(x):
+    """sinh(x): odd, the sign of a zero preserved, +-inf saturates."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.inf if x > 0 else -mpmath.inf
+    if x > 90.0:
+        return mpmath.inf
+    if x < -90.0:
+        return -mpmath.inf
+    return mpmath.sinh(mpmath.mpf(x))
+
+
+def ref_cosh(x):
+    """cosh(x): even, 1 at either zero, +inf at +-inf and above the overflow edge."""
+    if x == 0.0:
+        return 1.0
+    if math.isinf(x) or abs(x) > 90.0:
+        return mpmath.inf
+    return mpmath.cosh(mpmath.mpf(x))
+
+
+def ref_asinh(x):
+    """asinh(x): odd, the sign of a zero preserved, +-inf at +-inf."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.inf if x > 0 else -mpmath.inf
+    return mpmath.asinh(mpmath.mpf(x))
+
+
+def ref_acosh(x):
+    """acosh(x): +0 at 1, +inf at +inf, NaN below 1."""
+    if x < 1.0:
+        return mpmath.nan
+    if x == 1.0:
+        return 0.0
+    if math.isinf(x):
+        return mpmath.inf
+    return mpmath.acosh(mpmath.mpf(x))
+
+
+def ref_atanh(x):
+    """atanh(x): odd, +-inf at +-1, NaN outside |x| < 1."""
+    if x == 0.0:
+        return x
+    if x == 1.0:
+        return mpmath.inf
+    if x == -1.0:
+        return -mpmath.inf
+    if x < -1.0 or x > 1.0:
+        return mpmath.nan
+    return mpmath.atanh(mpmath.mpf(x))
+
+
+def sinh_overflow_bits():
+    """Smallest positive float32 whose correctly rounded sinh is +inf."""
+    def rounds_to_inf(bits):
+        return reference_one(bits, ref_sinh) == F32_INF
+
+    return bisect_bits(0x42B00000, 0x42B40000, rounds_to_inf)  # 88.0 .. 90.0
+
+
+def cosh_overflow_bits():
+    """Smallest positive float32 whose correctly rounded cosh is +inf."""
+    def rounds_to_inf(bits):
+        return reference_one(bits, ref_cosh) == F32_INF
+
+    return bisect_bits(0x42B00000, 0x42B40000, rounds_to_inf)  # 88.0 .. 90.0
+
+
+def sinh_borders():
+    """Zero, the small guard, the tail split and the overflow edge."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x39000000, 8))
+    out.extend(around(0x39000000 | 0x80000000, 8))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    for value in (0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 88.0, 89.0):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 4))
+        out.extend(around(base | 0x80000000, 4))
+    out.extend(around(sinh_overflow_bits(), 12))
+    out.extend(around(sinh_overflow_bits() | 0x80000000, 12))
+    out.extend(around(0x00800000, 4))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    out.extend(around(F32_MAX | 0x80000000, 4))
+    return dedupe(out)
+
+
+def sinh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-5.0, 5.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-30), np.log(89.0), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    huge = (signs[:300] * np.exp(rng.uniform(np.log(90.0), np.log(1e38), 300))).astype(
+        np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('huge', huge.view(np.uint32)),
+        ('borders', sinh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def cosh_borders():
+    """Zero, the small guard, the tail split and the overflow edge, both signs."""
+    return sinh_borders()
+
+
+def cosh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-5.0, 5.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-30), np.log(89.0), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    huge = (signs[:300] * np.exp(rng.uniform(np.log(90.0), np.log(1e38), 300))).astype(
+        np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('huge', huge.view(np.uint32)),
+        ('borders', cosh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def asinh_borders():
+    """Zero, the small guard, 1, the 2^32 tail split and the ends."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x39800000, 8))
+    out.extend(around(0x39800000 | 0x80000000, 8))
+    out.extend(around(0x3F800000, 24))
+    out.extend(around(0xBF800000, 24))
+    out.extend(around(0x4F800000, 16))
+    out.extend(around(0x4F800000 | 0x80000000, 16))
+    for value in (0.5, 1.0, 2.0, 4.0, 16.0, 100.0, 1e4, 1e8):
+        base = int(np.float32(value).view(np.uint32))
+        out.extend(around(base, 4))
+        out.extend(around(base | 0x80000000, 4))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(0x00800000, 4))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    out.extend(around(F32_MAX | 0x80000000, 4))
+    return dedupe(out)
+
+
+def asinh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-4.0, 4.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-30), np.log(1e30), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    small_signs = rng.choice([-1.0, 1.0], 1000).astype(np.float32)
+    small_magnitudes = np.exp(rng.uniform(np.log(2.0 ** -40), np.log(2.0 ** -5), 1000))
+    near_zero = (small_signs * small_magnitudes).astype(np.float32)
+    huge = (signs[:500] * np.exp(rng.uniform(np.log(1e8), np.log(1e38), 500))).astype(
+        np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('near-zero', near_zero.view(np.uint32)),
+        ('huge', huge.view(np.uint32)),
+        ('structural', trig_structural_sample()),
+        ('borders', asinh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def acosh_borders():
+    """One and its neighbours, below 1, 2, the 2^32 split and the ends."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x3F800000, 64))
+    out.extend(around(0x3F7FFFFF, 16))
+    out.extend(around(0xBF800000, 12))
+    out.extend(around(0x40000000, 24))
+    out.extend(around(0x4F800000, 16))
+    for value in (1.5, 2.0, 4.0, 16.0, 100.0, 1e4, 1e8):
+        out.extend(around(int(np.float32(value).view(np.uint32)), 4))
+    for exponent in range(-20, 31):
+        value = int(np.float32(2.0 ** exponent).view(np.uint32))
+        out.extend(around(value, 2))
+    out.extend(around(0x00800000, 4))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def acosh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(1.0, 100.0, uniform_dense).astype(np.float32)
+    near_one = (1.0 + np.exp(rng.uniform(np.log(2.0 ** -23), 0.0, 2000))).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1.0), np.log(1e30), uniform_wide))
+    wide = magnitudes.astype(np.float32)
+    huge = np.exp(rng.uniform(np.log(1e8), np.log(1e38), 500)).astype(np.float32)
+    below = rng.uniform(-2.0, 0.999, 500).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('near-one', near_one.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('huge', huge.view(np.uint32)),
+        ('below-one', below.view(np.uint32)),
+        ('structural', structural_positive_sample()),
+        ('borders', acosh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def atanh_borders():
+    """Zero, the small guard, +-1 from both sides, the powers and the ends."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x39000000, 8))
+    out.extend(around(0x39000000 | 0x80000000, 8))
+    for boundary in (0x3F800000, 0xBF800000):
+        out.extend(around(boundary, 32))
+    out.extend(around(0x3F7FFFFF, 16))
+    out.extend(around(0xBF7FFFFF, 16))
+    out.extend(around(0x3F800001, 12))
+    out.extend(around(0xBF800001, 12))
+    for k in range(1, 25):
+        base = int(np.float32(1.0 - 2.0 ** -k).view(np.uint32))
+        out.extend(around(base, 6))
+        out.extend(around(base | 0x80000000, 6))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(0x00800000, 4))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    return dedupe(out)
+
+
+def atanh_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-0.999, 0.999, uniform_dense).astype(np.float32)
+    near_one_signs = rng.choice([-1.0, 1.0], 2000).astype(np.float32)
+    near_one_magnitudes = 1.0 - np.exp(
+        rng.uniform(np.log(2.0 ** -24), np.log(0.5), 2000))
+    near_one = (near_one_signs * near_one_magnitudes).astype(np.float32)
+    small_signs = rng.choice([-1.0, 1.0], 1000).astype(np.float32)
+    small_magnitudes = np.exp(rng.uniform(np.log(2.0 ** -40), np.log(2.0 ** -5), 1000))
+    near_zero = (small_signs * small_magnitudes).astype(np.float32)
+    outside_signs = rng.choice([-1.0, 1.0], 400).astype(np.float32)
+    outside = (outside_signs * rng.uniform(1.0000001, 100.0, 400)).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('near-one', near_one.view(np.uint32)),
+        ('near-zero', near_zero.view(np.uint32)),
+        ('outside', outside.view(np.uint32)),
+        ('borders', atanh_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # the fp64 line: exp and log, binary64
 #
 # Same driver, one word size up. The sample is stratified the same way, and the
@@ -1908,14 +2197,18 @@ def log64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 FUNCTIONS = {
+    'acosh': (ref_acosh, acosh_sample, 1, 1, HYPERBOLIC_DPS),
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
+    'asinh': (ref_asinh, asinh_sample, 1, 1, HYPERBOLIC_DPS),
     'asin': (ref_asin, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
+    'atanh': (ref_atanh, atanh_sample, 1, 1, HYPERBOLIC_DPS),
     'atan': (ref_atan, atan_sample, 1, 1, INVERSE_TRIG_DPS),
     'atan2': (ref_atan2, atan2_sample, 2, 1, INVERSE_TRIG_DPS),
     'erf': (ref_erf, erf_sample, 1, 1, 40),
     'erfc': (ref_erfc, erfc_sample, 1, 1, 40),
     'exp': (ref_exp, exp_sample, 1, 1, 40),
     'exp2': (ref_exp2, exp2_sample, 1, 1, 40),
+    'cosh': (ref_cosh, cosh_sample, 1, 1, HYPERBOLIC_DPS),
     'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
     'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
     'hypot': (ref_hypot, hypot_sample, 2, 1, HYPOT_DPS, True),
@@ -1928,6 +2221,7 @@ FUNCTIONS = {
     'rsqrt': (ref_rsqrt, rsqrt_sample, 1, 1, 40),
     'sigmoid': (ref_sigmoid, sigmoid_sample, 1, 1, 40),
     'silu': (ref_silu, sigmoid_sample, 1, 1, 40),
+    'sinh': (ref_sinh, sinh_sample, 1, 1, HYPERBOLIC_DPS),
     'tanh': (ref_tanh, tanh_sample, 1, 1, 40),
     'cos': (ref_cos, trig_sample, 1, 1, TRIG_DPS),
     'sin': (ref_sin, trig_sample, 1, 1, TRIG_DPS),

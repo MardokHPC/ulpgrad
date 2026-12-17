@@ -27,7 +27,9 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
@@ -101,6 +103,16 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::sqrt_max_ulp, 0}},
     {"tan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tan(in[0]); },
      {ulpgrad::tan_max_ulp, 0}},
+    {"acosh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acosh(in[0]); },
+     {ulpgrad::acosh_max_ulp, 0}},
+    {"asinh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asinh(in[0]); },
+     {ulpgrad::asinh_max_ulp, 0}},
+    {"atanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::atanh(in[0]); },
+     {ulpgrad::atanh_max_ulp, 0}},
+    {"cosh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cosh(in[0]); },
+     {ulpgrad::cosh_max_ulp, 0}},
+    {"sinh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sinh(in[0]); },
+     {ulpgrad::sinh_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -138,6 +150,11 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(22 * kSlotOutputs + 0) * n + i] = ulpgrad::log10(x[i]);
             y[(23 * kSlotOutputs + 0) * n + i] = ulpgrad::sqrt(x[i]);
             y[(24 * kSlotOutputs + 0) * n + i] = ulpgrad::tan(x[i]);
+            y[(25 * kSlotOutputs + 0) * n + i] = ulpgrad::acosh(x[i]);
+            y[(26 * kSlotOutputs + 0) * n + i] = ulpgrad::asinh(x[i]);
+            y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::atanh(x[i]);
+            y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
+            y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
         } else {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);

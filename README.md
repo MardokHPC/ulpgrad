@@ -11,10 +11,10 @@
 > high-precision reference and lives in [`docs/error-tables.md`](docs/error-tables.md); the build fails
 > if the committed table and the measurement disagree.
 
-`ulpgrad` is a header-only C++17 library of approximate `float32` math functions: twenty-five of them,
-from `exp`, `log` and `rsqrt` to the trigonometric pair, the inverse trigonometric ones,
-`hypot`, `pow`, `sqrt`, `log10`, `atan` and `tan`. One header compiles on the CPU and on the GPU, it has no link dependencies, and the accuracy
-claim is a test rather than a sentence in a README.
+`ulpgrad` is a header-only C++17 library of approximate `float32` math functions: thirty of them,
+from `exp`, `log` and `rsqrt` to the trigonometric pair, the inverse trigonometric and hyperbolic
+families, `hypot`, `pow`, `sqrt`, `log10`, `atan` and `tan`. One header compiles on the CPU and on the
+GPU, it has no link dependencies, and the accuracy claim is a test rather than a sentence in a README.
 
 `float64` is a second line in the same repository, opt-in and separate: `ulpgrad::fp64::exp` and
 `ulpgrad::fp64::log` on `double`, with their own golden reference, their own measurement and their own
@@ -23,13 +23,15 @@ library: [the FP64 line](#fp64-line-opt-in) says the rest.
 
 > **Status: v0.6.5.** `exp`, `exp2` and `expm1` are in `ulpgrad/exp.h`, `rsqrt` in `ulpgrad/rsqrt.h`,
 > `sqrt` in `ulpgrad/roots.h`, `log`, `log2`, `log10` and `log1p` in `ulpgrad/log.h`, `tanh` in
-> `ulpgrad/tanh.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`, the
-> tanh-approximation GELU in `ulpgrad/gelu.h`, `erf` with its complement `erfc` in `ulpgrad/erf.h`,
-> `sin`, `cos`, `sincos` and `tan` in `ulpgrad/trig.h`, `atan`, `atan2`, `asin` and `acos` in
-> `ulpgrad/inverse_trig.h`, `hypot` in `ulpgrad/hypot.h`, and `pow` in `ulpgrad/pow.h`, with the
-> declared bounds in `ulpgrad/tables.h` and the table in [`docs/error-tables.md`](docs/error-tables.md),
-> both generated from one measurement against a committed golden reference. The `float64` line ships
-> as `ulpgrad/fp64/exp.h` and `ulpgrad/fp64/log.h` with `fp64/tables64.h`, on the same terms.
+> `ulpgrad/tanh.h`, `sinh` and `cosh` in `ulpgrad/hyperbolic.h`, `asinh`, `acosh` and `atanh` in
+> `ulpgrad/inverse_hyperbolic.h`, `sigmoid` and `silu` in `ulpgrad/sigmoid.h` and `ulpgrad/silu.h`,
+> the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf` with its complement `erfc` in
+> `ulpgrad/erf.h`, `sin`, `cos`, `sincos` and `tan` in `ulpgrad/trig.h`, `atan`, `atan2`, `asin` and
+> `acos` in `ulpgrad/inverse_trig.h`, `hypot` in `ulpgrad/hypot.h`, and `pow` in `ulpgrad/pow.h`,
+> with the declared bounds in `ulpgrad/tables.h` and the table in
+> [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
+> committed golden reference. The `float64` line ships as `ulpgrad/fp64/exp.h` and
+> `ulpgrad/fp64/log.h` with `fp64/tables64.h`, on the same terms.
 
 ## When to use it
 
@@ -89,7 +91,9 @@ code on this page cannot drift from code that builds.
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
@@ -101,7 +105,7 @@ code on this page cannot drift from code that builds.
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: twenty-five functions, every header compiles for host and device
+    // float32: thirty functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -112,6 +116,8 @@ float all_of_them(float x, float y) {
     float lg10 = ulpgrad::log10(x);      // the same series, scaled by log10(e) with hi+lo
     float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
     float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
+    float sh   = ulpgrad::sinh(x);       // expm1 near zero, half exp(|x|) in the tail
+    float ch   = ulpgrad::cosh(x);       // even, one rounding: 1 + (expm1(x) + expm1(-x))/2
     float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the tail never overflows
     float sw   = ulpgrad::silu(x);       // x*sigmoid(x), tail scaled once, subnormal stays tight
     float ge   = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
@@ -124,6 +130,9 @@ float all_of_them(float x, float y) {
     float tn   = ulpgrad::tan(x);        // the same reduction, then sin over cos on the bits
     float at2  = ulpgrad::atan2(y, x);   // the angle of (x, y), quadrant decided on the bits
     float atn  = ulpgrad::atan(x);       // odd; above one the reciprocal goes through divide_scaled
+    float ash  = ulpgrad::asinh(x);      // log1p(a + a^2/(1+sqrt(1+a^2))) below 2^32
+    float ach  = ulpgrad::acosh(1.0f + x);  // domain x >= 1; log1p near 1, ln(2x) above 2^32
+    float ath  = ulpgrad::atanh(x);      // domain |x| < 1; 0.5 log1p(2x/(1-x)), odd
     float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
     float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
     float hy   = ulpgrad::hypot(x, y);   // larger magnitude factored out: x^2 + y^2 never formed
@@ -134,19 +143,19 @@ float all_of_them(float x, float y) {
     double dlg = ulpgrad::fp64::log(1.0);  // +0
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
-    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sg + sw + ge + ef + ec +
-           sn + cs + sn2 + cs2 + tn + at2 + atn + as + ac + hy + pw + static_cast<float>(dex) +
-           static_cast<float>(dlg);
+    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw + ge +
+           ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy + pw +
+           static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the twenty-eight results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the thirty-three results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }
 ```
 
-Twenty-five `float32` calls, two `float64` ones, one comment each. The declared bound of every function is
+Thirty `float32` calls, two `float64` ones, one comment each. The declared bound of every function is
 in the [error table](#error-table), so this example repeats only the numbers that explain a choice.
 
 ## A complete kernel
@@ -238,11 +247,13 @@ commit, the flags and the measured output.
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, the FTZ hoist/multiply/divide, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
 | `ulpgrad/detail/pow_coefficients.h` | internal binary64 log/exp coefficients of `pow`, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `hypot_max_ulp`, `pow_max_ulp`, `sqrt_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log10_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, `tan_max_ulp`, `atan_max_ulp`, `asin_max_ulp`, `acos_max_ulp`, `atan2_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `acosh_max_ulp`, `asinh_max_ulp`, `atanh_max_ulp`, `cosh_max_ulp`, `sinh_max_ulp`, `hypot_max_ulp`, `pow_max_ulp`, `sqrt_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log10_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, `tan_max_ulp`, `atan_max_ulp`, `asin_max_ulp`, `acos_max_ulp`, `atan2_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
+| `ulpgrad/hyperbolic.h` | `sinh`, `cosh` — `expm1` near zero, half `exp(|x|)` in the tail, bit guards | done |
 | `ulpgrad/hypot.h` | `hypot` — the larger magnitude factored out as `a·sqrt(1+(b/a)^2)`, ratio and product on the bits so neither overflows nor underflows | done |
+| `ulpgrad/inverse_hyperbolic.h` | `asinh`, `acosh`, `atanh` — `log1p` near zero and one, `ln(2x)` tail, domain decided on the bits | done |
 | `ulpgrad/inverse_trig.h` | `atan`, `atan2`, `asin`, `acos` — one atan core, a half-angle reduction above 0.5, constants as hi+lo | done |
 | `ulpgrad/log.h` | `log`, `log10`, `log2`, `log1p` — one reduction, one atanh series, three fits | done |
 | `ulpgrad/roots.h` | `sqrt` — correctly rounded, exponent split on the bits, FTZ-safe | done |
@@ -299,7 +310,7 @@ README a number comes from a document instead of a run.
 | `tanh` | 2 | 2 | equal |
 
 Eleven better, six equal, none worse. And every function keeps its bound under `-ftz=true`: the same
-headers compiled with the flag and without agree **bit for bit** on all 247,936 golden points and on
+headers compiled with the flag and without agree **bit for bit** on all 292,818 golden points and on
 **every float32 subnormal argument** — 16,777,216 points per one-argument function — plus
 603,979,776 two-argument pairs that put every subnormal in either position of `atan2`, `hypot` and
 `pow`, on both measured pairs, GCC 15.2.0 with nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on
@@ -325,6 +336,8 @@ worst inputs at the end:
 | `hypot` | [the larger magnitude factored out, both ends of the range](docs/functions.md#hypot) |
 | `pow` | [the special table on the bits, then binary64 log and exp so `y·ln x` stays accurate](docs/functions.md#pow) |
 | `sqrt` | [the exponent split on the bits, one correctly rounded hardware root](docs/functions.md#sqrt) |
+| `sinh`, `cosh` | [`expm1` near zero, half `exp(|x|)` in the tail, the overflow edge](docs/functions.md#sinh-cosh) |
+| `asinh`, `acosh`, `atanh` | [`log1p` near zero and one, `ln(2x)` above 2^32, the domain on the bits](docs/functions.md#asinh-acosh-atanh) |
 | `fp64::exp`, `fp64::log` | [the float32 algorithms one word size up](docs/fp64.md) |
 
 The M0 spike below is the larger sample that justified the design: 1,009,863 points against the same
@@ -507,21 +520,21 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **21 host suites, 224 cases**, runnable without a GPU: the whole `ctest` run is one to two seconds
+- **23 host suites, 244 cases**, runnable without a GPU: the whole `ctest` run is one to two seconds
   on the i7-8700K with MSVC Release, from 0.9 s warm to 1.8 s with the binaries and golden files cold.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the twenty-five golden files** — 247,936 points, 25
-  functions, and the totals the harness prints at the end of the run: **4,798,628 parity
-  comparisons and 257,464 bound ones**. *Parity*: the device result equals the host result bit for
+  questions separately on **every point of the thirty golden files** — 292,818 points, 30
+  functions, and the totals the harness prints at the end of the run: **7,069,029 parity
+  comparisons and 302,346 bound ones**. *Parity*: the device result equals the host result bit for
   bit, so a differing bit fails the build. *Bound*: the device result stays within the number
   declared in `tables.h`, measured against the same mpmath reference the host suite uses. NaN
   patterns are compared bit for bit, never on the ULP metric. Every one-argument function runs on
-  every one-argument file — 202,741 points, which `sincos` counts twice — while `atan2`, `hypot` and
+  every one-argument file — 247,623 points, which `sincos` counts twice — while `atan2`, `hypot` and
   `pow` run on their two columns only, 45,195 points each; the kernel is told the file's arity, so it
   never reads a column that was not uploaded. It exits 77 without a GPU, so CI compiles it anywhere,
   and the reference directory is a command-line argument rather than a compiled-in path.
 - **A second device check for the fp64 line** (`tests/device/fp64_smoke.cu`): its own translation
-  unit, because two binary64 functions compile slower and use more registers than the twenty-five float32
+  unit, because two binary64 functions compile slower and use more registers than the thirty float32
   ones, and the line is opt-in. Same two questions: host against device bit for bit, and the device
   against the 70-digit reference, on all 54,202 points of both files — 108,404 parity comparisons,
   0 mismatches, 1 ULP on `exp` and `log` against a declared 1. `run.bat` and `run.sh` run it after
@@ -607,7 +620,7 @@ green.
   `exp.h`, and every function built on it remeasured — not a better polynomial; the polynomial is
   already a rounding.
 - **The CPU is not where this wins.** Platform `expf` already achieves 1 ULP on this sample and is
-  faster. The product is the flat bound, the identical result on both targets, and twenty-five bounds that
+  faster. The product is the flat bound, the identical result on both targets, and thirty bounds that
   still hold under `-ftz=true`, which is where libdevice's own `expf` does not.
 - **It is not faster than `__expf`, and it will not be.** Two SFU instructions cannot be beaten by a
   polynomial. If your kernel is arithmetic-bound on `exp`, `__expf` with 63 ULP is the honest choice.
@@ -631,7 +644,7 @@ green.
   The design argument is that the compensated Cody-Waite carries `r` to about `2^-48` and the
   Payne-Hanek stage knows `x·2/pi` to `2^-96` over the whole exponent range; the measurement is 9,528
   points chosen to hunt the failure — the float32 nearest `n·(pi/2)` in every binade, both sides of
-  `2^-13` and `2^24` — plus the device parity on every point of all twenty-five golden files. It is not
+  `2^-13` and `2^24` — plus the device parity on every point of all thirty golden files. It is not
   an enumeration of `2^32`, and the honest status is the one the library claims: a measured bound, not
   a proof.
 - **`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and the samples are stratified, not complete.**
@@ -659,6 +672,18 @@ green.
   branch; `tan` is the trig reduction and polynomial pair followed by a scaled ratio, and its worst
   bucket is `[2, 4)` at 3 ULP near the poles. The golden sample walks odd multiples of `pi/2` for
   `tan` and the saturation edge for `atan`.
+- **`sinh` and `cosh` are 1 ULP, `asinh`, `acosh` and `atanh` are 2 ULP on the sample.** `sinh` and
+  `cosh` use `expm1` on both sides of zero below 10 and `exp_times` in the tail; `sinh` returns the
+  argument itself below `2^-13` (subnormals included), keeps its sign in the factor, and guards the
+  overflow edge at 90 so no inf operand reaches the exponential; `cosh` is even, returns `1` below
+  `2^-13` and has no subnormal result. `asinh` uses `log1p(a + a^2/(1+sqrt(1+a^2)))` below `2^32`
+  and `log(a) + ln2` above it; `acosh` uses `log1p(t + sqrt(t(x+1)))` near 1 and `log(x) + ln2`
+  above `2^32`, with `x < 1`, `-0` and negative arguments the canonical quiet NaN and `x = 1` `+0`;
+  `atanh` is `0.5 log1p(2a/(1-a))` through `divide_scaled` with `1-a` exact by Sterbenz near 1,
+  `+-1 -> +-inf`, `|x| > 1` canonical NaN, and returns the argument itself below `2^-13`. Their
+  golden samples walk the overflow edge, near one, the `2^32` split, the domain edges and the
+  subnormals; `acosh` has an empty `[0, 1)` bucket and `atanh` only `[0, 1)` (plus the exact `+-1`
+  pair) by domain.
 - **`pow` is 1 ULP and computes internally in binary64.** `y·ln|x|` multiplies the error of the
   logarithm by an exponent that can reach `1e38`, while a representable result still has
   `|y·ln|x|| <= 104`: a float32 `log` cannot hold that product. `pow.h` therefore carries its own
@@ -712,7 +737,9 @@ ulpgrad/
 │   │       ├── coefficients64.h  # generated: binary64 coefficients and thresholds
 │   │       └── fp64_bits.h   # 64-bit key and distance (unsigned), bit casts, scale_by_pow2
 │   ├── gelu.h                # gelu_tanh, the tanh approximation
+│   ├── hyperbolic.h          # sinh, cosh
 │   ├── hypot.h               # hypot, both ends of the range in one formula
+│   ├── inverse_hyperbolic.h  # asinh, acosh, atanh
 │   ├── inverse_trig.h        # atan, atan2, asin, acos
 │   ├── log.h                 # log, log10, log2, log1p
 │   ├── pow.h                 # pow, the 9.2.1 special table and binary64 internal log/exp
@@ -769,9 +796,11 @@ ulpgrad/
 │   ├── test_log.cpp
 │   ├── test_rsqrt.cpp
 │   ├── test_roots.cpp        # sqrt golden bound, exponents, subnormals
+│   ├── test_hyperbolic.cpp   # sinh, cosh golden bounds and parity properties
 │   ├── test_tanh.cpp
 │   ├── test_trig.cpp
 │   ├── test_inverse_trig.cpp
+│   ├── test_inverse_hyperbolic.cpp  # asinh, acosh, atanh golden bounds and domains
 │   ├── test_hypot.cpp
 │   ├── test_pow.cpp
 │   ├── test_gelu.cpp

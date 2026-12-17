@@ -1,7 +1,9 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
@@ -56,6 +58,11 @@ static_assert(noexcept(ulpgrad::sqrt(1.0f)), "sqrt cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::log10(1.0f)), "log10 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atan(1.0f)), "atan cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::tan(1.0f)), "tan cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sinh(1.0f)), "sinh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::cosh(1.0f)), "cosh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::asinh(1.0f)), "asinh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::acosh(1.0f)), "acosh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::atanh(1.0f)), "atanh cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -115,6 +122,11 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::log10(from_bits(bits)), bits);
         expect_bits(ulpgrad::atan(from_bits(bits)), bits);
         expect_bits(ulpgrad::tan(from_bits(bits)), bits);
+        expect_bits(ulpgrad::sinh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::cosh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::asinh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::acosh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::atanh(from_bits(bits)), bits);
     }
 }
 
@@ -952,4 +964,104 @@ TEST(Tan, ZerosInfinitiesSubnormalsAndNearPoles) {
     EXPECT_LE(ulpgrad::detail::ulp_distance(tangent, expected),
               static_cast<unsigned>(ulpgrad::tan_max_ulp));
     expect_bits(ulpgrad::tan(-near_pole), bits_of(tangent) ^ 0x80000000u);
+}
+
+// ----------------------------------------------------------------------------- //
+// sinh, cosh
+// ----------------------------------------------------------------------------- //
+
+TEST(Sinh, ZerosInfinitiesSubnormalsAndOverflow) {
+    expect_bits(ulpgrad::sinh(0.0f), kPosZero);
+    expect_bits(ulpgrad::sinh(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::sinh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::sinh(from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::sinh(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::sinh(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::sinh(90.0f), kPosInf);
+    expect_bits(ulpgrad::sinh(-90.0f), kNegInf);
+    expect_bits(ulpgrad::sinh(from_bits(kLargestFinite)), kPosInf);
+    expect_bits(ulpgrad::sinh(from_bits(kLargestFinite | 0x80000000u)), kNegInf);
+    const float expected = static_cast<float>(std::sinh(static_cast<double>(3.0f)));
+    EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::sinh(3.0f), expected),
+              static_cast<unsigned>(ulpgrad::sinh_max_ulp));
+}
+
+TEST(Cosh, ZerosInfinitiesSubnormalsAndOverflow) {
+    expect_bits(ulpgrad::cosh(0.0f), kOne);
+    expect_bits(ulpgrad::cosh(from_bits(kNegZero)), kOne);
+    expect_bits(ulpgrad::cosh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::cosh(from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::cosh(from_bits(kMinSubnormal)), kOne);
+    expect_bits(ulpgrad::cosh(from_bits(kMinSubnormal | 0x80000000u)), kOne);
+    expect_bits(ulpgrad::cosh(90.0f), kPosInf);
+    expect_bits(ulpgrad::cosh(-90.0f), kPosInf);
+    expect_bits(ulpgrad::cosh(from_bits(kLargestFinite)), kPosInf);
+    expect_bits(ulpgrad::cosh(from_bits(kLargestFinite | 0x80000000u)), kPosInf);
+    const float expected = static_cast<float>(std::cosh(static_cast<double>(3.0f)));
+    EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::cosh(3.0f), expected),
+              static_cast<unsigned>(ulpgrad::cosh_max_ulp));
+}
+
+// ----------------------------------------------------------------------------- //
+// asinh, acosh, atanh
+// ----------------------------------------------------------------------------- //
+
+TEST(Asinh, ZerosInfinitiesSubnormalsAndTail) {
+    expect_bits(ulpgrad::asinh(0.0f), kPosZero);
+    expect_bits(ulpgrad::asinh(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::asinh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::asinh(from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::asinh(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::asinh(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    for (const float x : {2.0f, 100.0f, 1.0e10f, 1.0e30f}) {
+        const float expected = static_cast<float>(std::asinh(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::asinh(x), expected),
+                  static_cast<unsigned>(ulpgrad::asinh_max_ulp))
+            << "x = " << x;
+    }
+}
+
+TEST(Acosh, DomainEdgesAndInfinities) {
+    expect_bits(ulpgrad::acosh(1.0f), kPosZero);
+    expect_bits(ulpgrad::acosh(0.0f), kQuietNan);
+    expect_bits(ulpgrad::acosh(from_bits(kNegZero)), kQuietNan);
+    expect_bits(ulpgrad::acosh(-1.0f), kQuietNan);
+    expect_bits(ulpgrad::acosh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::acosh(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::acosh(from_bits(0x3F7FFFFFu)), kQuietNan);
+    expect_bits(ulpgrad::acosh(from_bits(kMinSubnormal)), kQuietNan);
+    expect_bits(ulpgrad::acosh(from_bits(kMinSubnormal | 0x80000000u)), kQuietNan);
+    for (const std::uint32_t bits : {0x3F800001u, 0x3FC00000u, 0x40000000u, 0x41200000u,
+                                     0x5F000000u, kLargestFinite}) {
+        const float x = from_bits(bits);
+        const float expected = static_cast<float>(std::acosh(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::acosh(x), expected),
+                  static_cast<unsigned>(ulpgrad::acosh_max_ulp))
+            << "input 0x" << std::hex << bits;
+    }
+}
+
+TEST(Atanh, DomainEdgesSubnormalsAndNearOne) {
+    expect_bits(ulpgrad::atanh(0.0f), kPosZero);
+    expect_bits(ulpgrad::atanh(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::atanh(1.0f), kPosInf);
+    expect_bits(ulpgrad::atanh(-1.0f), kNegInf);
+    expect_bits(ulpgrad::atanh(from_bits(0x3F800001u)), kQuietNan);
+    expect_bits(ulpgrad::atanh(from_bits(0xBF800001u)), kQuietNan);
+    expect_bits(ulpgrad::atanh(from_bits(kPosInf)), kQuietNan);
+    expect_bits(ulpgrad::atanh(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::atanh(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::atanh(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    expect_bits(ulpgrad::atanh(2.0f), kQuietNan);
+    expect_bits(ulpgrad::atanh(-2.0f), kQuietNan);
+    for (const std::uint32_t bits : {0x39000000u, 0x3F000000u, 0x3F400000u, 0x3F7FFFFFu}) {
+        const float x = from_bits(bits);
+        const float expected = static_cast<float>(std::atanh(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::atanh(x), expected),
+                  static_cast<unsigned>(ulpgrad::atanh_max_ulp))
+            << "input 0x" << std::hex << bits;
+    }
 }

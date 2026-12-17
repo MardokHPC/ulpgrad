@@ -6,7 +6,9 @@
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
@@ -18,7 +20,7 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: twenty-five functions, every header compiles for host and device
+    // float32: thirty functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -29,6 +31,8 @@ float all_of_them(float x, float y) {
     float lg10 = ulpgrad::log10(x);      // the same series, scaled by log10(e) with hi+lo
     float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
     float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
+    float sh   = ulpgrad::sinh(x);       // expm1 near zero, half exp(|x|) in the tail
+    float ch   = ulpgrad::cosh(x);       // even, one rounding: 1 + (expm1(x) + expm1(-x))/2
     float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the tail never overflows
     float sw   = ulpgrad::silu(x);       // x*sigmoid(x), tail scaled once, subnormal stays tight
     float ge   = ulpgrad::gelu_tanh(x);  // the tanh approximation: hi+lo argument, 4 ULP worst
@@ -41,6 +45,9 @@ float all_of_them(float x, float y) {
     float tn   = ulpgrad::tan(x);        // the same reduction, then sin over cos on the bits
     float at2  = ulpgrad::atan2(y, x);   // the angle of (x, y), quadrant decided on the bits
     float atn  = ulpgrad::atan(x);       // odd; above one the reciprocal goes through divide_scaled
+    float ash  = ulpgrad::asinh(x);      // log1p(a + a^2/(1+sqrt(1+a^2))) below 2^32
+    float ach  = ulpgrad::acosh(1.0f + x);  // domain x >= 1; log1p near 1, ln(2x) above 2^32
+    float ath  = ulpgrad::atanh(x);      // domain |x| < 1; 0.5 log1p(2x/(1-x)), odd
     float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
     float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
     float hy   = ulpgrad::hypot(x, y);   // larger magnitude factored out: x^2 + y^2 never formed
@@ -51,13 +58,13 @@ float all_of_them(float x, float y) {
     double dlg = ulpgrad::fp64::log(1.0);  // +0
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
-    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sg + sw + ge + ef + ec +
-           sn + cs + sn2 + cs2 + tn + at2 + atn + as + ac + hy + pw + static_cast<float>(dex) +
-           static_cast<float>(dlg);
+    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw + ge +
+           ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy + pw +
+           static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the twenty-eight results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the thirty-three results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

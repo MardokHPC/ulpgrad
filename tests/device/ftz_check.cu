@@ -12,7 +12,7 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 22 one-argument functions run on the
+// columns are counts, not a partition. The 27 one-argument functions run on the
 // union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot and pow run
 // on their own two-argument blocks below, because the union sample carries one
 // argument. The bound is checked only against the file that belongs to the
@@ -31,7 +31,9 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
@@ -67,7 +69,7 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 22;
+constexpr int kFunctionCount = 27;
 constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
@@ -114,6 +116,16 @@ constexpr Function kFunctions[kFunctionCount] = {
      {ulpgrad::sqrt_max_ulp, 0}},
     {"tan", 1, [](float x, float* out) { out[0] = ulpgrad::tan(x); },
      {ulpgrad::tan_max_ulp, 0}},
+    {"acosh", 1, [](float x, float* out) { out[0] = ulpgrad::acosh(x); },
+     {ulpgrad::acosh_max_ulp, 0}},
+    {"asinh", 1, [](float x, float* out) { out[0] = ulpgrad::asinh(x); },
+     {ulpgrad::asinh_max_ulp, 0}},
+    {"atanh", 1, [](float x, float* out) { out[0] = ulpgrad::atanh(x); },
+     {ulpgrad::atanh_max_ulp, 0}},
+    {"cosh", 1, [](float x, float* out) { out[0] = ulpgrad::cosh(x); },
+     {ulpgrad::cosh_max_ulp, 0}},
+    {"sinh", 1, [](float x, float* out) { out[0] = ulpgrad::sinh(x); },
+     {ulpgrad::sinh_max_ulp, 0}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
