@@ -196,10 +196,10 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const char* expected[] = {"acos", "asin", "atan", "atan2", "erf", "erfc", "exp", "exp2",
-                              "expm1", "gelu_tanh", "hypot", "log", "log10", "log1p", "log2",
-                              "pow", "rsqrt", "sigmoid", "silu", "sqrt", "tan", "tanh", "cos",
-                              "sin", "sincos"};
+    const char* expected[] = {"acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cos",
+                              "cosh", "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "hypot",
+                              "log", "log10", "log1p", "log2", "pow", "rsqrt", "sigmoid", "silu",
+                              "sin", "sincos", "sinh", "sqrt", "tan", "tanh"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -254,13 +254,14 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 26u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 31u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
-        // asin and acos have no real result outside [-1, 1]: their buckets above
-        // |x| = 1 are empty by the domain, and the table says so with 0 points.
-        const bool bounded_domain = function.name == "acos" || function.name == "asin";
+        // asin, acos, acosh and atanh have a bounded domain: the buckets with no
+        // real result there are empty, and the table says so with 0 points.
+        const bool bounded_domain = function.name == "acos" || function.name == "asin" ||
+                                    function.name == "acosh" || function.name == "atanh";
         for (const ParsedBound& bucket : function.buckets) {
             if (!bounded_domain) {
                 EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
@@ -565,6 +566,66 @@ TEST(TableFreshness, SqrtBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("sqrt");
     expect_matches(*function, ulpgrad::sqrt_error_bounds, ulpgrad::sqrt_error_bounds_count,
                    ulpgrad::sqrt_max_ulp);
+}
+
+TEST(TableFreshness, AcoshBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "acosh");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no acosh entry";
+
+    SCOPED_TRACE("acosh");
+    expect_matches(*function, ulpgrad::acosh_error_bounds, ulpgrad::acosh_error_bounds_count,
+                   ulpgrad::acosh_max_ulp);
+}
+
+TEST(TableFreshness, AsinhBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "asinh");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no asinh entry";
+
+    SCOPED_TRACE("asinh");
+    expect_matches(*function, ulpgrad::asinh_error_bounds, ulpgrad::asinh_error_bounds_count,
+                   ulpgrad::asinh_max_ulp);
+}
+
+TEST(TableFreshness, AtanhBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "atanh");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no atanh entry";
+
+    SCOPED_TRACE("atanh");
+    expect_matches(*function, ulpgrad::atanh_error_bounds, ulpgrad::atanh_error_bounds_count,
+                   ulpgrad::atanh_max_ulp);
+}
+
+TEST(TableFreshness, CoshBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "cosh");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no cosh entry";
+
+    SCOPED_TRACE("cosh");
+    expect_matches(*function, ulpgrad::cosh_error_bounds, ulpgrad::cosh_error_bounds_count,
+                   ulpgrad::cosh_max_ulp);
+}
+
+TEST(TableFreshness, SinhBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "sinh");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no sinh entry";
+
+    SCOPED_TRACE("sinh");
+    expect_matches(*function, ulpgrad::sinh_error_bounds, ulpgrad::sinh_error_bounds_count,
+                   ulpgrad::sinh_max_ulp);
 }
 
 TEST(TableFreshness, TanBoundsMatchTheMeasuredJson) {

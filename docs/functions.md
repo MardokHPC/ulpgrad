@@ -182,6 +182,50 @@ the result is always normal (`sqrt(FLT_MAX) ~ 1.84e19`, `sqrt(2^-149) ~ 3.74e-23
 exact. `sqrt(±0) = ±0`, `sqrt(+inf) = +inf`, a negative finite argument or `-inf` is the canonical
 quiet NaN, and a NaN keeps its payload. No fp32 operation takes or produces a subnormal.
 
+## `sinh`, `cosh`
+
+`sinh` and `cosh` are both 1 ULP on the sample: 85.49 % exactly rounded for `sinh`, 88.90 % for
+`cosh`. Below 10 they are built on `expm1` — `sinh(a) = (expm1(a) - expm1(-a))/2`, whose linear
+terms cancel analytically and whose roundings stay below the result's scale, and
+`cosh(a) = 1 + (expm1(a) + expm1(-a))/2`, the final add one `ULPGRAD_FMA` so nvcc cannot contract it.
+From 10 to the overflow edge the tail is `exp_times(a, ±0.5)` for `sinh` (the sign in the factor,
+never a final negation) and `exp_times(a, 0.5)` for `cosh`: the neglected `e^{-2a}` term is below
+2^-25 relative from 10 up, so the missing partner is invisible in the rounded result. `sinh` returns
+the argument itself below `2^-13` (both zeros and every subnormal included), preserves its sign, and
+both functions return `±inf`/`+inf` from 90 up before any exponential sees an infinite operand; the
+measured overflow edge near `89.4` stays within the bound on either side. `cosh` is even, maps either
+zero to `1`, returns `1` below `2^-13`, and never produces a subnormal result. `sinh(±inf) = ±inf`,
+`cosh(±inf) = +inf`, and a NaN keeps its payload. The worst points are `0xC07A952D` (`-3.91535`)
+for `sinh` and `0xC05468C0` (`-3.31889`) for `cosh`.
+
+## `asinh`, `acosh`, `atanh`
+
+`asinh`, `acosh` and `atanh` are 2 ULP on the sample: 84.39 %, 80.34 % and 87.19 % exactly rounded.
+All three keep `log1p` in front of the cancellation-prone region and use the full-width `ln2` from
+the 12-bit high word plus its residual in the large tail.
+
+`asinh` is odd: below `2^-12` the answer rounds to the argument itself, returned with its sign and
+verbatim for subnormals and both zeros; in the middle it evaluates
+`log1p(a + a^2/(1 + sqrt(1 + a^2)))` with the products pinned by `ULPGRAD_FMA`; from `2^32` up it
+uses `log(a) + ln2`, where the `a^2` approximation would start to spend the logarithm's own ULP.
+`asinh(±inf) = ±inf` and a NaN keeps its payload; the worst point is `0xBE749F92` (`-0.23889`).
+
+`acosh` lives on `x >= 1`. A NaN keeps its payload before the domain is read; every negative
+argument, `-0` and `x < 1` is the canonical quiet NaN, `x = 1` is `+0`, and `+inf` stays `+inf`. Near
+one it forms `t = x - 1` (exact by Sterbenz on `[1, 2]`), roots `t·(x+1)` with one pinned product
+and returns `log1p(t + root)`, which cancels to the exact `sqrt(2(x-1)) - ...` series inside
+`log1p` instead of subtracting two nearly equal numbers; from `2^32` up it uses `log(x) + ln2`. Its
+`[0, 1)` bucket is empty by domain, and the worst point is `0x3F803E60` (`1.00190353`) just above
+one.
+
+`atanh` is odd on `|x| < 1`: the argument is returned itself below `2^-13` (zeros, subnormals and
+tiny values included), and otherwise the ratio `2a/(1-a)` goes through `divide_scaled` — `1 - a` is
+exact by Sterbenz for `a >= 0.5`, and the quotient is formed where no operand or result is
+subnormal — before `0.5·log1p(ratio)`. `±1` returns `±inf`, every `|x| > 1` and `±inf` is the
+canonical quiet NaN, and a NaN keeps its payload. Only `[0, 1)` carries measured points (plus the
+exact `±1` pair in `[1, 2)`); the higher magnitude buckets are empty by domain, and the worst point
+is `0xBEE64919` (`-0.449776`).
+
 ## `pow`
 
 `pow` is 1 ULP and is the only function whose internal arithmetic is binary64. The reason is the
@@ -207,6 +251,8 @@ The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1
 `atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
 just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add up (2 ULP), `hypot` at
 `(-9.47e20, -4.53e21)` — a ratio of 0.209, `pow` at `(0.5, 150)`, the exact `2^-150` tie (1 ULP),
-`log10` at `0x3F5A5666` (`0.85288`, 1 ULP), and `tan` at `0x4017CA70` (`2.37173`, 3 ULP, in `[2, 4)`
-near a pole). `sqrt` has no worst input because every measured point is exact. No bucket grows with
-the argument.
+`log10` at `0x3F5A5666` (`0.85288`, 1 ULP), `tan` at `0x4017CA70` (`2.37173`, 3 ULP, in `[2, 4)`
+near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
+1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
+just above one), and `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP). `sqrt` has no worst input because
+every measured point is exact. No bucket grows with the argument.

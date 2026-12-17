@@ -34,7 +34,9 @@
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
 #include "ulpgrad/gelu.h"
+#include "ulpgrad/hyperbolic.h"
 #include "ulpgrad/hypot.h"
+#include "ulpgrad/inverse_hyperbolic.h"
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/pow.h"
@@ -68,10 +70,14 @@ constexpr struct {
     void (*evaluate)(const float* arguments, float* results);
 } kFunctions[] = {
     {"acos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); }},
+    {"acosh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acosh(in[0]); }},
     {"asin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asin(in[0]); }},
+    {"asinh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asinh(in[0]); }},
     {"atan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan(in[0]); }},
     {"atan2", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); }},
+    {"atanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::atanh(in[0]); }},
     {"cos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cos(in[0]); }},
+    {"cosh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cosh(in[0]); }},
     {"erf", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erf(in[0]); }},
     {"erfc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erfc(in[0]); }},
     {"exp", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::exp(in[0]); }},
@@ -91,6 +97,7 @@ constexpr struct {
     {"sincos", 1, 2, [](const float* in, float* out) {
          ulpgrad::sincos(in[0], &out[0], &out[1]);
      }},
+    {"sinh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sinh(in[0]); }},
     {"sqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sqrt(in[0]); }},
     {"tan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tan(in[0]); }},
     {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); }},

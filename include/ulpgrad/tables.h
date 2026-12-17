@@ -31,6 +31,24 @@ constexpr ErrorBound acos_error_bounds[] = {
 
 constexpr int acos_error_bounds_count = 8;
 
+// Declared bound for acosh, 9,355 points, 80.34% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int acosh_max_ulp = 2;
+
+constexpr ErrorBound acosh_error_bounds[] = {
+    {"[0, 1)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 2, 2166LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[2, 4)", 1, 134LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 175LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 327LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 596LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 1156LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 1, 4801LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int acosh_error_bounds_count = 8;
+
 // Declared bound for asin, 9,942 points, 88.92% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
 //   GCC 15.2.0: 2 ulp
@@ -48,6 +66,24 @@ constexpr ErrorBound asin_error_bounds[] = {
 };
 
 constexpr int asin_error_bounds_count = 8;
+
+// Declared bound for asinh, 10,688 points, 84.39% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int asinh_max_ulp = 2;
+
+constexpr ErrorBound asinh_error_bounds[] = {
+    {"[0, 1)", 2, 5090LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 950LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1782LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 30LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 33LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 0, 29LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 1, 22LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 1, 2752LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int asinh_error_bounds_count = 8;
 
 // Declared bound for atan, 10,161 points, 93.69% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
@@ -85,6 +121,24 @@ constexpr ErrorBound atan2_error_bounds[] = {
 
 constexpr int atan2_error_bounds_count = 8;
 
+// Declared bound for atanh, 7,899 points, 87.19% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int atanh_max_ulp = 2;
+
+constexpr ErrorBound atanh_error_bounds[] = {
+    {"[0, 1)", 2, 7897LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 0, 2LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int atanh_error_bounds_count = 8;
+
 // Declared bound for cos, 9,523 points, 88.64% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp
@@ -102,6 +156,24 @@ constexpr ErrorBound cos_error_bounds[] = {
 };
 
 constexpr int cos_error_bounds_count = 8;
+
+// Declared bound for cosh, 7,360 points, 88.90% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int cosh_max_ulp = 1;
+
+constexpr ErrorBound cosh_error_bounds[] = {
+    {"[0, 1)", 1, 3943LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 730LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1435LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 746LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 0, 34LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 1, 49LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 17LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 406LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int cosh_error_bounds_count = 8;
 
 // Declared bound for erf, 10,956 points, 77.80% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
@@ -426,6 +498,24 @@ constexpr ErrorBound sincos_out1_error_bounds[] = {
 };
 
 constexpr int sincos_out1_error_bounds_count = 8;
+
+// Declared bound for sinh, 7,360 points, 85.49% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int sinh_max_ulp = 1;
+
+constexpr ErrorBound sinh_error_bounds[] = {
+    {"[0, 1)", 1, 3943LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 730LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1435LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 746LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 34LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 49LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 17LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 406LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int sinh_error_bounds_count = 8;
 
 // Declared bound for sqrt, 7,829 points, 100.00% exactly rounded in the worst measurement.
 //   MSVC 35229: 0 ulp
