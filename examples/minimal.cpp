@@ -1,4 +1,4 @@
-// examples/minimal.cpp: the block README.md quotes, compiled by CI on both host jobs.
+// examples/minimal.cpp: the block README.md quotes, compiled by CI on every host job.
 #include <cstdio>
 
 #include <ulpgrad/erf.h>

@@ -204,6 +204,28 @@ The remaining gap is a device. CI still never runs a binary (the run step exits 
 the bound in `data/error-bounds.json` is a device measurement at `sm_75` that CI
 recompiles but never re-derives.
 
+The `oneapi` job in the same workflow runs on `ubuntu-latest` in
+`intel/oneapi:2026.0.0-devel-ubuntu24.04`, the container the alpaka pin uses for icpx
+2026.0 (Docker Hub manifest digest
+`sha256:5a71507a519c7c05302b53fa32487304df2ee211d6d737d7d948eb53726d4d6f`, 3,709,746,510
+bytes compressed). It installs Ninja and refreshes the image's CMake/Python, prints the
+default denormal mode with `tests/oneapi/denormal_probe.cpp`, configures the host suites
+with `-DCMAKE_CXX_COMPILER=icpx` and `-DCMAKE_CXX_FLAGS=-fp-model=precise` plus the same
+fatal warnings as GCC/Clang (plus `IntelLLVM` in `CMakeLists.txt`), builds and runs
+`ctest`, and compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl`. The runner has no
+GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
+
+Measured inside that container on 2026-12-17: icpx 2026.0.0 defaults to its fast
+floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation, no signed zeros and
+approximate/reciprocal transformations), and under that default 14 of 23 ctest targets
+fail; the job's gate runs `-fp-model=precise` and passes 23 of 23 targets, with the fatal
+warnings still on the compile lines. A separate run with `-fp-model=precise` and
+`-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
+test passing but still fails 9 of 23 targets in subnormal-specific harness tests; it is
+not a clean suite and not the gate. The SYCL kernel compiles, links and runs on the CPU
+runtime with 0 mismatches on 20 results. [`ftz.md`](ftz.md) has the per-target failures
+and the probe output.
+
 ## clang++ in CUDA mode
 
 On Windows there is no clang to test: `clang` is not on `PATH`, and the usual install
@@ -288,6 +310,10 @@ included, and the numbers are the same ones the scalar loop produces.
   on this machine; both ran on the cards above, and `sm_103` is not a 12.8 target.
 - **No clang on Windows** and **no `clang-linker-wrapper` in WSL**, so clang parity is
   object-code-only, and no clang-built binary was executed.
+- **icpx is container-only here.** The oneAPI runs happen inside the
+  `intel/oneapi:2026.0.0-devel-ubuntu24.04` container through WSL2's Docker, not from a
+  host installation. The job covers host code and a CPU SYCL smoke run; no Intel GPU
+  device was exercised.
 - **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
   lines are exercised here with 12.6 at the same `sm_75`.
 - **MSVC 14.51 (VS 18) is not tested.** `find_toolchain.bat` pins VS 2022 by path; the
@@ -309,3 +335,6 @@ builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
 `AGENTS.md`.
 Later, the seven-GPU section brought the run's script and its two records under `data/`, and the
 seven-line ptx xor in `include/ulpgrad/detail/bits.h`.
+The oneAPI addition brought `tests/oneapi/denormal_probe.cpp`, `tests/oneapi/sycl_smoke.cpp`, the
+`oneapi` job in `.github/workflows/ci.yml`, `IntelLLVM` in the `CMakeLists.txt` warning list, and
+the icpx section in `docs/ftz.md`; nothing under `include/`.
