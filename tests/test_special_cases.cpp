@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace {
 
@@ -63,6 +64,7 @@ static_assert(noexcept(ulpgrad::cosh(1.0f)), "cosh cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::asinh(1.0f)), "asinh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::acosh(1.0f)), "acosh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atanh(1.0f)), "atanh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::cbrt(1.0f)), "cbrt cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -127,6 +129,7 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::asinh(from_bits(bits)), bits);
         expect_bits(ulpgrad::acosh(from_bits(bits)), bits);
         expect_bits(ulpgrad::atanh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::cbrt(from_bits(bits)), bits);
     }
 }
 
@@ -1063,5 +1066,35 @@ TEST(Atanh, DomainEdgesSubnormalsAndNearOne) {
         EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::atanh(x), expected),
                   static_cast<unsigned>(ulpgrad::atanh_max_ulp))
             << "input 0x" << std::hex << bits;
+    }
+}
+
+// ----------------------------------------------------------------------------- //
+// cbrt
+// ----------------------------------------------------------------------------- //
+
+TEST(Cbrt, ZerosInfinitiesSubnormalsAndOddness) {
+    expect_bits(ulpgrad::cbrt(0.0f), kPosZero);
+    expect_bits(ulpgrad::cbrt(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::cbrt(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::cbrt(from_bits(kNegInf)), kNegInf);
+    for (const std::pair<float, float> cube : {std::pair<float, float>{8.0f, 2.0f},
+                                               std::pair<float, float>{27.0f, 3.0f},
+                                               std::pair<float, float>{-64.0f, -4.0f},
+                                               std::pair<float, float>{1000.0f, 10.0f}}) {
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::cbrt(cube.first), cube.second),
+                  static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+            << "cbrt(" << cube.first << ")";
+    }
+    for (const std::uint32_t bits : {kMinSubnormal, 0x00000002u, 0x00400000u, 0x007FFFFFu}) {
+        const float x = from_bits(bits);
+        const float negative = from_bits(bits | 0x80000000u);
+        const float expected = static_cast<float>(std::cbrt(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::cbrt(x), expected),
+                  static_cast<unsigned>(ulpgrad::cbrt_max_ulp))
+            << "input 0x" << std::hex << bits;
+        expect_bits(ulpgrad::cbrt(negative), bits_of(ulpgrad::cbrt(x)) | 0x80000000u);
+        EXPECT_NE(bits_of(ulpgrad::cbrt(x)) & 0x7F800000u, 0u)
+            << "a subnormal input has a normal cube root";
     }
 }

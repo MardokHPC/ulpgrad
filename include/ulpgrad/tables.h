@@ -139,6 +139,24 @@ constexpr ErrorBound atanh_error_bounds[] = {
 
 constexpr int atanh_error_bounds_count = 8;
 
+// Declared bound for cbrt, 11,207 points, 93.69% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int cbrt_max_ulp = 1;
+
+constexpr ErrorBound cbrt_error_bounds[] = {
+    {"[0, 1)", 1, 4925LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 381LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 720LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 1439LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 749LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 0, 53LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 36LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 2904LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int cbrt_error_bounds_count = 8;
+
 // Declared bound for cos, 9,523 points, 88.64% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp

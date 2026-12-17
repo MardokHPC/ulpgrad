@@ -113,6 +113,8 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::cosh_max_ulp, 0}},
     {"sinh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sinh(in[0]); },
      {ulpgrad::sinh_max_ulp, 0}},
+    {"cbrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cbrt(in[0]); },
+     {ulpgrad::cbrt_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -155,6 +157,7 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::atanh(x[i]);
             y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
             y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
+            y[(30 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
         } else {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);

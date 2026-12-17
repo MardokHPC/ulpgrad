@@ -10,7 +10,7 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv` |
+| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv` |
 | reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
@@ -271,6 +271,40 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 0 | 0 | 0 | 0 | 0.00 % |
 
 The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `cbrt`
+
+| metric | value |
+|---|---|
+| points in the golden file | 11,210 |
+| points carrying a ULP distance | 11,207 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 93.69 % |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC0E65E66` |
+| GCC 15.2.0 | 1 | `0xC0E65E66` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 4,925 | 1 | 1 | 1 | 93.60 % |
+| [1, 2) | 381 | 1 | 1 | 1 | 92.65 % |
+| [2, 4) | 720 | 1 | 1 | 1 | 92.92 % |
+| [4, 8) | 1,439 | 1 | 1 | 1 | 90.76 % |
+| [8, 16) | 749 | 1 | 1 | 1 | 94.39 % |
+| [16, 32) | 53 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 36 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,904 | 1 | 1 | 1 | 95.25 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.

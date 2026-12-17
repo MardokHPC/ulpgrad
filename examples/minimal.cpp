@@ -20,12 +20,13 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: thirty functions, every header compiles for host and device
+    // float32: thirty-one functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
     float rsq  = ulpgrad::rsqrt(x);      // no division, no SFU: three Newton steps, even exponent
     float sqr  = ulpgrad::sqrt(x);       // correctly rounded, the exponent split on the bits
+    float cb   = ulpgrad::cbrt(x);       // exponent mod 3, one fitted polynomial and one Newton step
     float ln   = ulpgrad::log(x);        // one reduction, one atanh series
     float lg2  = ulpgrad::log2(x);       // the same series, scaled by log2(e)
     float lg10 = ulpgrad::log10(x);      // the same series, scaled by log10(e) with hi+lo
@@ -58,13 +59,13 @@ float all_of_them(float x, float y) {
     double dlg = ulpgrad::fp64::log(1.0);  // +0
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
-    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw + ge +
-           ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy + pw +
-           static_cast<float>(dex) + static_cast<float>(dlg);
+    return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
+           ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
+           pw + static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the thirty-three results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the thirty-four results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

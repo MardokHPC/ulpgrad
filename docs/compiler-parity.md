@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to thirty
-float32 functions and 292,818 points, and the fp64 line to its own two files and 54,202.
+M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to thirty-one
+float32 functions and 304,028 points, and the fp64 line to its own two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -350,6 +350,24 @@ contraction shape: `sinh`'s half factor has no addend, `cosh`'s final `0.5*sum +
 `ULPGRAD_FMA`, the products in `asinh`/`acosh` are pinned `ULPGRAD_FMA`s, and `atanh` forms its ratio
 through `divide_scaled` with the sign on the bits. The `-ftz=true` side of the same five functions is
 in [`ftz.md`](ftz.md).
+
+## M13 L3: cbrt
+
+The third tranche of M13 adds one function, `cbrt`, so the sample is thirty-one golden files and
+304,028 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 304,028 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 304,028 points |
+
+The harness prints 7,641,742 parity comparisons and 313,556 bound ones on this tree, zero mismatches
+on either question; the committed measurements agree per record again, with `cbrt` 1 ULP on both
+compilers, worst `0xC0E65E66` (-7.19902325) and 93.69 % exactly rounded. The audit gains one pinned
+product pair in `roots.h`: `q^2` is `ULPGRAD_FMA(q, q, 0)` and the Newton residual is
+`ULPGRAD_FMA(-q2, q, y)`, the correction is a single division by `3*q^2`, and the polynomial chain is
+all `ULPGRAD_FMA` with the exponent-mod-3 reduction and the final scaling on the bits. The
+`-ftz=true` side of the same function is in [`ftz.md`](ftz.md).
 
 ## What this does not prove
 

@@ -196,6 +196,17 @@ def ref_sqrt(x):
     return mpmath.sqrt(mpmath.mpf(x))
 
 
+def ref_cbrt(x):
+    """cbrt(x): odd, +-0 keeps its sign, +-inf stays."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.inf if x > 0 else -mpmath.inf
+    sign = -1 if x < 0 else 1
+    value = mpmath.cbrt(mpmath.mpf(abs(x)))
+    return -value if sign < 0 else value
+
+
 def ref_gelu_tanh(x):
     """x*sigmoid(2z), z = sqrt(2/pi)*(x + 0.044715*x^3): -0 at -inf, the sign of a zero kept.
 
@@ -1058,6 +1069,49 @@ def sqrt_sample(seed, uniform_dense, uniform_wide, subnormal_points):
         ('wide', uniform_bits(uniform_wide, seed ^ 0x9E3779B9, 1e-30, 1e30)),
         ('negative', uniform_bits(300, seed ^ 0x4B1D5EED, -100.0, -0.001)),
         ('borders', rsqrt_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def cbrt_borders():
+    """Zero, the exponent-mod-3 edges, exact cubes, the ends and the subnormals."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x00800000, 8))
+    out.extend(around(0x80800000, 8))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MIN_SUB | 0x80000000, 4))
+    out.extend(around(F32_MAX, 4))
+    out.extend(around(F32_MAX | 0x80000000, 4))
+    for value in (1.0, -1.0, 2.0, -2.0, 4.0, -4.0, 8.0, -8.0, 27.0, -27.0, 64.0, -64.0,
+                  125.0, -125.0, 1000.0, -1000.0, 1e6, -1e6, 1e15, -1e15, 1e30, -1e30):
+        out.extend(around(int(np.float32(value).view(np.uint32)), 4))
+    for field in range(1, 255, 5):
+        base = int(np.uint32(field) << np.uint32(23))
+        for bits in (base, base | 0x007FFFFF):
+            for sign in (0, 0x80000000):
+                out.extend(around(int(bits) | sign, 3))
+    return dedupe(out)
+
+
+def cbrt_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Stratified: dense near zero, wide magnitudes, structural, borders, subnormals."""
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-10.0, 10.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-30), np.log(1e30), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    small_signs = rng.choice([-1.0, 1.0], 1000).astype(np.float32)
+    small = (small_signs * np.exp(rng.uniform(np.log(1e-45), np.log(1e-1), 1000))).astype(
+        np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('small', small.view(np.uint32)),
+        ('structural', trig_structural_sample()),
+        ('borders', cbrt_borders()),
         ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
         ('specials', special_bits()),
     ]
@@ -2204,6 +2258,7 @@ FUNCTIONS = {
     'atanh': (ref_atanh, atanh_sample, 1, 1, HYPERBOLIC_DPS),
     'atan': (ref_atan, atan_sample, 1, 1, INVERSE_TRIG_DPS),
     'atan2': (ref_atan2, atan2_sample, 2, 1, INVERSE_TRIG_DPS),
+    'cbrt': (ref_cbrt, cbrt_sample, 1, 1, 40),
     'erf': (ref_erf, erf_sample, 1, 1, 40),
     'erfc': (ref_erfc, erfc_sample, 1, 1, 40),
     'exp': (ref_exp, exp_sample, 1, 1, 40),

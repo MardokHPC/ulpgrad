@@ -281,6 +281,19 @@ returns its domain constants before arithmetic; the intermediate ranges of the m
 are all in the normal range, so no fp32 operation takes or produces a subnormal on the sweep.
 None of the five has a nonzero mismatch in the golden sample or the subnormal sweep.
 
+## M13 L3: cbrt
+
+The check covers thirty-one functions and thirty-two outputs since M13 L3. `cbrt` joins the union:
+on Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`):
+0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight
+one-argument golden files — 258,833 points — and 0 on the 16,777,216 subnormal arguments of the
+sweep; `atan2`, `hypot` and `pow` keep their own two-argument blocks (201,326,592 companion pairs
+each, 0 mismatches); 0 host/device differences; every `max_ulp` within the declared bound under the
+flag — `cbrt` 1. The exponent mod 3 reduction and the subnormal renormalisation run on the bit
+patterns, so `y` in `[1, 8)` and every result are normal; the polynomial `q`, `q^2`, the residual
+and the quotient are all normal or zero, and the final `2^k` scaling is an exponent-field move.
+No mismatch on the golden sample or the subnormal sweep.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -448,7 +461,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 292,818 points; the sweep
+- **The sample, not the domain.** The golden sample is 304,028 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -472,7 +485,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 27 one-argument golden files + the subnormal sweeps
+bash tests/device/run.sh --ftz            # 28 one-argument golden files + the subnormal sweeps
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

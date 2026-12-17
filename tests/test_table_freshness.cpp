@@ -196,10 +196,10 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const char* expected[] = {"acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cos",
-                              "cosh", "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "hypot",
-                              "log", "log10", "log1p", "log2", "pow", "rsqrt", "sigmoid", "silu",
-                              "sin", "sincos", "sinh", "sqrt", "tan", "tanh"};
+    const char* expected[] = {"acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt",
+                              "cos", "cosh", "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh",
+                              "hypot", "log", "log10", "log1p", "log2", "pow", "rsqrt", "sigmoid",
+                              "silu", "sin", "sincos", "sinh", "sqrt", "tan", "tanh"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
@@ -254,7 +254,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 31u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 32u) << "a compiler measurement is missing or has fewer "
                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -602,6 +602,18 @@ TEST(TableFreshness, AtanhBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("atanh");
     expect_matches(*function, ulpgrad::atanh_error_bounds, ulpgrad::atanh_error_bounds_count,
                    ulpgrad::atanh_max_ulp);
+}
+
+TEST(TableFreshness, CbrtBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "cbrt");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no cbrt entry";
+
+    SCOPED_TRACE("cbrt");
+    expect_matches(*function, ulpgrad::cbrt_error_bounds, ulpgrad::cbrt_error_bounds_count,
+                   ulpgrad::cbrt_max_ulp);
 }
 
 TEST(TableFreshness, CoshBoundsMatchTheMeasuredJson) {
