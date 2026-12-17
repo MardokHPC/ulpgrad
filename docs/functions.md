@@ -260,6 +260,26 @@ the canonical quiet NaN; `y = ±inf` returns `x`; `x = ±0` returns `±0`. The t
 have 15,444 points each: 15,369 measured, 51 NaN inputs and 24 domain-NaN outputs bit for bit, all
 eight buckets populated and every point exact.
 
+## `fma`
+
+`fma` is 0 ULP on the sample, 100 % exactly rounded, and computes `x*y + z` with a single rounding on
+the full float32 range. Its special table runs on the bit patterns before arithmetic: `0 * inf` is the
+canonical quiet NaN `0x7FC00000` even when `z` is a NaN; otherwise a NaN argument keeps its payload,
+first argument first in `x, y, z` order; product infinity plus opposite-sign infinity is the canonical
+quiet NaN; infinity plus finite keeps the infinite sign; both zero terms follow the signed-zero
+addition rule (`-0` only when product and addend are both `-0`, exact cancellation of non-zero terms
+is `+0`). The fast path calls `ULPGRAD_FMA` only when `x`, `y` and `z` are normal, the product
+exponent range places the exact product in the normal range, and the fast result is itself finite
+normal. Every other case — subnormal operands, product or result subnormal or zero, overflow and
+cancellation — goes to the exact integer path: 24x24-bit significands form a 48-bit product, the
+product and `z` are aligned in a 512-bit magnitude on a common binary exponent, signs are compared
+and subtracted or added exactly, and the exact sum is rounded once to float32 including the subnormal
+grid and overflow. No double rounding through binary64 occurs; the fast path is rejected if its
+result is zero, subnormal, infinity or NaN. The golden file has 12,468 points (11,619 measured, 737
+NaN inputs, 112 domain-NaN outputs bit for bit, all eight buckets): 3,500 uniform, 2,500 wide, 1,200
+cancellation pairs whose `z` is the negated rounded product, 960 band points, 808 borders including
+exact ties, 2,500 subnormal placements and 1,000 special triples; every point is exact.
+
 ## `pow`
 
 `pow` is 1 ULP and is the only function whose internal arithmetic is binary64. The reason is the
@@ -289,5 +309,5 @@ just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add u
 near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
 1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
 just above one), `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP) and `cbrt` at `0xC0E65E66`
-(`-7.19902325`, 1 ULP). `sqrt`, `fmod` and `remainder` have no worst input because every measured
-point is exact. No bucket grows with the argument.
+(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder` and `fma` have no worst input because every
+measured point is exact. No bucket grows with the argument.

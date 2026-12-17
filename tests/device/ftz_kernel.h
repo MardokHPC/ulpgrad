@@ -11,6 +11,7 @@
 
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -110,6 +111,14 @@ __global__ void apply_remainder(const float* x_in, const float* y_in, float* out
     }
 }
 
+__global__ void apply_fma(const float* x_in, const float* y_in, const float* z_in, float* out,
+                          int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::fma(x_in[i], y_in[i], z_in[i]);
+    }
+}
+
 }  // namespace
 
 void FTZ_RUN(const float* x, float* y, int n) {
@@ -134,4 +143,8 @@ void FTZ_RUN_FMOD(const float* x_in, const float* y_in, float* out, int n) {
 
 void FTZ_RUN_REMAINDER(const float* x_in, const float* y_in, float* out, int n) {
     apply_remainder<<<(n + 255) / 256, 256>>>(x_in, y_in, out, n);
+}
+
+void FTZ_RUN_FMA(const float* x_in, const float* y_in, const float* z_in, float* out, int n) {
+    apply_fma<<<(n + 255) / 256, 256>>>(x_in, y_in, z_in, out, n);
 }

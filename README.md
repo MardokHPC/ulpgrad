@@ -11,11 +11,11 @@
 > high-precision reference and lives in [`docs/error-tables.md`](docs/error-tables.md); the build fails
 > if the committed table and the measurement disagree.
 
-`ulpgrad` is a header-only C++17 library of approximate `float32` math functions: thirty-three of them,
+`ulpgrad` is a header-only C++17 library of approximate `float32` math functions: thirty-four of them,
 from `exp`, `log` and `rsqrt` to the trigonometric pair, the inverse trigonometric and hyperbolic
-families, `hypot`, `pow`, `fmod`, `remainder`, `sqrt`, `cbrt`, `log10`, `atan` and `tan`. One header
-compiles on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a test
-rather than a sentence in a README.
+families, `hypot`, `pow`, `fmod`, `remainder`, `fma`, `sqrt`, `cbrt`, `log10`, `atan` and `tan`. One
+header compiles on the CPU and on the GPU, it has no link dependencies, and the accuracy claim is a
+test rather than a sentence in a README.
 
 `float64` is a second line in the same repository, opt-in and separate: `ulpgrad::fp64::exp` and
 `ulpgrad::fp64::log` on `double`, with their own golden reference, their own measurement and their own
@@ -29,8 +29,8 @@ library: [the FP64 line](#fp64-line-opt-in) says the rest.
 > the tanh-approximation GELU in `ulpgrad/gelu.h`, `erf` with its complement `erfc` in
 > `ulpgrad/erf.h`, `sin`, `cos`, `sincos` and `tan` in `ulpgrad/trig.h`, `atan`, `atan2`, `asin` and
 > `acos` in `ulpgrad/inverse_trig.h`, `hypot` in `ulpgrad/hypot.h`, `fmod` and `remainder` in
-> `ulpgrad/remainder.h`, and `pow` in `ulpgrad/pow.h`, with the declared bounds in
-> `ulpgrad/tables.h` and the table in
+> `ulpgrad/remainder.h`, `fma` in `ulpgrad/fma.h`, and `pow` in `ulpgrad/pow.h`, with the declared
+> bounds in `ulpgrad/tables.h` and the table in
 > [`docs/error-tables.md`](docs/error-tables.md), both generated from one measurement against a
 > committed golden reference. The `float64` line ships as `ulpgrad/fp64/exp.h` and
 > `ulpgrad/fp64/log.h` with `fp64/tables64.h`, on the same terms.
@@ -62,7 +62,7 @@ rounding.
 
 | Requirement | Detail |
 |---|---|
-| Compiler | C++17. What has actually been built: MSVC 19.44 (VS 2022, toolset 14.44), GCC 11 on Ubuntu 22.04 in CI, GCC 15.2.0 in WSL2, nvcc 11.8 / 12.4.131 / 12.6.20 / 12.8.93 for the device half, clang 21.1.8 to objects only, icpx 2026.0.0 in the oneAPI container for the host suites and a CPU SYCL smoke run (the host suites run with `-fp-model=precise`; the default fast model fails 14 of 23 ctest targets, see [`docs/ftz.md`](docs/ftz.md)). No minimum version is promised: none of the older ones is built anywhere |
+| Compiler | C++17. What has actually been built: MSVC 19.44 (VS 2022, toolset 14.44), GCC 11 on Ubuntu 22.04 in CI, GCC 15.2.0 in WSL2, nvcc 11.8 / 12.4.131 / 12.6.20 / 12.8.93 for the device half, clang 21.1.8 to objects only, icpx 2026.0.0 in the oneAPI container for the host suites and a CPU SYCL smoke run (the host suites run with `-fp-model=precise`; the default fast model fails 19 of 28 ctest targets, see [`docs/ftz.md`](docs/ftz.md)). No minimum version is promised: none of the older ones is built anywhere |
 | Build system | CMake 3.18+ |
 | GPU (optional) | CUDA 11.8+ on Linux; **CUDA 12.4+ on Windows**, because MSVC 14.44's STL headers refuse older CUDA with `STL1002` and `--allow-unsupported-compiler` does not bypass a guard that lives in the STL. The tests never need a GPU |
 | Dependencies | none at link time; GoogleTest is fetched only when `ULPGRAD_BUILD_TESTS=ON` |
@@ -90,6 +90,7 @@ code on this page cannot drift from code that builds.
 
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/gelu.h>
@@ -108,7 +109,7 @@ code on this page cannot drift from code that builds.
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: thirty-three functions, every header compiles for host and device
+    // float32: thirty-four functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -143,6 +144,7 @@ float all_of_them(float x, float y) {
     float pw   = ulpgrad::pow(x, y);     // exp(y*ln x) in binary64 inside: 1 ULP on the sample
     float fm   = ulpgrad::fmod(x, y);    // exact integer remainder on the bits, sign of x
     float rm   = ulpgrad::remainder(x, y);  // nearest-even quotient, exact, |r| <= |y|/2
+    float fm2  = ulpgrad::fma(x, y, y);  // x*y + y once: ULPGRAD_FMA fast path, exact fallback
 
     // float64, opt-in: two functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
@@ -151,11 +153,11 @@ float all_of_them(float x, float y) {
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
            ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
-           pw + fm + rm + static_cast<float>(dex) + static_cast<float>(dlg);
+           pw + fm + rm + fm2 + static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the thirty-six results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the thirty-seven results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }
@@ -254,7 +256,7 @@ commit, the flags and the measured output.
 | `ulpgrad/detail/bits.h` | `ulp_distance`, `scale_by_pow2`, the FTZ hoist/multiply/divide, bit casts | done |
 | `ulpgrad/detail/coefficients.h` | minimax coefficients, hex pattern next to each | generated |
 | `ulpgrad/detail/pow_coefficients.h` | internal binary64 log/exp coefficients of `pow`, hex pattern next to each | generated |
-| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `acosh_max_ulp`, `asinh_max_ulp`, `atanh_max_ulp`, `cbrt_max_ulp`, `cosh_max_ulp`, `sinh_max_ulp`, `hypot_max_ulp`, `pow_max_ulp`, `fmod_max_ulp`, `remainder_max_ulp`, `sqrt_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log10_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, `tan_max_ulp`, `atan_max_ulp`, `asin_max_ulp`, `acos_max_ulp`, `atan2_max_ulp`, per-bucket `ErrorBound` rows | generated |
+| `ulpgrad/tables.h` | `exp_max_ulp`, `exp2_max_ulp`, `expm1_max_ulp`, `erf_max_ulp`, `erfc_max_ulp`, `gelu_tanh_max_ulp`, `acosh_max_ulp`, `asinh_max_ulp`, `atanh_max_ulp`, `cbrt_max_ulp`, `cosh_max_ulp`, `sinh_max_ulp`, `hypot_max_ulp`, `pow_max_ulp`, `fmod_max_ulp`, `remainder_max_ulp`, `fma_max_ulp`, `sqrt_max_ulp`, `rsqrt_max_ulp`, `log_max_ulp`, `log10_max_ulp`, `log2_max_ulp`, `log1p_max_ulp`, `tanh_max_ulp`, `sigmoid_max_ulp`, `silu_max_ulp`, `sin_max_ulp`, `cos_max_ulp`, `sincos_out0_max_ulp`, `sincos_out1_max_ulp`, `tan_max_ulp`, `atan_max_ulp`, `asin_max_ulp`, `acos_max_ulp`, `atan2_max_ulp`, per-bucket `ErrorBound` rows | generated |
 | `ulpgrad/erf.h` | `erf`, `erfc` — one header, one fit per range, `erfc` never as `1 - erf` | done |
 | `ulpgrad/exp.h` | `exp`, `exp2`, `expm1` | done |
 | `ulpgrad/gelu.h` | `gelu_tanh` — the tanh approximation, argument as hi+lo | done |
@@ -273,6 +275,7 @@ commit, the flags and the measured output.
 | `ulpgrad/detail/poly.h` | FMA-only polynomial evaluation | not built: a 7-line Horner chain in each function beats a header |
 | `ulpgrad/pow.h` | `pow` — the 9.2.1 special table on the bits, then `exp(y·ln|x|)` in internal binary64 fits | done |
 | `ulpgrad/remainder.h` | `fmod`, `remainder` — exact integer long division on significand and exponent bits, shared IEEE special table, no fp32 arithmetic | done |
+| `ulpgrad/fma.h` | `fma` — `ULPGRAD_FMA` on the guarded normal path, exact 48-bit product plus aligned addend and one rounding otherwise | done |
 | `ulpgrad/fp64/detail/fp64_bits.h` | 64-bit bit casts, `monotone_key64` and `ulp_distance64` (unsigned), `scale_by_pow2` | done, opt-in |
 | `ulpgrad/fp64/detail/coefficients64.h` | binary64 coefficients and the two `exp` thresholds, hex pattern next to each | generated |
 | `ulpgrad/fp64/tables64.h` | `fp64::exp_max_ulp`, `fp64::log_max_ulp`, per-bucket `fp64::ErrorBound` rows | generated |
@@ -318,11 +321,12 @@ README a number comes from a document instead of a run.
 | `tanh` | 2 | 2 | equal |
 
 Eleven better, six equal, none worse. And every function keeps its bound under `-ftz=true`: the same
-headers compiled with the flag and without agree **bit for bit** on all 334,916 golden points and on
+headers compiled with the flag and without agree **bit for bit** on all 347,384 golden points and on
 **every float32 subnormal argument** — 16,777,216 points per one-argument function — plus
 1,006,632,960 two-argument pairs that put every subnormal in either position of `atan2`, `hypot`,
-`pow`, `fmod` and `remainder`, on both measured pairs, GCC 15.2.0 with nvcc 12.4.131 in WSL2 and
-MSVC 14.44 with nvcc 12.6.20 on
+`pow`, `fmod` and `remainder`, and the 704,643,072-point reduced ternary grid of `fma` (every
+subnormal in each of x, y and z against fourteen companion pairs), on both measured pairs, GCC
+15.2.0 with nvcc 12.4.131 in WSL2 and MSVC 14.44 with nvcc 12.6.20 on
 Windows. The per-function table from before the fix, the one recipe behind it and the two mutation
 controls are in [`docs/ftz.md`](docs/ftz.md).
 For scale, the documented figure for `libdevice expf` under `-ftz=true` is not a number at all:
@@ -345,6 +349,7 @@ worst inputs at the end:
 | `hypot` | [the larger magnitude factored out, both ends of the range](docs/functions.md#hypot) |
 | `pow` | [the special table on the bits, then binary64 log and exp so `y·ln x` stays accurate](docs/functions.md#pow) |
 | `fmod`, `remainder` | [exact integer long division on the significand bits, shared special table, no fp32 instruction](docs/functions.md#fmod-remainder) |
+| `fma` | [guarded `ULPGRAD_FMA` fast path, exact 48-bit integer product and aligned addend otherwise](docs/functions.md#fma) |
 | `sqrt` | [the exponent split on the bits, one correctly rounded hardware root](docs/functions.md#sqrt) |
 | `cbrt` | [exponent mod 3 on the bits, a fitted polynomial and one Newton residual step](docs/functions.md#cbrt) |
 | `sinh`, `cosh` | [`expm1` near zero, half `exp(|x|)` in the tail, the overflow edge](docs/functions.md#sinh-cosh) |
@@ -531,22 +536,22 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 
 ## Quality
 
-- **24 host suites, 263 cases**, runnable without a GPU: the whole `ctest` run is one to two seconds
+- **25 host suites, 270 cases**, runnable without a GPU: the whole `ctest` run is one to two seconds
   on the i7-8700K with MSVC Release, from 0.9 s warm to 1.8 s with the binaries and golden files cold.
 - **A device check that compiles the real headers** (`tests/device/exp_smoke.cu`) and answers two
-  questions separately on **every point of the thirty-three golden files** — 334,916 points, 33
-  functions, and the totals the harness prints at the end of the run: **7,886,572 parity
-  comparisons and 344,444 bound ones**. *Parity*: the device result equals the host result bit for
+  questions separately on **every point of the thirty-four golden files** — 347,384 points, 34
+  functions, and the totals the harness prints at the end of the run: **7,899,040 parity
+  comparisons and 356,912 bound ones**. *Parity*: the device result equals the host result bit for
   bit, so a differing bit fails the build. *Bound*: the device result stays within the number
   declared in `tables.h`, measured against the same reference the host suite uses. NaN
   patterns are compared bit for bit, never on the ULP metric. Every one-argument function runs on
   every one-argument file — 258,833 points, which `sincos` counts twice — while `atan2`, `hypot`,
-  `pow`, `fmod` and `remainder` run on the union of the two-argument files only, 76,083 points; the
-  kernel is told the file's arity, so it never reads a column that was not uploaded. It exits 77
-  without a GPU, so CI compiles it anywhere, and the reference directory is a command-line argument
-  rather than a compiled-in path.
+  `pow`, `fmod` and `remainder` run on the union of the two-argument files only, 76,083 points, and
+  `fma` runs on its three-argument file, 12,468 points; the kernel is told the file's arity, so it
+  never reads a column that was not uploaded. It exits 77 without a GPU, so CI compiles it anywhere,
+  and the reference directory is a command-line argument rather than a compiled-in path.
 - **A second device check for the fp64 line** (`tests/device/fp64_smoke.cu`): its own translation
-  unit, because two binary64 functions compile slower and use more registers than the thirty-three float32
+  unit, because two binary64 functions compile slower and use more registers than the thirty-four float32
   ones, and the line is opt-in. Same two questions: host against device bit for bit, and the device
   against the 70-digit reference, on all 54,202 points of both files — 108,404 parity comparisons,
   0 mismatches, 1 ULP on `exp` and `log` against a declared 1. `run.bat` and `run.sh` run it after
@@ -555,7 +560,9 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   and `-ftz=true` in one process, compared bit for bit on the golden sample and on every float32
   subnormal argument, with the declared bound checked under `-ftz=true`; `atan2`, `hypot`, `pow`,
   `fmod` and `remainder` get a two-argument block each, every subnormal against six companions in
-  both positions — 1,006,632,960 pairs. Run it with `tests\device\run.bat --ftz` or
+  both positions — 1,006,632,960 pairs; `fma` gets a reduced ternary grid over every subnormal
+  pattern in each of `x`, `y` and `z` against fourteen companion pairs, 704,643,072 points. Run it
+  with `tests\device\run.bat --ftz` or
   `bash tests/device/run.sh --ftz`; it exits 1 on a single differing bit, 77 without a GPU. Two fixes
   reverted in a scratch copy fail this check while the plain one still passes, which is the mutation
   control in [`docs/ftz.md`](docs/ftz.md).
@@ -563,9 +570,9 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
 - CI builds and runs the host suites on Ubuntu 22.04 (GCC) and Windows 2022 (MSVC), compiles the
   device check on Ubuntu, and runs a fourth job with icpx 2026.0 inside the
   `intel/oneapi:2026.0.0-devel-ubuntu24.04` container. The oneAPI job runs the host suites with
-  `-fp-model=precise` (warning-fatal, 23 of 23 ctest targets pass) and a SYCL kernel compiled with
+  `-fp-model=precise` (warning-fatal, 28 of 28 ctest targets pass) and a SYCL kernel compiled with
   `icpx -fsycl` (run on the CPU runtime when present); a probe prints the compiler's default fast
-  model, under which 14 of 23 targets fail, recorded in [`docs/ftz.md`](docs/ftz.md). No bound was
+  model, under which 19 of 28 targets fail, recorded in [`docs/ftz.md`](docs/ftz.md). No bound was
   changed.
 - **The declared bound is a test.** `tests/test_exp.cpp` reads the committed golden reference and fails
   if the measured maximum exceeds the number in `tables.h`; `tests/test_table_freshness.cpp` fails if
@@ -586,8 +593,9 @@ Full write-ups: [`m0_exp/REPORT.md` §10](experiments/m0_exp/REPORT.md) and
   a small correction, a sum of two squares has to be exact before it is rooted, a logarithm times a
   huge exponent has to keep its digits, and 40 digits leave the reference's own rounding visible; 70
   for the fp64 line, whose arguments reach 10³⁰⁸), with an explicit single rounding to `float32` — or to `binary64` for fp64 — not a cast through a wider type,
-  which would double round. `fmod` and `remainder` are exact rational arithmetic on the float32
-  inputs, with no mpmath step, because both results are exactly representable.
+  which would double round. `fmod`, `remainder` and `fma` use exact rational arithmetic from the
+  float32 inputs, with no mpmath step: `fmod` and `remainder` results are exactly representable, and
+  `fma` is rounded once by the generator's integer rounding.
 - Everything is regenerable from committed scripts: `experiments/m0_exp/run.bat`,
   `experiments/m0_gpu/run.bat`, `experiments/m3_fit/` (both word sizes),
   `experiments/m10_fp64/`, `experiments/m12_pow/`, `tools/gen_table.py`.
@@ -634,7 +642,7 @@ green.
   `exp.h`, and every function built on it remeasured — not a better polynomial; the polynomial is
   already a rounding.
 - **The CPU is not where this wins.** Platform `expf` already achieves 1 ULP on this sample and is
-  faster. The product is the flat bound, the identical result on both targets, and thirty-three
+  faster. The product is the flat bound, the identical result on both targets, and thirty-four
   bounds that still hold under `-ftz=true`, which is where libdevice's own `expf` does not.
 - **It is not faster than `__expf`, and it will not be.** Two SFU instructions cannot be beaten by a
   polynomial. If your kernel is arithmetic-bound on `exp`, `__expf` with 63 ULP is the honest choice.
@@ -658,7 +666,7 @@ green.
   The design argument is that the compensated Cody-Waite carries `r` to about `2^-48` and the
   Payne-Hanek stage knows `x·2/pi` to `2^-96` over the whole exponent range; the measurement is 9,528
   points chosen to hunt the failure — the float32 nearest `n·(pi/2)` in every binade, both sides of
-  `2^-13` and `2^24` — plus the device parity on every point of all thirty-three golden files. It is not
+  `2^-13` and `2^24` — plus the device parity on every point of all thirty-four golden files. It is not
   an enumeration of `2^32`, and the honest status is the one the library claims: a measured bound, not
   a proof.
 - **`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and the samples are stratified, not complete.**
@@ -701,6 +709,17 @@ green.
   `|fmod| < |y|`; `remainder` uses the nearest-even quotient and `|remainder| <= |y|/2`, also keeping
   the sign of `x` on zero. The shared special table runs on the bits first: NaN payload, `y = ±0` or
   `x = ±inf` gives the canonical quiet NaN, `y = ±inf` returns `x`, and `x = ±0` returns `±0`.
+- **`fma` is 0 ULP and 100 % exactly rounded on 12,468 golden points.** The golden sample includes
+  11,619 measured points, 737 NaN inputs and 112 domain-NaN outputs bit for bit, all eight buckets,
+  1,200 cancellation pairs whose `z` is the negated rounded product, exact ties, 2,500 subnormal
+  placements and 1,000 special triples. The special table runs on the bits: `0 * inf` is the canonical
+  quiet NaN even with a NaN addend, otherwise NaN payloads follow argument priority x, y, z;
+  opposite-sign infinities are invalid; signed-zero addition follows IEEE. The fast path uses
+  `ULPGRAD_FMA` only with normal operands, a normal product exponent range and a finite normal result;
+  everything else uses the exact integer path (48-bit product, 512-bit alignment with z, one rounding
+  including the subnormal grid and overflow) and never double rounds through binary64. The reduced
+  FTZ ternary grid covers every subnormal in each position against fourteen companion pairs,
+  704,643,072 points, with 0 mismatches and 0 ULP.
 - **`sinh` and `cosh` are 1 ULP, `asinh`, `acosh` and `atanh` are 2 ULP on the sample.** `sinh` and
   `cosh` use `expm1` on both sides of zero below 10 and `exp_times` in the tail; `sinh` returns the
   argument itself below `2^-13` (subnormals included), keeps its sign in the factor, and guards the
@@ -739,8 +758,8 @@ green.
 - **What is still not verified.** AMD and Intel GPU devices and CPU vector maths: no `hipcc` build
   exists, and the icpx job in CI measures host code and a CPU SYCL smoke run only, not an Intel GPU
   device. The headers are written to compile off CUDA, but that is a claim about `config.h`; icpx
-  2026.0.0's default fast floating-point model fails 14 of the 23 ctest targets, recorded in
-  [`docs/ftz.md`](docs/ftz.md), while the CI job runs the suite with `-fp-model=precise` (23 of 23
+  2026.0.0's default fast floating-point model fails 19 of the 28 ctest targets, recorded in
+  [`docs/ftz.md`](docs/ftz.md), while the CI job runs the suite with `-fp-model=precise` (28 of 28
   targets pass). If you build it with `hipcc` or on a SYCL device and run `tests/device/run.sh` (or
   `tests\device\run.bat`), an issue with the command, the device and the output is worth having.
   `sm_103` and `sm_121`, which need CUDA 12.9 and have no hardware here. Clang, which compiles the
@@ -758,6 +777,7 @@ ulpgrad/
 │   ├── config.h              # ULPGRAD_HD, ULPGRAD_FMA, ULPGRAD_FMA64, ULPGRAD_FORCE_INLINE
 │   ├── erf.h                 # erf, erfc, one fit per range
 │   ├── exp.h                 # exp, exp2, expm1, exp_times (detail)
+│   ├── fma.h                 # fma: guarded ULPGRAD_FMA fast path, exact integer fallback
 │   ├── fp64/
 │   │   ├── exp.h             # fp64::exp, opt-in: exact reduction, degree-12 fit
 │   │   ├── log.h             # fp64::log, opt-in: atanh series with one correction
@@ -834,6 +854,7 @@ ulpgrad/
 │   ├── test_hypot.cpp
 │   ├── test_pow.cpp
 │   ├── test_remainder.cpp    # fmod and remainder golden bounds, ties, subnormals, specials
+│   ├── test_fma.cpp          # fma golden bounds, specials, ties, subnormal cancellation
 │   ├── test_gelu.cpp
 │   ├── test_sigmoid_silu.cpp
 │   ├── test_special_cases.cpp

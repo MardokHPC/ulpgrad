@@ -15,8 +15,9 @@ it. The compile matrices below were compiled, not run; the section on the seven 
 runs the binaries, on hardware this machine does not have. The measurements in this page are
 from the twenty-function tree at `21c60d9`; M12 adds `pow`, M13 L1 adds `sqrt`, `log10`, `atan`
 and `tan`, M13 L2 adds `sinh`, `cosh`, `asinh`, `acosh` and `atanh`, M13 L3 adds `cbrt`, M13 L4
-adds `fmod` and `remainder`, and the current local device checks cover 33 functions, 334,916 golden
-points, 7,886,572 parity comparisons and 344,444 bound comparisons (see `README.md`).
+adds `fmod` and `remainder`, M13 L5 adds `fma`, and the current local device checks cover 34
+functions, 347,384 golden points, 7,899,040 parity comparisons and 356,912 bound comparisons (see
+`README.md`).
 
 ## Machine and toolchains
 
@@ -218,11 +219,11 @@ GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports 
 
 Measured inside that container on 2026-12-17: icpx 2026.0.0 defaults to its fast
 floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation, no signed zeros and
-approximate/reciprocal transformations), and under that default 14 of 23 ctest targets
-fail; the job's gate runs `-fp-model=precise` and passes 23 of 23 targets, with the fatal
-warnings still on the compile lines. A separate run with `-fp-model=precise` and
+approximate/reciprocal transformations), and under that default 19 of 28 ctest targets
+fail; the job's gate runs `-fp-model=precise` and passes 28 of 28 targets (0.48 s), with
+the fatal warnings still on the compile lines. A separate run with `-fp-model=precise` and
 `-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
-test passing but still fails 9 of 23 targets in subnormal-specific harness tests; it is
+test passing but still fails 12 of 28 targets in subnormal-specific harness tests; it is
 not a clean suite and not the gate. The SYCL kernel compiles, links and runs on the CPU
 runtime with 0 mismatches on 20 results. [`ftz.md`](ftz.md) has the per-target failures
 and the probe output.

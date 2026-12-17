@@ -106,6 +106,7 @@ SUITES = [
     'tests/test_hypot.cpp',
     'tests/test_pow.cpp',
     'tests/test_remainder.cpp',
+    'tests/test_fma.cpp',
     'tests/test_gelu.cpp',
     'tests/test_special_cases.cpp',
     'tests/test_table_freshness.cpp',
@@ -458,7 +459,7 @@ def emit_markdown(data, docs, path, fp64=None):
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 '
                  'digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, '
                  'a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge '
-                 'exponent does not fit in 40), direct RNE; `fmod` and `remainder` use exact '
+                 'exponent does not fit in 40), direct RNE; `fmod`, `remainder` and `fma` use exact '
                  '`fractions.Fraction` arithmetic from the float32 bits, direct RNE |')
     lines.append('| the runs being measured | `tools/measure_bounds.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |')

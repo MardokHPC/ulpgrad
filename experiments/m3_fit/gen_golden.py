@@ -243,6 +243,55 @@ def ref_remainder(x, y):
     return -magnitude if negative else magnitude
 
 
+def _round_fraction_to_int(value):
+    quotient, remainder = divmod(value.numerator, value.denominator)
+    twice = 2 * remainder
+    if twice > value.denominator or (twice == value.denominator and (quotient & 1) != 0):
+        return quotient + 1
+    return quotient
+
+
+def _floor_log2_fraction(value):
+    exponent = value.numerator.bit_length() - value.denominator.bit_length()
+    if exponent >= 0:
+        if value.numerator < (value.denominator << exponent):
+            exponent -= 1
+    elif (value.numerator << (-exponent)) < value.denominator:
+        exponent -= 1
+    return exponent
+
+
+def _f32_bits_from_fraction(value):
+    """Exact Fraction to float32 bits with direct round-to-nearest-even, no mpmath or float cast."""
+    if value == 0:
+        return 0
+    sign = 0x80000000 if value < 0 else 0
+    magnitude = abs(value)
+    exponent = _floor_log2_fraction(magnitude)
+    numerator = magnitude.numerator
+    denominator = magnitude.denominator
+    if exponent >= -126:
+        shift = exponent - 23
+        scaled = (Fraction(numerator, denominator << shift) if shift >= 0
+                  else Fraction(numerator << (-shift), denominator))
+        significand = _round_fraction_to_int(scaled)
+        if significand == (1 << 24):
+            significand >>= 1
+            exponent += 1
+        if exponent > 127:
+            return sign | F32_INF
+        return sign | ((exponent + 127) << 23) | (significand & 0x007FFFFF)
+    rounded = _round_fraction_to_int(Fraction(numerator << 149, denominator))
+    if rounded >= (1 << 23):
+        return sign | 0x00800000
+    return sign | rounded
+
+
+def ref_fma(x, y, z):
+    """x*y + z away from the special table: exact rational sum, rounded once by the driver."""
+    return Fraction(x) * Fraction(y) + Fraction(z)
+
+
 def ref_gelu_tanh(x):
     """x*sigmoid(2z), z = sqrt(2/pi)*(x + 0.044715*x^3): -0 at -inf, the sign of a zero kept.
 
@@ -441,7 +490,9 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precisi
         values = (values,)
     row = []
     for value in values:
-        if mpmath.isnan(value):
+        if isinstance(value, Fraction):
+            row.append(_f32_bits_from_fraction(value))
+        elif mpmath.isnan(value):
             row.append(rounding['nan'])
         elif isinstance(value, float):
             row.append(rounding['value_to_bits'](value))
@@ -1300,6 +1351,136 @@ def fmod_remainder_sample(seed, uniform_dense, uniform_wide, subnormal_points):
         ('borders', borders),
         ('subnormal', subnormal),
         ('specials', special_pairs),
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# fma
+#
+# x*y + z is exact in rational arithmetic; the single float32 rounding and the
+# special table are the two things a golden file has to pin. The sample adds
+# cancellation pairs (z is the rounded product negated), exact rounding ties,
+# all eight argument buckets, subnormal placements and the 10x10x10 specials.
+# --------------------------------------------------------------------------- #
+
+
+def fma_special_bits(bits_list, rounding):
+    """IEEE 754-2019 special table for fma, on the bit patterns."""
+    xb, yb, zb = int(bits_list[0]), int(bits_list[1]), int(bits_list[2])
+    xm, ym, zm = xb & 0x7FFFFFFF, yb & 0x7FFFFFFF, zb & 0x7FFFFFFF
+    x_zero, y_zero = xm == 0, ym == 0
+    x_inf, y_inf = xm == 0x7F800000, ym == 0x7F800000
+    if (x_zero and y_inf) or (x_inf and y_zero):
+        return [F32_QNAN]                  # 0 * inf is invalid even with a NaN addend
+    if xm > 0x7F800000:
+        return [xb]                        # NaN payload, first argument first
+    if ym > 0x7F800000:
+        return [yb]
+    if zm > 0x7F800000:
+        return [zb]
+    product_sign = (xb ^ yb) & 0x80000000
+    if x_inf or y_inf:
+        if zm == 0x7F800000 and (zb & 0x80000000) != product_sign:
+            return [F32_QNAN]              # inf - inf is invalid
+        return [product_sign | 0x7F800000]
+    if zm == 0x7F800000:
+        return [zb]
+    if x_zero or y_zero:
+        if zm == 0:
+            return [product_sign & (zb & 0x80000000)]
+        return [zb]
+    return None
+
+
+def _fma_band_bits(rng):
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        if bucket == 0:
+            columns = [_field_bits(rng, per_bucket, 0, 126) for _ in range(3)]
+        elif bucket == 7:
+            columns = [_field_bits(rng, per_bucket, 133, 254),
+                       _field_bits(rng, per_bucket, 0, 254),
+                       _field_bits(rng, per_bucket, 0, 133)]
+        else:
+            top = 126 + bucket
+            columns = [_field_bits(rng, per_bucket, top, top),
+                       _field_bits(rng, per_bucket, 0, top),
+                       _field_bits(rng, per_bucket, 0, top)]
+        chunks.append(np.stack(columns, axis=1).astype(np.uint32))
+    return np.concatenate(chunks, axis=0).astype(np.uint32)
+
+
+def _fma_cancellation_bits(rng, count):
+    """z is -(x*y rounded); the exact sum is the rounding residual of the product."""
+    x_bits = _field_bits(rng, count, 67, 187)
+    y_bits = _field_bits(rng, count, 67, 187)
+    triples = []
+    for i in range(count):
+        x = gr.bits_to_float(int(x_bits[i]))
+        y = gr.bits_to_float(int(y_bits[i]))
+        product = Fraction(x) * Fraction(y)
+        z_bits = _f32_bits_from_fraction(product) ^ 0x80000000
+        triples.append((int(x_bits[i]), int(y_bits[i]), z_bits))
+    return np.array(triples, dtype=np.uint32)
+
+
+def fma_borders():
+    triples = []
+    base = [0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x40000000, 0xC0000000,
+            0x3F000000, 0xBF000000, 0x3F800001, 0xBF800001, 0x00000001, 0x80000001,
+            0x00800000, 0x80800000, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000,
+            0x7FC00001, 0xFFA12345]
+    for x in base:
+        for y in (0x00000000, 0x3F800000, 0x80000000, 0x40000000):
+            for z in (0x00000000, 0x80000000, 0x33800000, 0xB3800000, 0x3F800000):
+                triples.append((x, y, z))
+                triples.append((y, x, z))
+    one = 0x3F800000
+    triples.append((one, one, 0x33800000))           # 1 + 2^-24, tie to even
+    triples.append((one, one, int(np.float32(3.0 * 2.0 ** -24).view(np.uint32))))
+    triples.append((0x3F800800, 0x3F801000, 0))      # product significand tie
+    triples.append((0x3F800800, 0x3F801000, 0x33800000))
+    triples.append((0x3F800400, 0x3F802000, 0))
+    triples.append((0x7F7FFFFF, 0x3F800000, 0xFF7FFFFF))
+    triples.append((0x7F7FFFFF, 0x40000000, 0xFF800000))
+    triples.append((0xFF7FFFFF, 0x3F800000, 0x7F7FFFFF))
+    return np.array(triples, dtype=np.uint32)
+
+
+def fma_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    uniform = np.stack([_field_bits(rng, uniform_dense, 80, 174) for _ in range(3)],
+                       axis=1).astype(np.uint32)
+    wide = np.stack([_field_bits(rng, uniform_wide, 1, 254) for _ in range(3)],
+                    axis=1).astype(np.uint32)
+    cancellation = _fma_cancellation_bits(rng, 1200)
+    bands = _fma_band_bits(rng)
+    borders = fma_borders()
+    sub = subnormal_bits(subnormal_points, seed ^ 0x51ED270B)
+    sub2 = subnormal_bits(subnormal_points, seed ^ 0x7A5B3C1D)
+    normal = _field_bits(rng, subnormal_points, 1, 254)
+    normal2 = _field_bits(rng, subnormal_points, 1, 254)
+    subnormal = np.concatenate([
+        np.stack([sub, normal, normal2], axis=1),
+        np.stack([normal, sub, normal2], axis=1),
+        np.stack([normal, normal2, sub], axis=1),
+        np.stack([sub, sub2, normal], axis=1),
+        np.stack([sub, sub2, sub], axis=1),
+    ], axis=0).astype(np.uint32)
+    special = special_bits()
+    special_triples = np.array(
+        [(int(special[i]), int(special[j]), int(special[k]))
+         for i in range(special.size) for j in range(special.size)
+         for k in range(special.size)], dtype=np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('cancellation', cancellation),
+        ('bands', bands),
+        ('borders', borders),
+        ('subnormal', subnormal),
+        ('specials', special_triples),
     ]
 
 
@@ -2450,6 +2631,7 @@ FUNCTIONS = {
     'exp': (ref_exp, exp_sample, 1, 1, 40),
     'exp2': (ref_exp2, exp2_sample, 1, 1, 40),
     'fmod': (ref_fmod, fmod_remainder_sample, 2, 1, 40, modulo_special_bits),
+    'fma': (ref_fma, fma_sample, 3, 1, 40, fma_special_bits),
     'cosh': (ref_cosh, cosh_sample, 1, 1, HYPERBOLIC_DPS),
     'expm1': (ref_expm1, expm1_sample, 1, 1, 40),
     'gelu_tanh': (ref_gelu_tanh, gelu_tanh_sample, 1, 1, 40),
@@ -2487,6 +2669,8 @@ EXACT_REFERENCE_NOTES = {
             'round-to-nearest-even to float32',
     'remainder': 'exact fractions.Fraction arithmetic from the float32 inputs, nearest-even '
                  'integer quotient, direct round-to-nearest-even to float32',
+    'fma': 'exact fractions.Fraction arithmetic from the float32 inputs, direct '
+           'round-to-nearest-even to float32',
 }
 
 

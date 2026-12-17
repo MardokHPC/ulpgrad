@@ -1,5 +1,6 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -41,6 +42,7 @@ static_assert(noexcept(ulpgrad::erfc(0.0f)), "erfc cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::exp(0.0f)), "exp cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::exp2(0.0f)), "exp2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::expm1(0.0f)), "expm1 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fma(1.0f, 1.0f, 1.0f)), "fma cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::rsqrt(0.0f)), "rsqrt cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::log(1.0f)), "log cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::log2(1.0f)), "log2 cannot fail, so it cannot throw");
@@ -134,6 +136,9 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::acosh(from_bits(bits)), bits);
         expect_bits(ulpgrad::atanh(from_bits(bits)), bits);
         expect_bits(ulpgrad::cbrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fma(from_bits(bits), 1.0f, 0.0f), bits);
+        expect_bits(ulpgrad::fma(1.0f, from_bits(bits), 0.0f), bits);
+        expect_bits(ulpgrad::fma(1.0f, 1.0f, from_bits(bits)), bits);
         expect_bits(ulpgrad::fmod(from_bits(bits), 1.0f), bits);
         expect_bits(ulpgrad::fmod(1.0f, from_bits(bits)), bits);
         expect_bits(ulpgrad::remainder(from_bits(bits), 1.0f), bits);
@@ -1105,6 +1110,23 @@ TEST(Cbrt, ZerosInfinitiesSubnormalsAndOddness) {
         EXPECT_NE(bits_of(ulpgrad::cbrt(x)) & 0x7F800000u, 0u)
             << "a subnormal input has a normal cube root";
     }
+}
+
+TEST(Fma, SpecialTableTiesAndSubnormals) {
+    expect_bits(ulpgrad::fma(0.0f, from_bits(kPosInf), from_bits(kQuietNan)), kQuietNan);
+    expect_bits(ulpgrad::fma(from_bits(0x7FC00001u), 1.0f, 0.0f), 0x7FC00001u);
+    expect_bits(ulpgrad::fma(1.0f, from_bits(0x7FC00001u), 0.0f), 0x7FC00001u);
+    expect_bits(ulpgrad::fma(1.0f, 0.0f, from_bits(0x7FC00001u)), 0x7FC00001u);
+    expect_bits(ulpgrad::fma(from_bits(kPosInf), 1.0f, from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::fma(0.0f, 1.0f, 0.0f), kPosZero);
+    expect_bits(ulpgrad::fma(from_bits(kNegZero), 1.0f, from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fma(1.0f, 1.0f, from_bits(0x33800000u)), kOne);
+    expect_bits(ulpgrad::fma(from_bits(0x00800000u), from_bits(0x3F800001u),
+                             from_bits(0x80800000u)),
+                0x00000001u);
+    expect_bits(ulpgrad::fma(from_bits(kMinSubnormal), 0.5f, 0.0f), kPosZero);
+    expect_bits(ulpgrad::fma(from_bits(kMinSubnormal), 0.5f, from_bits(kMinSubnormal)),
+                0x00000002u);
 }
 
 // ----------------------------------------------------------------------------- //
