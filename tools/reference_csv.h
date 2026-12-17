@@ -59,10 +59,11 @@ namespace ulpgrad_reference {
 constexpr int kSchema = 2;
 constexpr int kSchema64 = 3;
 
-// What the harness can carry today: `sin`/`cos`/`sincos`/`atan2`/`hypot` need at
-// most two of each. A third is a compile error here rather than a wrong stride
-// discovered by a bound that suddenly fails.
-constexpr int kMaxArity = 2;
+// What the harness can carry today: `sin`/`cos`/`sincos`/`atan2`/`hypot`/`pow`
+// need at most two arguments and two results; a three-argument function is the
+// first that needs a third input column. A fourth is a compile error here rather
+// than a wrong stride discovered by a bound that suddenly fails.
+constexpr int kMaxArity = 3;
 constexpr int kMaxOutputs = 2;
 
 // What distinguishes the two word sizes: the schema number, the field width and

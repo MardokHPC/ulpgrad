@@ -1,5 +1,6 @@
-// The two-argument, two-output path of the device harness, on a function that is
-// exact in float32: `y0 = x0 + x1` and `y1 = x0 * x1`.
+// The multi-argument, multi-output paths of the device harness, on functions that
+// are exact in float32: `y0 = x0 + x1` and `y1 = x0 * x1` for pair.csv, and
+// `y = x0 + x1 + x2` for the three-argument triple.csv.
 //
 // This is not a library function and no bound is declared for it. It exists
 // because the first shipped functions took one argument and wrote one result, so the
@@ -31,23 +32,28 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
          out[1] = in[0] * in[1];
      },
      {0, 0}},
+    {"triple", 3, 1, [](const float* in, float* out) { out[0] = in[0] + in[1] + in[2]; }, {0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
 
-__global__ void apply_pair(const float* x, float* y, int n) {
+__global__ void apply_fixture(const float* x, float* y, int n, int arity) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
-        const float a = x[0 * n + i];
-        const float b = x[1 * n + i];
-        y[(0 * kSlotOutputs + 0) * n + i] = a + b;
-        y[(0 * kSlotOutputs + 1) * n + i] = a * b;
+        if (arity == 2) {
+            const float a = x[0 * n + i];
+            const float b = x[1 * n + i];
+            y[(0 * kSlotOutputs + 0) * n + i] = a + b;
+            y[(0 * kSlotOutputs + 1) * n + i] = a * b;
+        } else {
+            y[(1 * kSlotOutputs + 0) * n + i] =
+                x[0 * n + i] + x[1 * n + i] + x[2 * n + i];
+        }
     }
 }
 
 void launch(const float* x, float* y, int n, int arity) {
-    (void)arity;  // the fixture is always two-argument
-    apply_pair<<<(n + 255) / 256, 256>>>(x, y, n);
+    apply_fixture<<<(n + 255) / 256, 256>>>(x, y, n, arity);
 }
 
 }  // namespace
@@ -56,7 +62,7 @@ int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr,
                      "usage: %s <fixture-dir>\n"
-                     "  <fixture-dir> holds pair.csv, for example ..\\..\\tests\\data\n",
+                     "  <fixture-dir> holds pair.csv and triple.csv, for example ..\\..\\tests\\data\n",
                      argv[0]);
         return 1;
     }
