@@ -49,6 +49,24 @@ constexpr ErrorBound asin_error_bounds[] = {
 
 constexpr int asin_error_bounds_count = 8;
 
+// Declared bound for atan, 10,161 points, 93.69% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int atan_max_ulp = 2;
+
+constexpr ErrorBound atan_error_bounds[] = {
+    {"[0, 1)", 2, 5278LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 939LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1765LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 0, 19LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 19LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 16LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 16LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 2109LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int atan_error_bounds_count = 8;
+
 // Declared bound for atan2, 11,537 points, 93.27% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
 //   GCC 15.2.0: 2 ulp
@@ -229,6 +247,24 @@ constexpr ErrorBound log_error_bounds[] = {
 
 constexpr int log_error_bounds_count = 8;
 
+// Declared bound for log10, 7,969 points, 94.33% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int log10_max_ulp = 1;
+
+constexpr ErrorBound log10_error_bounds[] = {
+    {"[0, 1)", 1, 1367LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 654LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 920LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 1901LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 0, 7LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 11LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 6LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 3103LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int log10_error_bounds_count = 8;
+
 // Declared bound for log1p, 7,005 points, 92.93% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp
@@ -390,6 +426,42 @@ constexpr ErrorBound sincos_out1_error_bounds[] = {
 };
 
 constexpr int sincos_out1_error_bounds_count = 8;
+
+// Declared bound for sqrt, 7,829 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int sqrt_max_ulp = 0;
+
+constexpr ErrorBound sqrt_error_bounds[] = {
+    {"[0, 1)", 0, 1077LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 84LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 82LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 168LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 254LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 554LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 1119LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4491LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int sqrt_error_bounds_count = 8;
+
+// Declared bound for tan, 14,523 points, 70.88% exactly rounded in the worst measurement.
+//   MSVC 35229: 3 ulp
+//   GCC 15.2.0: 3 ulp
+constexpr int tan_max_ulp = 3;
+
+constexpr ErrorBound tan_error_bounds[] = {
+    {"[0, 1)", 2, 3940LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 2, 1128LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[2, 4)", 3, 1329LL},  // MSVC 35229 3, GCC 15.2.0 3
+    {"[4, 8)", 1, 65LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 2, 85LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[16, 32)", 2, 174LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[32, 64)", 2, 160LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[64, inf)", 2, 7642LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int tan_error_bounds_count = 8;
 
 // Declared bound for tanh, 7,230 points, 88.02% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp

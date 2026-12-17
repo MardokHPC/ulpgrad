@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_by": "tools/measure_bounds.cpp",
-  "date": "Dec 16 2026",
+  "date": "Dec 17 2026",
   "machine": {
     "os": "Linux",
     "arch": "x64",
@@ -59,6 +59,32 @@
         {"range": "[16, 32)", "max_ulp": 0, "points": 0, "exactly_rounded_pct": 0.00, "worst_input": "0x00000000"},
         {"range": "[32, 64)", "max_ulp": 0, "points": 0, "exactly_rounded_pct": 0.00, "worst_input": "0x00000000"},
         {"range": "[64, inf)", "max_ulp": 0, "points": 0, "exactly_rounded_pct": 0.00, "worst_input": "0x00000000"}
+      ]
+    },
+    {
+      "name": "atan",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 10164,
+      "measured_points": 10161,
+      "nan_inputs": 3,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 2,
+      "worst_input": "0xBEDD9229",
+      "exactly_rounded_pct": 93.69,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 2, "points": 5278, "exactly_rounded_pct": 95.05, "worst_input": "0xBEDD9229"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 939, "exactly_rounded_pct": 74.01, "worst_input": "0xBFA6A37A"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 1765, "exactly_rounded_pct": 92.35, "worst_input": "0xC0636B87"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 19, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 19, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 16, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 16, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 2109, "exactly_rounded_pct": 99.95, "worst_input": "0x4370B5F0"}
       ]
     },
     {
@@ -322,6 +348,32 @@
       ]
     },
     {
+      "name": "log10",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 8213,
+      "measured_points": 7969,
+      "nan_inputs": 3,
+      "nan_outputs": 241,
+      "nan_mismatches": 0,
+      "max_ulp": 1,
+      "worst_input": "0x3F5A5666",
+      "exactly_rounded_pct": 94.33,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 1, "points": 1367, "exactly_rounded_pct": 91.37, "worst_input": "0x3F5A5666"},
+        {"range": "[1, 2)", "max_ulp": 1, "points": 654, "exactly_rounded_pct": 79.82, "worst_input": "0x3F810406"},
+        {"range": "[2, 4)", "max_ulp": 1, "points": 920, "exactly_rounded_pct": 90.54, "worst_input": "0x4035CDC3"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 1901, "exactly_rounded_pct": 94.48, "worst_input": "0x408ECAAA"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 7, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 11, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 6, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 1, "points": 3103, "exactly_rounded_pct": 99.68, "worst_input": "0x70A2CECD"}
+      ]
+    },
+    {
       "name": "log1p",
       "output": 0,
       "arity": 1,
@@ -553,6 +605,58 @@
         {"range": "[16, 32)", "max_ulp": 1, "points": 124, "exactly_rounded_pct": 84.68, "worst_input": "0xC18309B4"},
         {"range": "[32, 64)", "max_ulp": 1, "points": 60, "exactly_rounded_pct": 76.67, "worst_input": "0x42000000"},
         {"range": "[64, inf)", "max_ulp": 1, "points": 2842, "exactly_rounded_pct": 86.84, "worst_input": "0xC8F7DC1B"}
+      ]
+    },
+    {
+      "name": "sqrt",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 8373,
+      "measured_points": 7829,
+      "nan_inputs": 3,
+      "nan_outputs": 541,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 1077, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 84, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 82, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 168, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 254, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 554, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 1119, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 4491, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"}
+      ]
+    },
+    {
+      "name": "tan",
+      "output": 0,
+      "arity": 1,
+      "outputs": 1,
+      "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
+      "seed": "0x5EED0003",
+      "points": 14528,
+      "measured_points": 14523,
+      "nan_inputs": 3,
+      "nan_outputs": 2,
+      "nan_mismatches": 0,
+      "max_ulp": 3,
+      "worst_input": "0x4017CA70",
+      "exactly_rounded_pct": 70.88,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 2, "points": 3940, "exactly_rounded_pct": 88.35, "worst_input": "0x3F438DAC"},
+        {"range": "[1, 2)", "max_ulp": 2, "points": 1128, "exactly_rounded_pct": 57.45, "worst_input": "0xBF81B7C2"},
+        {"range": "[2, 4)", "max_ulp": 3, "points": 1329, "exactly_rounded_pct": 54.63, "worst_input": "0x4017CA70"},
+        {"range": "[4, 8)", "max_ulp": 1, "points": 65, "exactly_rounded_pct": 63.08, "worst_input": "0x40BEE8BA"},
+        {"range": "[8, 16)", "max_ulp": 2, "points": 85, "exactly_rounded_pct": 64.71, "worst_input": "0x41235CE0"},
+        {"range": "[16, 32)", "max_ulp": 2, "points": 174, "exactly_rounded_pct": 55.75, "worst_input": "0xC1B5898F"},
+        {"range": "[32, 64)", "max_ulp": 2, "points": 160, "exactly_rounded_pct": 68.75, "worst_input": "0x4213A7A5"},
+        {"range": "[64, inf)", "max_ulp": 2, "points": 7642, "exactly_rounded_pct": 67.21, "worst_input": "0xC8F7DC1B"}
       ]
     },
     {

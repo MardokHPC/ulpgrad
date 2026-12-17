@@ -13,9 +13,9 @@ The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
 translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
 it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
 runs the binaries, on hardware this machine does not have. The measurements in this page are
-from the twenty-function tree at `21c60d9`; M12 adds `pow` and the current local device checks
-cover 21 functions, 206,658 golden points, 3,203,382 parity comparisons and 216,186 bound
-comparisons (see `README.md`).
+from the twenty-function tree at `21c60d9`; M12 adds `pow`, M13 adds `sqrt`, `log10`, `atan` and
+`tan`, and the current local device checks cover 25 functions, 247,936 golden points, 4,798,628
+parity comparisons and 257,464 bound comparisons (see `README.md`).
 
 ## Machine and toolchains
 

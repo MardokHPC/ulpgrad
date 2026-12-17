@@ -97,6 +97,7 @@ SUITES = [
     'tests/test_erf.cpp',
     'tests/test_log.cpp',
     'tests/test_rsqrt.cpp',
+    'tests/test_roots.cpp',
     'tests/test_tanh.cpp',
     'tests/test_trig.cpp',
     'tests/test_inverse_trig.cpp',

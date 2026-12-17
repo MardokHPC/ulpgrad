@@ -276,4 +276,32 @@ ULPGRAD_HD inline void sincos(float x, float* out_sine, float* out_cosine) noexc
     detail::sincos_impl(x, out_sine, out_cosine);
 }
 
+// tangent of a float32 on the full range: the same reduction, sin over cos.
+[[nodiscard]] ULPGRAD_HD inline float tan(float x) noexcept {
+    const std::uint32_t bits = detail::float_to_bit_pattern(x);
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if (magnitude > 0x7F800000u) {
+        return x;  // NaN keeps its payload
+    }
+    if (magnitude == 0x7F800000u) {
+        return detail::bit_pattern_to_float(0x7FC00000u);
+    }
+    if (magnitude < 0x39000000u) {
+        return x;  // +-0 and |x| < 2^-13: tan(x) rounds to x
+    }
+    const detail::reduced_argument r = (magnitude < 0x4B800000u)
+                                           ? detail::reduce_cody_waite(x)
+                                           : detail::reduce_payne_hanek(x);
+    float sine = 0.0f;
+    float cosine = 0.0f;
+    detail::sin_cos_of(r, &sine, &cosine);
+    const std::uint32_t s_bits = detail::float_to_bit_pattern(sine);
+    const std::uint32_t c_bits = detail::float_to_bit_pattern(cosine);
+    const std::uint32_t sign = (s_bits ^ c_bits) & 0x80000000u;
+    const float numerator = detail::bit_pattern_to_float(s_bits & 0x7FFFFFFFu);
+    const float denominator = detail::bit_pattern_to_float(c_bits & 0x7FFFFFFFu);
+    const float quotient = detail::ratio_in_unit(numerator, denominator);
+    return detail::bit_pattern_to_float(detail::float_to_bit_pattern(quotient) | sign);
+}
+
 }  // namespace ulpgrad

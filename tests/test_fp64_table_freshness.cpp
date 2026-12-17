@@ -133,8 +133,8 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
     // consumer of `ulpgrad/exp.h` compile binary64 code it never asked for.
     const std::string source = ULPGRAD_SOURCE_DIR;
     const char* headers[] = {"exp.h",  "log.h",  "erf.h",  "gelu.h", "hypot.h",
-                             "pow.h", "rsqrt.h", "sigmoid.h", "silu.h", "tanh.h", "trig.h",
-                             "inverse_trig.h", "detail/pow_coefficients.h"};
+                             "pow.h", "roots.h", "rsqrt.h", "sigmoid.h", "silu.h", "tanh.h",
+                             "trig.h", "inverse_trig.h", "detail/pow_coefficients.h"};
     for (const char* header : headers) {
         std::ifstream stream(source + "/include/ulpgrad/" + header);
         ASSERT_TRUE(stream.good()) << "cannot open include/ulpgrad/" << header;

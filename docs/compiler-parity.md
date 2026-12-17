@@ -10,8 +10,8 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8, M9, M10 and M12 sections at the end carry the same two pairs to twenty-one
-float32 functions and 206,658 points, and the fp64 line to its own two files and 54,202.
+M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to twenty-five
+float32 functions and 247,936 points, and the fp64 line to its own two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -313,6 +313,24 @@ is a pinned `ULPGRAD_FMA64`, the two polynomial chains use one fma per term, and
 special-case table reads only the bit patterns. The final rounding from the double
 result to float32 is done on the bits (including the subnormal grid), so no float32
 operation touches a subnormal operand and the device FTZ sweep stays at 0 mismatches.
+
+## M13: sqrt, log10, atan and tan
+
+The first tranche of M13 adds four one-argument functions — `sqrt`, `log10`, `atan` and `tan` — so
+the sample is twenty-five golden files and 247,936 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 247,936 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 247,936 points |
+
+The harness prints 4,798,628 parity comparisons and 257,464 bound ones on this tree, zero
+mismatches on either question; the committed measurements agree per record again, with `sqrt` 0
+ULP, `log10` 1 ULP at `0x3F5A5666`, `atan` 2 ULP at `0xBEDD9229` and `tan` 3 ULP at `0x4017CA70` on
+both compilers. The audit gains no new free product shape: `log10` uses the same `s*s` and
+`ULPGRAD_FMA(two_s * z, ...)` pattern as `log2`, `atan` and `sqrt` have no float product outside
+`ULPGRAD_FMA`, and `tan` divides through `ratio_in_unit` with the sign carried on the bits. The
+`-ftz=true` side of the same four functions is in [`ftz.md`](ftz.md).
 
 ## What this does not prove
 

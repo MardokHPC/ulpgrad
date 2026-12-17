@@ -127,6 +127,27 @@ constexpr float log2_e = 1.44269502f;  // 0x3FB8AA3B
 
 }  // namespace log2_coeffs
 
+/// log10: the same series with log10(e) instead of 1 in front of the
+/// leading term, fitted separately. The leading product keeps its residual
+/// through log10(e) hi+lo; the exponent term uses log10(2) split with 12
+/// significand bits so e*log10_2_hi is exact for every |e| <= 149. R10 is
+/// a Remez fit on the same interval, relative residual 3.01e-10, and the
+/// pipeline models 1 ULP on 1455 points (97.11 % exactly rounded).
+namespace log10_coeffs {
+
+constexpr float r0 = 0.144764826f;  // 0x3E143D3B
+constexpr float r1 = 0.086858891f;  // 0x3DB1E313
+constexpr float r2 = 0.0620427765f;  // 0x3D7E2091
+constexpr float r3 = 0.048188027f;  // 0x3D4560CF
+constexpr float r4 = 0.0420453697f;  // 0x3D2C37C4
+
+constexpr float log10_e_hi = 0.434294492f;  // 0x3EDE5BD9
+constexpr float log10_e_lo = -1.010305e-08f;  // 0xB22D91AF
+constexpr float log10_2_hi = 0.301025391f;  // 0x3E9A2000, 12 significand bits
+constexpr float log10_2_lo = 4.60503907e-06f;  // 0x369A84FC
+
+}  // namespace log10_coeffs
+
 /// log1p: the same coefficients as log, which is why the header shares them
 /// instead of fitting a second series. The short branch covers
 /// |x| <= series_max, where s = x/(2+x) keeps |s| inside the fitted interval;
@@ -367,10 +388,11 @@ constexpr float cos_4 = -2.71519781e-07f;  // 0xB491C565
 
 }  // namespace trig_coeffs
 
-/// atan2, asin and acos: the first two-argument golden file, and the
-/// only header where the constant is part of the answer. `atan` is the
-/// core of `atan2` and is not shipped alone: the ratio min(|y|, |x|) /
-/// max(|y|, |x|) is in [0, 1], and above tan(pi/8) the identity
+/// atan, atan2, asin and acos: the first two-argument golden file, and the
+/// only header where the constant is part of the answer. `atan` runs on
+/// [0, 1] after the reciprocal fold; `atan2` calls the same core on
+/// the ratio min(|y|, |x|) / max(|y|, |x|), in [0, 1], and above
+/// tan(pi/8) the identity
 /// atan(t) = pi/4 + atan((t-1)/(t+1)) brings the argument back below it,
 /// so the polynomial is fitted on |u| <= 0.42 rather than on the whole
 /// unit interval. That reduction is what keeps the sum of coefficient
@@ -413,6 +435,8 @@ constexpr float three_pi_over_four = 2.3561945f;  // 0x4016CBE4
 // atan(t) = pi/4 + atan((t-1)/(t+1)) above tan(pi/8)
 constexpr float atan_split = 0.414213568f;  // 0x3ED413CD, tan(pi/8)
 constexpr std::uint32_t atan_split_bits = 0x3ED413CDu;
+// atan(x) rounds to pi/2 from here: the complement guard
+constexpr std::uint32_t atan_saturation_bits = 0x4C700518u;
 
 // atan(x) = x * P(x^2) on |x| <= 0.42, degree 6
 constexpr float atan_0 = 1.0f;  // 0x3F800000
