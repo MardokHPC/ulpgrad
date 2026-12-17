@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.7.0] - 2026-12-17
+
+- The `float32` API grows from twenty functions to thirty-four: `pow`, `sqrt`, `log10`, `atan`,
+  `tan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh`, `cbrt`, `fmod`, `remainder` and `fma` join
+  the line. Every one declares its bound in `include/ulpgrad/tables.h`, generated from
+  `data/error-bounds.json` and `data/error-bounds-gcc.json`: `sqrt`, `fmod`, `remainder` and `fma`
+  measure 0 ULP; `pow`, `log10`, `cbrt`, `sinh` and `cosh` 1 ULP; `atan`, `asinh`, `acosh` and
+  `atanh` 2 ULP; `tan` 3 ULP. Totals: 34 functions / 35 outputs, 347,384 golden points, 356,912
+  bound comparisons; `fp64::exp` and `fp64::log` stay the opt-in two-function line.
+- The golden schema gains a third input column (`# arity: 3`), `tools/reference_csv.h` reads
+  three-argument rows, and the device harness dispatches arity 3 to `fma`, with a reduced ternary
+  subnormal grid of 704,643,072 points in `ftz_check`. `fma`, `fmod` and `remainder` have exact
+  `fractions.Fraction` references computed from the float32 input bits instead of an mpmath
+  reference: all three declare 0 ULP and measure 100 % exactly rounded.
+- Tests and device checks widen: five new host suites (`test_roots`, `test_hyperbolic`,
+  `test_inverse_hyperbolic`, `test_remainder`, `test_fma`) bring the host suite to twenty-five
+  suites / 270 cases; the device check covers all 34 `float32` functions (347,384 golden points)
+  and the fp64 line (54,202 points); the FTZ check covers the golden sample, every float32
+  subnormal argument, five two-argument blocks and the `fma` ternary grid.
+- The opt-in alpaka 3 adapter grows from six `float` functors to twenty-six of alpaka's forty-one,
+  covering twenty-six of the thirty-four `float32` functions: `Exp`, `Log`, `Log2`, `Rsqrt`,
+  `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`,
+  `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`, `Pow`, `Fmod`, `Remainder` and `Fma` are
+  specialized, and the remaining eight (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`,
+  `gelu_tanh`, `hypot`) are called directly. `examples/alpaka/` exercises 24 counters (22 functors
+  plus 2 ADL probes) on the CPU and CUDA backends; the pinned commit and limits are in
+  `docs/alpaka.md`.
+- CI gains a fourth job, `oneapi`, running the host suites with `icpx` 2026.0 in
+  `intel/oneapi:2026.0.0-devel-ubuntu24.04`. Its gate configures `-fp-model=precise` with warnings
+  fatal and passes 28 of 28 ctest targets; the default fast model (probed in
+  `tests/oneapi/denormal_probe.cpp`) passes 9 of 28 and fails 19, and
+  `-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign` passes 16 of 28 with 12
+  subnormal-specific failures. The SYCL smoke compiles with `icpx -fsycl` and runs on the
+  container's CPU runtime with 0 mismatches on 20 results; no Intel GPU device was tested and no
+  bound moved. `docs/ftz.md` records the probe, the per-target failures and the gate.
+- README rewritten from 912 to 347 lines: one bound table generated from the measurements,
+  sections for build/test, minimal example, integration, function bounds, verification,
+  portability/FTZ/CI (`oneAPI / icpx`), opt-in fp64 and alpaka, benchmarks, limitations, structure
+  and license. The first-use snippet is now `examples/minimal.cpp` (13 lines), quoted verbatim and
+  compiled in CI; the full 76-line call sheet moved to `examples/all_functions.cpp` (built as
+  `ulpgrad_example_all_functions`, not a ctest test, so the suite stays at 28 targets), and
+  `tools/check_release.py` checks both files and their CMake target. `docs/ftz.md` now carries the
+  documented-bound comparison and the icpx section, `docs/functions.md` the `sigmoid`/`silu` notes,
+  and `docs/fp64.md` the two fp64 post-mortems.
+
 ## [0.6.5] - 2026-12-15
 
 - Tooling and documentation, not library code: `include/` is untouched, no function changed and no
