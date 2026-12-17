@@ -1,41 +1,28 @@
 {
-  "date": "2026-12-11",
-  "commit": "718f5d5",
+  "date": "2026-12-17",
+  "commit": "ab8b227f8629",
   "image": "nvidia/cuda:12.8.1-devel-ubuntu24.04",
   "host_flags": "-O3 -march=native -ffp-contract=off",
   "arch": "one container per architecture",
-  "assumed_startup_seconds": 30.0,
-  "measured_with": "include/ulpgrad/detail/bits.h at 718f5d5: the inline ptx xor.b32 in detail::negate, the fix for neg.ftz.f32 on sm_100 and sm_120",
-  "reconstruction_note": "the device run script writes this file inside the container, so this copy was reassembled from the console of four --only passes on 2026-12-11. sm_100, sm_120 and sm_90 came from one container each and keep their per-suite seconds, compile map. sm_75, sm_80, sm_86 and sm_89 ran as four containers streaming into one log, so their compile seconds, run seconds, per-suite seconds are null: the log printed them without an architecture. Nothing here is estimated",
+  "assumed_startup_seconds": null,
+  "measured_with": "the 0.7.0 tree at ab8b227: thirty-four float32 functions (arity 1 to 3) and the two fp64 functions; exp_smoke, harness_selfcheck (pair and triple), fp64_smoke and ftz_check (golden sample, every float32 subnormal, five two-argument blocks, the fma ternary grid); include/ulpgrad/detail/bits.h carries the ptx sign xor that sm_100 and sm_120 need",
   "passes": [
     {
-      "stamp": "2026-12-11T21:46:52Z",
-      "only": "sm_120",
+      "stamp": "2026-12-17T19:28:23Z",
+      "only": "sm_100,sm_120",
       "arches": [
+        "sm_100",
         "sm_120"
       ]
     },
     {
-      "stamp": "2026-12-11T22:01:40Z",
-      "only": "sm_100",
-      "arches": [
-        "sm_100"
-      ]
-    },
-    {
-      "stamp": "2026-12-11T22:21Z",
-      "only": "sm_75,sm_80,sm_86,sm_89",
+      "stamp": "2026-12-17T19:43:45Z",
+      "only": "sm_75,sm_80,sm_86,sm_89,sm_90",
       "arches": [
         "sm_75",
         "sm_80",
         "sm_86",
-        "sm_89"
-      ]
-    },
-    {
-      "stamp": "2026-12-11T22:21Z",
-      "only": "sm_90",
-      "arches": [
+        "sm_89",
         "sm_90"
       ]
     }
@@ -46,21 +33,21 @@
       "gpu_requested": "T4",
       "gpu": "Tesla T4",
       "compute_capability": "7.5",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "Tesla T4, sm_75, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": null,
-      "run_seconds": null,
-      "container_seconds": 32.7,
+      "compile_seconds": 21.2,
+      "run_seconds": 46.4,
+      "container_seconds": 67.6,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 1.3,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "Tesla T4, sm_75, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -70,11 +57,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 0.5,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -84,7 +71,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 0.7,
           "total": null,
           "parity": null,
           "bound": null,
@@ -98,20 +85,56 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 43.9,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
-      "compile": null,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
+      "compile": {
+        "exp_smoke": {
+          "rc": 0,
+          "seconds": 5.6,
+          "error": null
+        },
+        "harness_selfcheck": {
+          "rc": 0,
+          "seconds": 3.3,
+          "error": null
+        },
+        "fp64_smoke": {
+          "rc": 0,
+          "seconds": 3.1,
+          "error": null
+        },
+        "ftz_off": {
+          "rc": 0,
+          "seconds": 2.4,
+          "error": null
+        },
+        "ftz_on": {
+          "rc": 0,
+          "seconds": 2.3,
+          "error": null
+        },
+        "ftz_main": {
+          "rc": 0,
+          "seconds": 4.3,
+          "error": null
+        },
+        "ftz_link": {
+          "rc": 0,
+          "seconds": 0.2,
+          "error": null
+        }
+      },
       "error": null
     },
     {
@@ -121,19 +144,19 @@
       "compute_capability": "8.0",
       "driver": "620.70.10",
       "runtime_line": "NVIDIA A100-SXM4-40GB, sm_80, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": null,
-      "run_seconds": null,
-      "container_seconds": 49.0,
+      "compile_seconds": 21.4,
+      "run_seconds": 28.8,
+      "container_seconds": 50.3,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 0.9,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA A100-SXM4-40GB, sm_80, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -143,11 +166,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 0.4,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -157,7 +180,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 0.3,
           "total": null,
           "parity": null,
           "bound": null,
@@ -171,20 +194,56 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 27.2,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
-      "compile": null,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
+      "compile": {
+        "exp_smoke": {
+          "rc": 0,
+          "seconds": 5.7,
+          "error": null
+        },
+        "harness_selfcheck": {
+          "rc": 0,
+          "seconds": 3.7,
+          "error": null
+        },
+        "fp64_smoke": {
+          "rc": 0,
+          "seconds": 3.1,
+          "error": null
+        },
+        "ftz_off": {
+          "rc": 0,
+          "seconds": 2.3,
+          "error": null
+        },
+        "ftz_on": {
+          "rc": 0,
+          "seconds": 2.2,
+          "error": null
+        },
+        "ftz_main": {
+          "rc": 0,
+          "seconds": 4.1,
+          "error": null
+        },
+        "ftz_link": {
+          "rc": 0,
+          "seconds": 0.2,
+          "error": null
+        }
+      },
       "error": null
     },
     {
@@ -192,21 +251,21 @@
       "gpu_requested": "A10",
       "gpu": "NVIDIA A10",
       "compute_capability": "8.6",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "NVIDIA A10, sm_86, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": null,
-      "run_seconds": null,
-      "container_seconds": 20.2,
+      "compile_seconds": 16.9,
+      "run_seconds": 17.9,
+      "container_seconds": 34.8,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 0.5,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA A10, sm_86, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -216,11 +275,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 0.2,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -230,7 +289,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 0.2,
           "total": null,
           "parity": null,
           "bound": null,
@@ -244,20 +303,56 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 17.0,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
-      "compile": null,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
+      "compile": {
+        "exp_smoke": {
+          "rc": 0,
+          "seconds": 4.5,
+          "error": null
+        },
+        "harness_selfcheck": {
+          "rc": 0,
+          "seconds": 2.6,
+          "error": null
+        },
+        "fp64_smoke": {
+          "rc": 0,
+          "seconds": 2.4,
+          "error": null
+        },
+        "ftz_off": {
+          "rc": 0,
+          "seconds": 1.9,
+          "error": null
+        },
+        "ftz_on": {
+          "rc": 0,
+          "seconds": 1.9,
+          "error": null
+        },
+        "ftz_main": {
+          "rc": 0,
+          "seconds": 3.4,
+          "error": null
+        },
+        "ftz_link": {
+          "rc": 0,
+          "seconds": 0.1,
+          "error": null
+        }
+      },
       "error": null
     },
     {
@@ -265,21 +360,21 @@
       "gpu_requested": "L4",
       "gpu": "NVIDIA L4",
       "compute_capability": "8.9",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "NVIDIA L4, sm_89, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": null,
-      "run_seconds": null,
-      "container_seconds": 32.0,
+      "compile_seconds": 25.4,
+      "run_seconds": 29.6,
+      "container_seconds": 55.0,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 0.8,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA L4, sm_89, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -289,11 +384,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 0.3,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -303,7 +398,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 0.3,
           "total": null,
           "parity": null,
           "bound": null,
@@ -317,20 +412,56 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": null,
+          "seconds": 28.2,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
-      "compile": null,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
+      "compile": {
+        "exp_smoke": {
+          "rc": 0,
+          "seconds": 7.0,
+          "error": null
+        },
+        "harness_selfcheck": {
+          "rc": 0,
+          "seconds": 3.9,
+          "error": null
+        },
+        "fp64_smoke": {
+          "rc": 0,
+          "seconds": 3.7,
+          "error": null
+        },
+        "ftz_off": {
+          "rc": 0,
+          "seconds": 2.8,
+          "error": null
+        },
+        "ftz_on": {
+          "rc": 0,
+          "seconds": 2.7,
+          "error": null
+        },
+        "ftz_main": {
+          "rc": 0,
+          "seconds": 5.2,
+          "error": null
+        },
+        "ftz_link": {
+          "rc": 0,
+          "seconds": 0.2,
+          "error": null
+        }
+      },
       "error": null
     },
     {
@@ -338,21 +469,21 @@
       "gpu_requested": "H100",
       "gpu": "NVIDIA H100 80GB HBM3",
       "compute_capability": "9.0",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "NVIDIA H100 80GB HBM3, sm_90, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": null,
-      "run_seconds": 6.0,
-      "container_seconds": 18.9,
+      "compile_seconds": 18.6,
+      "run_seconds": 24.1,
+      "container_seconds": 42.7,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.5,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 0.7,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA H100 80GB HBM3, sm_90, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -362,11 +493,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.3,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 0.6,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -376,7 +507,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.4,
+          "seconds": 0.8,
           "total": null,
           "parity": null,
           "bound": null,
@@ -390,20 +521,56 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": 4.8,
+          "seconds": 22.0,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
-      "compile": null,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
+      "compile": {
+        "exp_smoke": {
+          "rc": 0,
+          "seconds": 4.8,
+          "error": null
+        },
+        "harness_selfcheck": {
+          "rc": 0,
+          "seconds": 2.9,
+          "error": null
+        },
+        "fp64_smoke": {
+          "rc": 0,
+          "seconds": 2.8,
+          "error": null
+        },
+        "ftz_off": {
+          "rc": 0,
+          "seconds": 2.1,
+          "error": null
+        },
+        "ftz_on": {
+          "rc": 0,
+          "seconds": 2.1,
+          "error": null
+        },
+        "ftz_main": {
+          "rc": 0,
+          "seconds": 3.7,
+          "error": null
+        },
+        "ftz_link": {
+          "rc": 0,
+          "seconds": 0.2,
+          "error": null
+        }
+      },
       "error": null
     },
     {
@@ -411,21 +578,21 @@
       "gpu_requested": "B200",
       "gpu": "NVIDIA B200",
       "compute_capability": "10.0",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "NVIDIA B200, sm_100, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": 7.8,
-      "run_seconds": 4.3,
-      "container_seconds": 12.1,
+      "compile_seconds": 9.7,
+      "run_seconds": 17.3,
+      "container_seconds": 26.9,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.6,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 2.3,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA B200, sm_100, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -435,11 +602,11 @@
           "name": "harness_selfcheck",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.6,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "seconds": 2.0,
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -449,7 +616,7 @@
           "name": "fp64_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.4,
+          "seconds": 2.1,
           "total": null,
           "parity": null,
           "bound": null,
@@ -463,48 +630,48 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": 2.7,
+          "seconds": 10.9,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
       "compile": {
         "exp_smoke": {
           "rc": 0,
-          "seconds": 1.9,
+          "seconds": 2.6,
           "error": null
         },
         "harness_selfcheck": {
           "rc": 0,
-          "seconds": 1.4,
+          "seconds": 1.5,
           "error": null
         },
         "fp64_smoke": {
           "rc": 0,
-          "seconds": 1.3,
+          "seconds": 1.4,
           "error": null
         },
         "ftz_off": {
           "rc": 0,
-          "seconds": 0.7,
+          "seconds": 1.2,
           "error": null
         },
         "ftz_on": {
           "rc": 0,
-          "seconds": 0.7,
+          "seconds": 1.1,
           "error": null
         },
         "ftz_main": {
           "rc": 0,
-          "seconds": 1.6,
+          "seconds": 1.9,
           "error": null
         },
         "ftz_link": {
@@ -520,21 +687,21 @@
       "gpu_requested": "RTX-PRO-6000",
       "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
       "compute_capability": "12.0",
-      "driver": "620.70.06",
+      "driver": "620.70.10",
       "runtime_line": "NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, CUDA driver 13.5, runtime 12.8",
-      "compile_seconds": 13.0,
-      "run_seconds": 5.1,
-      "container_seconds": 18.1,
+      "compile_seconds": 11.1,
+      "run_seconds": 10.6,
+      "container_seconds": 21.7,
       "suites": [
         {
           "name": "exp_smoke",
           "state": "PASS",
           "rc": 0,
-          "seconds": 0.4,
-          "total": "total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)",
-          "parity": 3131753,
-          "bound": 202969,
-          "verdict": "PASS: 20 of 20 functions within parity and bound",
+          "seconds": 0.5,
+          "total": "total: 7899040 parity comparisons, 0 mismatch  |  356912 bound comparisons (350474 by ulp, 6438 bit for bit)",
+          "parity": 7899040,
+          "bound": 356912,
+          "verdict": "PASS: 34 of 34 functions within parity and bound",
           "totals": null,
           "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, CUDA driver 13.5, runtime 12.8",
           "error": null,
@@ -545,10 +712,10 @@
           "state": "PASS",
           "rc": 0,
           "seconds": 0.2,
-          "total": "total: 12 parity comparisons, 0 mismatch  |  12 bound comparisons (12 by ulp, 0 bit for bit)",
-          "parity": 12,
-          "bound": 12,
-          "verdict": "PASS: 1 of 1 functions within parity and bound",
+          "total": "total: 18 parity comparisons, 0 mismatch  |  18 bound comparisons (18 by ulp, 0 bit for bit)",
+          "parity": 18,
+          "bound": 18,
+          "verdict": "PASS: 2 of 2 functions within parity and bound",
           "totals": null,
           "device": null,
           "error": null,
@@ -572,48 +739,48 @@
           "name": "ftz_check",
           "state": "PASS",
           "rc": 0,
-          "seconds": 4.3,
+          "seconds": 9.7,
           "total": null,
           "parity": null,
           "bound": null,
           "verdict": "PASS: -ftz=true and -ftz=false agree and every bound holds",
-          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok",
+          "totals": "Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok",
           "device": null,
           "error": null,
           "tail": null
         }
       ],
-      "parity_comparisons": 3131753,
-      "bound_comparisons": 202969,
+      "parity_comparisons": 7899040,
+      "bound_comparisons": 356912,
       "compile": {
         "exp_smoke": {
           "rc": 0,
-          "seconds": 3.3,
+          "seconds": 3.1,
           "error": null
         },
         "harness_selfcheck": {
           "rc": 0,
-          "seconds": 2.3,
+          "seconds": 1.6,
           "error": null
         },
         "fp64_smoke": {
           "rc": 0,
-          "seconds": 2.2,
+          "seconds": 1.5,
           "error": null
         },
         "ftz_off": {
           "rc": 0,
-          "seconds": 1.2,
+          "seconds": 1.3,
           "error": null
         },
         "ftz_on": {
           "rc": 0,
-          "seconds": 1.2,
+          "seconds": 1.3,
           "error": null
         },
         "ftz_main": {
           "rc": 0,
-          "seconds": 2.7,
+          "seconds": 2.2,
           "error": null
         },
         "ftz_link": {
@@ -625,5 +792,5 @@
       "error": null
     }
   ],
-  "markdown": "image nvidia/cuda:12.8.1-devel-ubuntu24.04 (nvcc 12.8), host half built with -O3 -march=native -ffp-contract=off, ulpgrad 718f5d5, run of 2026-12-11.\n\n| arch | GPU | driver | suites | parity comparisons | bound comparisons | container s |\n| --- | --- | --- | --- | --- | --- | --- |\n| sm_75 | Tesla T4 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.7 |\n| sm_80 | NVIDIA A100-SXM4-40GB | 620.70.10 | 4/4 PASS | 3,131,753 | 202,969 | 49.0 |\n| sm_86 | NVIDIA A10 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 20.2 |\n| sm_89 | NVIDIA L4 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 32.0 |\n| sm_90 | NVIDIA H100 80GB HBM3 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.9 |\n| sm_100 | NVIDIA B200 | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 12.1 |\n| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 620.70.06 | 4/4 PASS | 3,131,753 | 202,969 | 18.1 |"
+  "markdown": "image nvidia/cuda:12.8.1-devel-ubuntu24.04 (nvcc 12.8), host half built with -O3 -march=native -ffp-contract=off, ulpgrad ab8b227f8629, run of 2026-12-17.\n\n| arch | GPU | driver | suites | parity comparisons | bound comparisons | container s |\n| --- | --- | --- | --- | --- | --- | --- |\n| sm_75 | Tesla T4 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 67.6 |\n| sm_80 | NVIDIA A100-SXM4-40GB | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 50.3 |\n| sm_86 | NVIDIA A10 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 34.8 |\n| sm_89 | NVIDIA L4 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 55.0 |\n| sm_90 | NVIDIA H100 80GB HBM3 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 42.7 |\n| sm_100 | NVIDIA B200 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 26.9 |\n| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 21.7 |"
 }
