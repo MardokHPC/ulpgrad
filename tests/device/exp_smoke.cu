@@ -31,6 +31,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -92,6 +93,14 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
      {ulpgrad::hypot_max_ulp, 0}},
     {"pow", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::pow(in[0], in[1]); },
      {ulpgrad::pow_max_ulp, 0}},
+    {"atan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan(in[0]); },
+     {ulpgrad::atan_max_ulp, 0}},
+    {"log10", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log10(in[0]); },
+     {ulpgrad::log10_max_ulp, 0}},
+    {"sqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sqrt(in[0]); },
+     {ulpgrad::sqrt_max_ulp, 0}},
+    {"tan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tan(in[0]); },
+     {ulpgrad::tan_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -125,6 +134,10 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(15 * kSlotOutputs + 1) * n + i] = cosine;
             y[(16 * kSlotOutputs + 0) * n + i] = ulpgrad::acos(x[i]);
             y[(17 * kSlotOutputs + 0) * n + i] = ulpgrad::asin(x[i]);
+            y[(21 * kSlotOutputs + 0) * n + i] = ulpgrad::atan(x[i]);
+            y[(22 * kSlotOutputs + 0) * n + i] = ulpgrad::log10(x[i]);
+            y[(23 * kSlotOutputs + 0) * n + i] = ulpgrad::sqrt(x[i]);
+            y[(24 * kSlotOutputs + 0) * n + i] = ulpgrad::tan(x[i]);
         } else {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);

@@ -13,15 +13,23 @@ all `2^24` mantissas — 16,777,216 points, max 1 ULP, 87.01 % exactly rounded. 
 [the error table](error-tables.md#rsqrt) is the same claim measured through the committed reference,
 specials included.
 
-## `log`, `log2`, `log1p`
+## `log`, `log10`, `log2`, `log1p`
 
-`log`, `log2` and `log1p` are 1 ULP, and one of the three sources that used to cost the logs a second
+`log`, `log10`, `log2` and `log1p` are 1 ULP, and one of the three sources that used to cost the logs a second
 ULP is gone. The series argument `s = (m-1)/(m+1)` has an exact numerator and a **rounded**
 denominator; its residual is the two-sum leftover of that very addition, so `log(m)` pays back
 `-t*d_lo/(2m)` into the series correction with a degree-2 reciprocal — four operations, no second
 division. What is left is the division's own half ULP, which a compensated quotient would recover, and
 the rounding at the result's scale. Measured: at most 1 ULP in every bucket, and `log` went from
 93.44 % to 94.47 % exactly rounded, `log2` from 92.50 % to 93.84 %.
+
+`log10` uses the same reduction and atanh form, with its own degree-4 fit of the series scaled by
+`log10(e)` and a separately fitted `log10(2)` split for the exponent term: the high word keeps 12
+significand bits so `e·log10_2_hi` is exact for every `|e| <= 149`, and the low word is folded into
+the series correction before the final `ULPGRAD_FMA`. The leading `2s·log10(e)` product keeps its
+residual through the `log10(e)` hi+lo pair. Measured: 1 ULP in the buckets that carry the error,
+94.33 % exactly rounded, worst input `0x3F5A5666` (`0.85288`). The golden sample is the same as the
+other two logarithms; subnormal inputs are renormalised by `reduce_for_log` on the bits.
 
 ## `expm1`
 
@@ -75,9 +83,10 @@ float32 alone measured hundreds of ULP; and the tail's constant is pinned to `fl
 with the fit carried by the residual, because a free constant pays its own rendering error — 0.8 ULP
 — on every point of the range. With both, the worst bucket of `erfc` is 3 ULP, and it is the tail.
 
-## `sin`, `cos`, `sincos`
+## `sin`, `cos`, `sincos`, `tan`
 
-`sin`, `cos` and `sincos` are 1 ULP, and the polynomial is not what buys it. The reduction is.
+`sin`, `cos` and `sincos` are 1 ULP and `tan` is 3 ULP; the polynomial is not what buys the bound.
+The reduction is.
 `x - q·(pi/2)` is the hard part of a sine: for a float32 argument the fractional part can be as small
 as `2^-25`, and an operation that rounds an intermediate of size `q·2^-24` is invisible against a
 result of 0.5 and enormous against a result of `2^-25` — both are real inputs. The first design, a
@@ -110,9 +119,18 @@ and of the golden format: one reduction, both polynomials, and its two outputs a
 guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
 subnormal where the polynomials see it.
 
-## `atan2`, `asin`, `acos`
+`tan` reuses the same reduction and `sin_cos_of`, then forms `sin/cos` on the magnitudes with
+`ratio_in_unit`: both operands are hoisted to the normal range on the bits and divided with
+`divide_scaled`, so neither a subnormal operand nor a subnormal intermediate can be flushed; the sign
+is the XOR of the two sign bits, and `|x| < 2^-13` returns the argument itself (the polynomial would
+round to it). The golden sample is the trig sample plus odd multiples of `pi/2` for small odd `k`
+with their neighbours, and the worst bucket is `[2, 4)` at 3 ULP (`0x4017CA70`, `2.37173`), near a
+pole; 70.88 % exactly rounded overall. The poles are finite for every float32 argument, and the two
+infinities return the canonical quiet NaN.
 
-`atan2`, `asin` and `acos` are 2, 2 and 1 ULP, and `atan2` is the first row whose argument is a pair.
+## `atan`, `atan2`, `asin`, `acos`
+
+`atan`, `atan2`, `asin` and `acos` are 2, 2, 2 and 1 ULP, and `atan2` is the first row whose argument is a pair.
 `atan2(y, x)` is the angle of the point `(x, y)`: the ratio `min(|y|,|x|) / max(|y|,|x|)` is formed
 once, through the same FTZ hoist as the rest of the library (`ratio_in_unit`), and `atan` of it is
 `t·P(t²)` only below `tan(pi/8)`; above it the identity `atan(t) = pi/4 + atan((t-1)/(t+1))` folds
@@ -123,6 +141,13 @@ compare `0 <= 0`. The signed zeros are values, not limits — `atan2(-0, -0)` is
 is `-0` — and they are a table in `tests/test_inverse_trig.cpp`, not a comment. `pi`, `pi/2` and
 `pi/4` are carried as `hi + lo` pairs: an angle near an axis is the constant minus a small
 correction, and one float32 of `pi` puts its own half ULP into every such result.
+
+`atan` is the same `atan_unit` on `[0, 1]` for `|x| <= 1`; above one the identity `atan(x) =
+pi/2 - atan(1/x)` runs through `divide_scaled` on the reciprocal (FTZ-safe), and the saturation guard
+returns `pi/2_hi` from the generated bit pattern where the correctly rounded answer is `pi/2` (the
+guard is on the magnitude bits). It is odd, `|x| < 2^-13` returns the argument itself so subnormals
+are untouched, `±inf -> ±pi/2`, and a NaN keeps its payload. The worst point is `0xBEDD9229`
+(`-0.43276`) at 2 ULP in the polynomial branch; 93.69 % exactly rounded overall.
 
 `asin` and `acos` split at `0.5`: below it the polynomial runs on `|x| <= 0.5`, above it
 `s = sqrt((1-|x|)/2)` brings the argument back into that interval and the answer is `pi/2 - 2·asin(s)`
@@ -146,6 +171,17 @@ square root cannot move the answer. The special cases are the standard's, and th
 an infinite argument makes the result `+inf` **before** a NaN is looked at (IEEE 754-2019 9.2), which
 is the one place in the library where a payload does not win — `hypot(inf, NaN)` is `inf`.
 
+## `sqrt`
+
+`sqrt` is 0 ULP: it is correctly rounded on the whole sample, 100 % exactly rounded, subnormals
+included. The exponent field is split on the bits so the argument becomes `m * 2^(2k)` with `m` in
+`[1, 4)` and normal — a subnormal is renormalised with integer shifts, never a float scale — and the
+correctly rounded hardware root (`square_root`: `std::sqrt` on the host, `sqrtf` on the device) sees
+only that normal mantissa; `scale_by_pow2` applies the even power of two on the exponent field, and
+the result is always normal (`sqrt(FLT_MAX) ~ 1.84e19`, `sqrt(2^-149) ~ 3.74e-23`), so the scaling is
+exact. `sqrt(±0) = ±0`, `sqrt(+inf) = +inf`, a negative finite argument or `-inf` is the canonical
+quiet NaN, and a NaN keeps its payload. No fp32 operation takes or produces a subnormal.
+
 ## `pow`
 
 `pow` is 1 ULP and is the only function whose internal arithmetic is binary64. The reason is the
@@ -167,7 +203,10 @@ which is 1 ULP and 99.97 % exactly rounded overall.
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
-`-0.53761470` (2 ULP, just above the split), `atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
+`-0.53761470` (2 ULP, just above the split), `atan` at `-0.43275574` (`0xBEDD9229`, 2 ULP),
+`atan2` at `(2.405e15, 5.358e15)` — a ratio of 0.4489,
 just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add up (2 ULP), `hypot` at
-`(-9.47e20, -4.53e21)` — a ratio of 0.209, and `pow` at `(0.5, 150)`, the exact `2^-150` tie (1 ULP).
-No bucket grows with the argument.
+`(-9.47e20, -4.53e21)` — a ratio of 0.209, `pow` at `(0.5, 150)`, the exact `2^-150` tie (1 ULP),
+`log10` at `0x3F5A5666` (`0.85288`, 1 ULP), and `tan` at `0x4017CA70` (`2.37173`, 3 ULP, in `[2, 4)`
+near a pole). `sqrt` has no worst input because every measured point is exact. No bucket grows with
+the argument.

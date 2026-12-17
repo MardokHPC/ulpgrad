@@ -172,6 +172,36 @@ namespace detail {
     return y_negative ? negate(result) : result;
 }
 
+// atan on the full input range: odd, subnormals come back unchanged, and above
+// one the reciprocal runs through divide_scaled; the saturation guard is on bits.
+[[nodiscard]] ULPGRAD_HD inline float atan_impl(float x) noexcept {
+    const std::uint32_t bits = float_to_bit_pattern(x);
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if (magnitude > 0x7F800000u) {
+        return x;  // NaN keeps its payload
+    }
+    if (magnitude < 0x39000000u) {
+        return x;  // +-0 and |x| < 2^-13: atan(x) rounds to x
+    }
+    const bool negative = (bits & 0x80000000u) != 0u;
+    if (magnitude == 0x7F800000u) {
+        const float angle = inverse_trig_coeffs::pi_over_two_hi;
+        return negative ? negate(angle) : angle;
+    }
+    float angle = 0.0f;
+    if (magnitude >= inverse_trig_coeffs::atan_saturation_bits) {
+        angle = inverse_trig_coeffs::pi_over_two_hi;
+    } else if (magnitude <= 0x3F800000u) {
+        angle = atan_unit(bit_pattern_to_float(magnitude));
+    } else {
+        const float reciprocal = divide_scaled(1.0f, bit_pattern_to_float(magnitude), 0);
+        angle = subtract_compensated(inverse_trig_coeffs::pi_over_two_hi,
+                                     inverse_trig_coeffs::pi_over_two_lo,
+                                     atan_unit(reciprocal));
+    }
+    return negative ? negate(angle) : angle;
+}
+
 // asin on the full input range: a NaN outside [-1, 1], the payload of a NaN.
 [[nodiscard]] ULPGRAD_HD inline float asin_impl(float x) noexcept {
     const std::uint32_t bits = float_to_bit_pattern(x);
@@ -207,6 +237,11 @@ namespace detail {
 // atan2(y, x): the angle of (x, y), in [-pi, pi], on the full float32 range.
 [[nodiscard]] ULPGRAD_HD inline float atan2(float y, float x) noexcept {
     return detail::atan2_impl(y, x);
+}
+
+// arctangent of a float32 on the full range: odd, +-pi/2 at +-inf.
+[[nodiscard]] ULPGRAD_HD inline float atan(float x) noexcept {
+    return detail::atan_impl(x);
 }
 
 // arcsine of a float32 on [-1, 1]: a NaN outside the domain, the sign of a zero

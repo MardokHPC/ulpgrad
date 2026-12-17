@@ -249,6 +249,22 @@ rounded to float32 on the bits (`pow_round_to_float_bits`), never through a floa
 201,326,592 companion pairs plus the 13,217 golden pairs are the third two-argument sweep, and
 `tests/device/run.bat --ftz` / `run.sh --ftz` now require its `pow ok` in the totals line.
 
+## M13: sqrt, log10, atan and tan
+
+The check covers twenty-five functions and twenty-six outputs since M13. Four one-argument
+functions join the union: `sqrt`, `log10`, `atan` and `tan`. On Windows (MSVC 14.44, nvcc 12.6.20,
+`sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between `-ftz=false`
+and `-ftz=true` on the union of the twenty-two one-argument golden files — 202,741 points — and 0
+on the 16,777,216 subnormal arguments of the sweep; `atan2`, `hypot` and `pow` keep their own
+two-argument blocks (201,326,592 companion pairs each, 0 mismatches); 0 host/device differences;
+every `max_ulp` within the declared bound under the flag — `atan` 2, `log10` 1, `sqrt` 0, `tan` 3.
+Each function's exposure is handled on the bits: `sqrt` renormalises a subnormal mantissa with
+integer shifts and scales the normal root on the exponent field; `log10` goes through the same
+`reduce_for_log` as the other logarithms; `atan` guards smallness and saturation on the bit pattern
+and folds `|x| > 1` through `divide_scaled`; `tan` returns tiny arguments unchanged and forms the
+ratio through `ratio_in_unit`, which hoists both magnitudes before dividing. None of the four has a
+nonzero mismatch in the golden sample or the subnormal sweep.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -416,7 +432,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 206,658 points; the sweep
+- **The sample, not the domain.** The golden sample is 247,936 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -440,7 +456,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 18 one-argument golden files + the subnormal sweeps
+bash tests/device/run.sh --ftz            # 22 one-argument golden files + the subnormal sweeps
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

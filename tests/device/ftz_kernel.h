@@ -16,6 +16,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -55,6 +56,10 @@ __global__ void apply(const float* x, float* y, int n) {
         y[(15 * kSlotOutputs + 1) * n + i] = cosine;
         y[(16 * kSlotOutputs + 0) * n + i] = ulpgrad::acos(x[i]);
         y[(17 * kSlotOutputs + 0) * n + i] = ulpgrad::asin(x[i]);
+        y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan(x[i]);
+        y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::log10(x[i]);
+        y[(20 * kSlotOutputs + 0) * n + i] = ulpgrad::sqrt(x[i]);
+        y[(21 * kSlotOutputs + 0) * n + i] = ulpgrad::tan(x[i]);
     }
 }
 

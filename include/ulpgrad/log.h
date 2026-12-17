@@ -133,6 +133,46 @@ struct LogArgument {
     return reduction.exponent + (leading + delta);
 }
 
+// log10(x), rounded to nearest; -inf at +-0, NaN for x < 0, +0 at 1.
+[[nodiscard]] ULPGRAD_HD inline float log10(float x) noexcept {
+    const std::uint32_t bits = detail::float_to_bit_pattern(x);
+    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+        return x;  // NaN
+    }
+    if (bits == 0u || bits == 0x80000000u) {
+        return detail::bit_pattern_to_float(0xFF800000u);
+    }
+    if ((bits & 0x80000000u) != 0u) {
+        return detail::bit_pattern_to_float(0x7FC00000u);
+    }
+    if (bits == 0x7F800000u) {
+        return x;
+    }
+
+    const detail::LogReduction reduction = detail::reduce_for_log(x);
+    const detail::LogArgument argument = detail::atanh_argument(reduction.mantissa - 1.0f);
+    const float s = argument.s;
+    const float z = s * s;
+    float tail = detail::log10_coeffs::r4;
+    tail = ULPGRAD_FMA(tail, z, detail::log10_coeffs::r3);
+    tail = ULPGRAD_FMA(tail, z, detail::log10_coeffs::r2);
+    tail = ULPGRAD_FMA(tail, z, detail::log10_coeffs::r1);
+    tail = ULPGRAD_FMA(tail, z, detail::log10_coeffs::r0);
+    const float two_s = s + s;  // exact
+    const float leading = ULPGRAD_FMA(two_s, detail::log10_coeffs::log10_e_hi, 0.0f);
+    const float product_residual =
+        ULPGRAD_FMA(two_s, detail::log10_coeffs::log10_e_hi, -leading);
+    const float scaled = ULPGRAD_FMA(two_s, detail::log10_coeffs::log10_e_lo, 0.0f);
+    const float argument_scaled =
+        ULPGRAD_FMA(argument.residual, detail::log10_coeffs::log10_e_hi, 0.0f);
+    const float shift =
+        ULPGRAD_FMA(reduction.exponent, detail::log10_coeffs::log10_2_lo, 0.0f);
+    const float correction_sum = (product_residual + scaled) + (argument_scaled + shift);
+    const float delta = ULPGRAD_FMA(two_s * z, tail, correction_sum);
+    const float log_m = leading + delta;
+    return ULPGRAD_FMA(reduction.exponent, detail::log10_coeffs::log10_2_hi, log_m);
+}
+
 // ln(1 + x), accurate for x near zero; returns x itself for |x| <= 2^-25.
 [[nodiscard]] ULPGRAD_HD inline float log1p(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);

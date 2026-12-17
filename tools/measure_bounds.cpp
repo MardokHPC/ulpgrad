@@ -38,6 +38,7 @@
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/pow.h"
+#include "ulpgrad/roots.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
 #include "ulpgrad/silu.h"
@@ -68,6 +69,7 @@ constexpr struct {
 } kFunctions[] = {
     {"acos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); }},
     {"asin", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::asin(in[0]); }},
+    {"atan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan(in[0]); }},
     {"atan2", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); }},
     {"cos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::cos(in[0]); }},
     {"erf", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::erf(in[0]); }},
@@ -78,6 +80,7 @@ constexpr struct {
     {"gelu_tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::gelu_tanh(in[0]); }},
     {"hypot", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::hypot(in[0], in[1]); }},
     {"log", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log(in[0]); }},
+    {"log10", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log10(in[0]); }},
     {"log1p", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log1p(in[0]); }},
     {"log2", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::log2(in[0]); }},
     {"pow", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::pow(in[0], in[1]); }},
@@ -88,6 +91,8 @@ constexpr struct {
     {"sincos", 1, 2, [](const float* in, float* out) {
          ulpgrad::sincos(in[0], &out[0], &out[1]);
      }},
+    {"sqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sqrt(in[0]); }},
+    {"tan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tan(in[0]); }},
     {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); }},
 };
 

@@ -5,6 +5,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -51,6 +52,10 @@ static_assert(noexcept(ulpgrad::acos(1.0f)), "acos cannot fail, so it cannot thr
 static_assert(noexcept(ulpgrad::atan2(1.0f, 1.0f)), "atan2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::hypot(1.0f, 1.0f)), "hypot cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::pow(1.0f, 1.0f)), "pow cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sqrt(1.0f)), "sqrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::log10(1.0f)), "log10 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::atan(1.0f)), "atan cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::tan(1.0f)), "tan cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -106,6 +111,10 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::acos(from_bits(bits)), bits);
         expect_bits(ulpgrad::atan2(from_bits(bits), 1.0f), bits);
         expect_bits(ulpgrad::atan2(1.0f, from_bits(bits)), bits);
+        expect_bits(ulpgrad::sqrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::log10(from_bits(bits)), bits);
+        expect_bits(ulpgrad::atan(from_bits(bits)), bits);
+        expect_bits(ulpgrad::tan(from_bits(bits)), bits);
     }
 }
 
@@ -841,4 +850,106 @@ TEST(Pow, OverflowAndUnderflowKeepTheSignAndExactPowersOfTwo) {
     expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u), -2.0f), kPosInf);
     expect_bits(ulpgrad::pow(from_bits(kMinSubnormal), 2.0f), kPosZero);
     expect_bits(ulpgrad::pow(from_bits(kMinSubnormal | 0x80000000u), 3.0f), kNegZero);
+}
+
+// ----------------------------------------------------------------------------- //
+// sqrt
+// ----------------------------------------------------------------------------- //
+
+TEST(Sqrt, ZerosNegativeArgumentsAndInfinity) {
+    expect_bits(ulpgrad::sqrt(0.0f), kPosZero);
+    expect_bits(ulpgrad::sqrt(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::sqrt(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::sqrt(from_bits(kNegInf)), kQuietNan);
+    for (const std::uint32_t bits : {0xBF800000u, 0xC0800000u, 0xFF7FFFFFu,
+                                     kMinSubnormal | 0x80000000u}) {
+        expect_bits(ulpgrad::sqrt(from_bits(bits)), kQuietNan);
+    }
+}
+
+TEST(Sqrt, ExactSquaresAndSubnormalArguments) {
+    expect_bits(ulpgrad::sqrt(1.0f), kOne);
+    expect_bits(ulpgrad::sqrt(4.0f), 0x40000000u);
+    expect_bits(ulpgrad::sqrt(0.25f), 0x3F000000u);
+    expect_bits(ulpgrad::sqrt(1024.0f), 0x42000000u);
+    // 2^-126 has square root 2^-63 exactly; a subnormal argument is renormalised
+    // on the bits before the hardware root sees it.
+    expect_bits(ulpgrad::sqrt(from_bits(kMinNormal)), 0x20000000u);
+    for (const std::uint32_t bits : {kMinSubnormal, 0x00000002u, 0x00000003u, 0x00400000u,
+                                     0x007FFFFFu, kLargestFinite}) {
+        const float x = from_bits(bits);
+        const float expected = static_cast<float>(std::sqrt(static_cast<double>(x)));
+        EXPECT_EQ(bits_of(ulpgrad::sqrt(x)), bits_of(expected))
+            << "input 0x" << std::hex << bits;
+    }
+}
+
+// ----------------------------------------------------------------------------- //
+// log10
+// ----------------------------------------------------------------------------- //
+
+TEST(Log10, ZerosOneDomainAndPowersOfTen) {
+    expect_bits(ulpgrad::log10(0.0f), kNegInf);
+    expect_bits(ulpgrad::log10(from_bits(kNegZero)), kNegInf);
+    expect_bits(ulpgrad::log10(1.0f), kPosZero);
+    expect_bits(ulpgrad::log10(-1.0f), kQuietNan);
+    expect_bits(ulpgrad::log10(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::log10(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::log10(10.0f), kOne);
+    expect_bits(ulpgrad::log10(100.0f), 0x40000000u);
+}
+
+TEST(Log10, SubnormalArgumentsStayFiniteAndTight) {
+    for (const std::uint32_t bits : {kMinSubnormal, 0x00400000u, 0x007FFFFFu}) {
+        const float x = from_bits(bits);
+        const float expected = static_cast<float>(std::log10(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::log10(x), expected),
+                  static_cast<unsigned>(ulpgrad::log10_max_ulp))
+            << "input 0x" << std::hex << bits;
+    }
+}
+
+// ----------------------------------------------------------------------------- //
+// atan
+// ----------------------------------------------------------------------------- //
+
+TEST(Atan, ZerosInfinitiesSubnormalsAndSaturation) {
+    expect_bits(ulpgrad::atan(0.0f), kPosZero);
+    expect_bits(ulpgrad::atan(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::atan(from_bits(kPosInf)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan(from_bits(kNegInf)), 0xBFC90FDBu);
+    expect_bits(ulpgrad::atan(1.0f), 0x3F490FDBu);
+    expect_bits(ulpgrad::atan(-1.0f), 0xBF490FDBu);
+    expect_bits(ulpgrad::atan(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::atan(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    const std::uint32_t saturation =
+        ulpgrad::detail::inverse_trig_coeffs::atan_saturation_bits;
+    expect_bits(ulpgrad::atan(from_bits(saturation)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan(from_bits(saturation | 0x80000000u)), 0xBFC90FDBu);
+    expect_bits(ulpgrad::atan(from_bits(kLargestFinite)), 0x3FC90FDBu);
+    expect_bits(ulpgrad::atan(from_bits(kLargestFinite | 0x80000000u)), 0xBFC90FDBu);
+}
+
+// ----------------------------------------------------------------------------- //
+// tan
+// ----------------------------------------------------------------------------- //
+
+TEST(Tan, ZerosInfinitiesSubnormalsAndNearPoles) {
+    expect_bits(ulpgrad::tan(0.0f), kPosZero);
+    expect_bits(ulpgrad::tan(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::tan(from_bits(kPosInf)), kQuietNan);
+    expect_bits(ulpgrad::tan(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::tan(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::tan(from_bits(kMinSubnormal | 0x80000000u)),
+                kMinSubnormal | 0x80000000u);
+    // The float32 nearest to pi/2 sits about 4.4e-8 from the pole; the tangent
+    // is large, finite, and must agree with binary64 within the declared bound.
+    const float near_pole = from_bits(0x3FC90FDBu);
+    const float tangent = ulpgrad::tan(near_pole);
+    EXPECT_TRUE(std::isfinite(tangent));
+    const float expected = static_cast<float>(std::tan(static_cast<double>(near_pole)));
+    EXPECT_LE(ulpgrad::detail::ulp_distance(tangent, expected),
+              static_cast<unsigned>(ulpgrad::tan_max_ulp));
+    expect_bits(ulpgrad::tan(-near_pole), bits_of(tangent) ^ 0x80000000u);
 }

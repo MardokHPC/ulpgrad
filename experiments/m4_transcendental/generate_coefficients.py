@@ -295,6 +295,8 @@ S_MAX = (SQRT2 - 1) / (SQRT2 + 1)          # |s| at the edge of the reduction
 Z_MAX = S_MAX ** 2
 LOG_DEGREE = 4                              # R through z^4, i.e. the series to s^9
 LOG2_E = 1 / mpmath.log(2)
+LOG10_E = 1 / mpmath.log(10)
+LOG10_2 = mpmath.log(2) / mpmath.log(10)
 
 # The range of t = m - 1 under the reduction, which is also the range the
 # denominator reciprocal is fitted on.
@@ -324,6 +326,23 @@ def r_log2_tail(z):
     s = mpmath.sqrt(z)
     value = mpmath.log((1 + s) / (1 - s)) / (2 * s) / mpmath.log(2)
     return (value - LOG2_E) / z
+
+
+def r_log10_tail(z):
+    """R10(z) = (log10(m)/(2s) - log10(e))/z, the tail after the leading 2s*log10(e)."""
+    if z == 0:
+        return LOG10_E / 3
+    s = mpmath.sqrt(z)
+    value = mpmath.log((1 + s) / (1 - s)) / (2 * s) / mpmath.log(10)
+    return (value - LOG10_E) / z
+
+
+def log10_2_parts():
+    """log10(2) as hi + lo, hi keeping 12 significand bits so e*hi is exact."""
+    raw = gr.float_to_bits(float(mpmath.mpf(float(LOG10_2))))
+    high = struct.unpack('<f', struct.pack('<I', raw & 0xFFFFF000))[0]
+    low = float(F32(float(LOG10_2 - mpmath.mpf(high))))
+    return F32(high), F32(low)
 
 
 def ln2_parts():
@@ -397,6 +416,23 @@ def log2_pipeline(x, tail, log2_e, inv_two_m_coeffs):
     return F32(exponent + F32(leading + delta))
 
 
+def log10_pipeline(x, tail, log10_e_hi, log10_e_lo, log10_2_hi, log10_2_lo,
+                   inv_two_m_coeffs):
+    exponent, m = reduce_for_log(x)
+    s, residual = atanh_argument(F32(m - F32(1.0)), inv_two_m_coeffs)
+    z = F32(s * s)
+    two_s = F32(s + s)
+    leading = fma(two_s, log10_e_hi, F32(0.0))
+    product_residual = fma(two_s, log10_e_hi, -leading)
+    scaled = fma(two_s, log10_e_lo, F32(0.0))
+    argument_scaled = fma(residual, log10_e_hi, F32(0.0))
+    shift = fma(exponent, log10_2_lo, F32(0.0))
+    correction_sum = F32(F32(product_residual + scaled) + F32(argument_scaled + shift))
+    delta = fma(F32(two_s * z), horner(tail, z), correction_sum)
+    log_m = F32(leading + delta)
+    return fma(exponent, log10_2_hi, log_m)
+
+
 def log1p_pipeline(x, tail, ln2_hi, ln2_lo, inv_two_m_coeffs):
     x = np.asarray(x, dtype=np.float32)
     magnitude = x.view(np.uint32) & np.uint32(0x7FFFFFFF)
@@ -442,13 +478,17 @@ def fit_log(verbose=True):
     """Fit R and R2, then check both pipelines against mpmath."""
     log_fit = remez_fit(r_log_tail, LOG_DEGREE, mpmath.mpf(0), Z_MAX, 'log')
     log2_fit = remez_fit(r_log2_tail, LOG_DEGREE, mpmath.mpf(0), Z_MAX, 'log2')
+    log10_fit = remez_fit(r_log10_tail, LOG_DEGREE, mpmath.mpf(0), Z_MAX, 'log10')
     inv_fit = remez_fit(inv_two_m, INV_TWO_M_DEGREE, mpmath.mpf(T_LO), mpmath.mpf(T_HI),
                         'inv2m')
     tail = log_fit['coefficients']
     tail2 = log2_fit['coefficients']
+    tail10 = log10_fit['coefficients']
     inv_two_m_coeffs = inv_fit['coefficients']
     ln2_hi, ln2_lo = ln2_parts()
     log2_e = F32(float(LOG2_E))
+    log10_e_hi, log10_e_lo = split_constant(LOG10_E)
+    log10_2_hi, log10_2_lo = log10_2_parts()
     series_max = F32(float(SQRT2 - 1))
 
     xs = log_model_grid()
@@ -466,6 +506,14 @@ def fit_log(verbose=True):
         print('log2: model on %d points: max %d ULP (%d at max), %.2f %% exactly rounded'
               % (total2, peak2, at_peak2, 100.0 * exact2 / total2))
 
+    reference10 = reference_bits(xs, lambda value: mpmath.log(value) / mpmath.log(10))
+    peak10, at_peak10, total10, exact10 = score(
+        log10_pipeline(xs, tail10, log10_e_hi, log10_e_lo, log10_2_hi, log10_2_lo,
+                       inv_two_m_coeffs), reference10)
+    if verbose:
+        print('log10: model on %d points: max %d ULP (%d at max), %.2f %% exactly rounded'
+              % (total10, peak10, at_peak10, 100.0 * exact10 / total10))
+
     positive = np.concatenate([
         xs[xs > np.float32(0.5)],
         np.exp(np.random.default_rng(7).uniform(-1.0, 4.0, 400)).astype(F32),
@@ -480,16 +528,21 @@ def fit_log(verbose=True):
     return {
         'tail': tail,
         'tail2': tail2,
+        'tail10': tail10,
         'log_fit': log_fit,
         'log2_fit': log2_fit,
+        'log10_fit': log10_fit,
         'inv_two_m': inv_two_m_coeffs,
         'inv_two_m_fit': inv_fit,
         'ln2_hi': ln2_hi,
         'ln2_lo': ln2_lo,
         'log2_e': log2_e,
+        'log10_e': (log10_e_hi, log10_e_lo),
+        'log10_2': (log10_2_hi, log10_2_lo),
         'series_max': series_max,
         'model': (peak, at_peak, total, 100.0 * exact / total),
         'model2': (peak2, at_peak2, total2, 100.0 * exact2 / total2),
+        'model10': (peak10, at_peak10, total10, 100.0 * exact10 / total10),
         'model1p': (peak3, at_peak3, total3, 100.0 * exact3 / total3),
     }
 
@@ -1324,6 +1377,17 @@ INVERSE_TRIG_ATAN_R_MAX = 0.42
 INVERSE_TRIG_ASIN_R_MAX = 0.5
 
 
+def atan_saturation_bits():
+    """Smallest float32 x whose correctly rounded atan(x) is float32(pi/2)."""
+    target = gr.float_to_bits(float(F32(float(mpmath.pi / 2))))
+
+    def rounds_to_half_pi(bits):
+        value = mpmath.atan(mpmath.mpf(gr.bits_to_float(bits)))
+        return gr.round_to_f32_bits(value) == target
+
+    return gr._bisect_bits(0x4C000000, 0x4D000000, rounds_to_half_pi)  # 2^25 .. 2^27
+
+
 def atan_tail(z):
     """P(z) = atan(sqrt(z))/sqrt(z) with P(0) = 1."""
     if z == 0:
@@ -1563,6 +1627,12 @@ def fit_inverse_trig(verbose=True):
         print('atan2: model on %d pairs: max %d ULP (%d at max), %.2f %% exact'
               % (total_atan2, atan2_peak, at_atan2, 100.0 * exact_atan2 / total_atan2))
 
+    constants['atan_saturation_bits'] = atan_saturation_bits()
+    if verbose:
+        print('atan: saturation 0x%08X (%r)'
+              % (constants['atan_saturation_bits'],
+                 gr.bits_to_float(constants['atan_saturation_bits'])))
+
     return {
         'atan': atan_coefficients,
         'asin': asin_coefficients,
@@ -1595,10 +1665,11 @@ def emit_inverse_trig(lines, meta):
     hi2, lo2 = meta['constants']['pi_over_two']
     hip, lop = meta['constants']['pi']
     hi4, lo4 = meta['constants']['pi_over_four']
-    lines.append('/// atan2, asin and acos: the first two-argument golden file, and the')
-    lines.append('/// only header where the constant is part of the answer. `atan` is the')
-    lines.append('/// core of `atan2` and is not shipped alone: the ratio min(|y|, |x|) /')
-    lines.append('/// max(|y|, |x|) is in [0, 1], and above tan(pi/8) the identity')
+    lines.append('/// atan, atan2, asin and acos: the first two-argument golden file, and the')
+    lines.append('/// only header where the constant is part of the answer. `atan` runs on')
+    lines.append('/// [0, 1] after the reciprocal fold; `atan2` calls the same core on')
+    lines.append('/// the ratio min(|y|, |x|) / max(|y|, |x|), in [0, 1], and above')
+    lines.append('/// tan(pi/8) the identity')
     lines.append('/// atan(t) = pi/4 + atan((t-1)/(t+1)) brings the argument back below it,')
     lines.append('/// so the polynomial is fitted on |u| <= %g rather than on the whole' %
                  INVERSE_TRIG_ATAN_R_MAX)
@@ -1660,6 +1731,9 @@ def emit_inverse_trig(lines, meta):
                     meta['constants']['atan_split_bits']))
     lines.append('constexpr std::uint32_t atan_split_bits = 0x%08Xu;'
                  % meta['constants']['atan_split_bits'])
+    lines.append('// atan(x) rounds to pi/2 from here: the complement guard')
+    lines.append('constexpr std::uint32_t atan_saturation_bits = 0x%08Xu;'
+                 % meta['constants']['atan_saturation_bits'])
     lines.append('')
     lines.append('// atan(x) = x * P(x^2) on |x| <= %g, degree %d'
                  % (INVERSE_TRIG_ATAN_R_MAX, INVERSE_TRIG_ATAN_DEGREE))
@@ -1746,6 +1820,7 @@ def emit_rsqrt(lines, meta):
 def emit_log(lines, meta):
     peak, at_peak, total, exact_percent = meta['model']
     peak2, at_peak2, total2, exact_percent2 = meta['model2']
+    peak10, at_peak10, total10, exact_percent10 = meta['model10']
     peak3, at_peak3, total3, exact_percent3 = meta['model1p']
     lines.append('/// log, log2, log1p share one reduction: x = m * 2^e with m in')
     lines.append('/// [sqrt(1/2), sqrt(2)), so `m - 1` is exact by Sterbenz and')
@@ -1811,6 +1886,33 @@ def emit_log(lines, meta):
                  % (float_literal(meta['log2_e']), hex_of(meta['log2_e'])))
     lines.append('')
     lines.append('}  // namespace log2_coeffs')
+    lines.append('')
+    lines.append('/// log10: the same series with log10(e) instead of 1 in front of the')
+    lines.append('/// leading term, fitted separately. The leading product keeps its residual')
+    lines.append('/// through log10(e) hi+lo; the exponent term uses log10(2) split with 12')
+    lines.append('/// significand bits so e*log10_2_hi is exact for every |e| <= 149. R10 is')
+    lines.append('/// a Remez fit on the same interval, relative residual %.2e, and the'
+                 % meta['log10_fit']['residual'])
+    lines.append('/// pipeline models %d ULP on %d points (%.2f %% exactly rounded).'
+                 % (peak10, total10, exact_percent10))
+    lines.append('namespace log10_coeffs {')
+    lines.append('')
+    for index, value in enumerate(meta['tail10']):
+        lines.append('constexpr float r%d = %s;  // 0x%08X'
+                     % (index, float_literal(value), hex_of(value)))
+    lines.append('')
+    log10_e_hi, log10_e_lo = meta['log10_e']
+    log10_2_hi, log10_2_lo = meta['log10_2']
+    lines.append('constexpr float log10_e_hi = %s;  // 0x%08X'
+                 % (float_literal(log10_e_hi), hex_of(log10_e_hi)))
+    lines.append('constexpr float log10_e_lo = %s;  // 0x%08X'
+                 % (float_literal(log10_e_lo), hex_of(log10_e_lo)))
+    lines.append('constexpr float log10_2_hi = %s;  // 0x%08X, 12 significand bits'
+                 % (float_literal(log10_2_hi), hex_of(log10_2_hi)))
+    lines.append('constexpr float log10_2_lo = %s;  // 0x%08X'
+                 % (float_literal(log10_2_lo), hex_of(log10_2_lo)))
+    lines.append('')
+    lines.append('}  // namespace log10_coeffs')
     lines.append('')
     lines.append('/// log1p: the same coefficients as log, which is why the header shares them')
     lines.append('/// instead of fitting a second series. The short branch covers')

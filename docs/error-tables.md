@@ -10,19 +10,19 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/tanh.csv` |
+| golden reference | `data/reference/acos.csv`, `data/reference/asin.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/cos.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv` |
 | reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_roots.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec 16 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec 16 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 17 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 17 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 Flags of each run, because a bound is only reproducible with them:
 
@@ -99,6 +99,40 @@ The rounding of the reference is done on the significand, never through
 | [16, 32) | 0 | 0 | 0 | 0 | 0.00 % |
 | [32, 64) | 0 | 0 | 0 | 0 | 0.00 % |
 | [64, inf) | 0 | 0 | 0 | 0 | 0.00 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `atan`
+
+| metric | value |
+|---|---|
+| points in the golden file | 10,164 |
+| points carrying a ULP distance | 10,161 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 93.69 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBEDD9229` |
+| GCC 15.2.0 | 2 | `0xBEDD9229` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 5,278 | 2 | 2 | 2 | 95.05 % |
+| [1, 2) | 939 | 1 | 1 | 1 | 74.01 % |
+| [2, 4) | 1,765 | 1 | 1 | 1 | 92.35 % |
+| [4, 8) | 19 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 19 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 16 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 16 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,109 | 1 | 1 | 1 | 99.95 % |
 
 The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
 does not grow with the argument.
@@ -445,6 +479,40 @@ does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.
 
+## `log10`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,213 |
+| points carrying a ULP distance | 7,969 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 241 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 94.33 % |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3F5A5666` |
+| GCC 15.2.0 | 1 | `0x3F5A5666` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,367 | 1 | 1 | 1 | 91.37 % |
+| [1, 2) | 654 | 1 | 1 | 1 | 79.82 % |
+| [2, 4) | 920 | 1 | 1 | 1 | 90.54 % |
+| [4, 8) | 1,901 | 1 | 1 | 1 | 94.48 % |
+| [8, 16) | 7 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 11 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 6 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 3,103 | 1 | 1 | 1 | 99.68 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
 ## `log1p`
 
 | metric | value |
@@ -747,6 +815,74 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 2,842 | 1 | 1 | 1 | 86.84 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `sqrt`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,373 |
+| points carrying a ULP distance | 7,829 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 541 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,077 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 84 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 82 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 168 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 254 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 554 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 1,119 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 4,491 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `tan`
+
+| metric | value |
+|---|---|
+| points in the golden file | 14,528 |
+| points carrying a ULP distance | 14,523 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 2 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 70.88 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x4017CA70` |
+| GCC 15.2.0 | 3 | `0x4017CA70` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 3,940 | 2 | 2 | 2 | 88.35 % |
+| [1, 2) | 1,128 | 2 | 2 | 2 | 57.45 % |
+| [2, 4) | 1,329 | 3 | 3 | 3 | 54.63 % |
+| [4, 8) | 65 | 1 | 1 | 1 | 63.08 % |
+| [8, 16) | 85 | 2 | 2 | 2 | 64.71 % |
+| [16, 32) | 174 | 2 | 2 | 2 | 55.75 % |
+| [32, 64) | 160 | 2 | 2 | 2 | 68.75 % |
+| [64, inf) | 7,642 | 2 | 2 | 2 | 67.21 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `double`, which would round twice and disagree on exact ties.

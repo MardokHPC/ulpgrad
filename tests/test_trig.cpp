@@ -132,6 +132,7 @@ void sin_of(float x, float* out) { ulpgrad::sincos(x, &out[0], &out[1]); }
 void cos_of(float x, float* out) { ulpgrad::sincos(x, &out[0], &out[1]); }
 void sin_only(float x, float* out) { out[0] = ulpgrad::sin(x); }
 void cos_only(float x, float* out) { out[0] = ulpgrad::cos(x); }
+void tan_only(float x, float* out) { out[0] = ulpgrad::tan(x); }
 
 // One check per (function, output): the bound, the sample size, the NaN
 // contract and the bucket classification all at once.
@@ -189,6 +190,11 @@ TEST(Sincos, BothOutputsStayWithinTheirOwnDeclaredBound) {
                  ulpgrad::sincos_out0_max_ulp);
     check_golden("sincos", "sincos.csv", 2, 1, &cos_of, ulpgrad::sincos_out1_error_bounds,
                  ulpgrad::sincos_out1_max_ulp);
+}
+
+TEST(Tan, GoldenReferenceUlpIsWithinDeclaredBound) {
+    check_golden("tan", "tan.csv", 1, 0, &tan_only, ulpgrad::tan_error_bounds,
+                 ulpgrad::tan_max_ulp);
 }
 
 TEST(Sincos, BitsAgreeWithSinAndCosOnEveryGoldenPoint) {
@@ -273,6 +279,41 @@ TEST(Trig, StaysInsideMinusOneAndOne) {
         EXPECT_GE(sine, -1.0f) << "x = " << x;
         EXPECT_LE(cosine, 1.0f) << "x = " << x;
         EXPECT_GE(cosine, -1.0f) << "x = " << x;
+    }
+}
+
+TEST(Tan, ZerosInfinitiesNanAndTheSmallGuard) {
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(0.0f)), 0x00000000u);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(bit_pattern_to_float(0x80000000u))), 0x80000000u);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(bit_pattern_to_float(0x7F800000u))),
+              0x7FC00000u);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(bit_pattern_to_float(0xFF800000u))),
+              0x7FC00000u);
+    for (const std::uint32_t payload : {0x7FC00001u, 0x7F800001u, 0xFFC00000u}) {
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(bit_pattern_to_float(payload))), payload);
+    }
+    for (const std::uint32_t bits : {0x00000001u, 0x80000001u, 0x00000003u, 0x38FFFFFFu}) {
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(bit_pattern_to_float(bits))), bits)
+            << "0x" << std::hex << bits;
+    }
+}
+
+TEST(Tan, IsOddAndFiniteAtThePoles) {
+    const std::uint32_t samples[] = {0x00000001u, 0x39000000u, 0x3F800000u, 0x40490FDBu,
+                                     0x3FC90FDBu, 0x402DF854u, 0x4B800000u, 0x5F000000u};
+    for (const std::uint32_t bits : samples) {
+        const float x = bit_pattern_to_float(bits);
+        const float tangent = ulpgrad::tan(x);
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::tan(-x)),
+                  float_to_bit_pattern(tangent) ^ 0x80000000u)
+            << "x = 0x" << std::hex << bits;
+        if (std::isfinite(ulpgrad::tan(x))) {
+            const float expected = static_cast<float>(std::tan(static_cast<double>(x)));
+            EXPECT_LE(ulp_distance(tangent, expected),
+                      static_cast<unsigned>(ulpgrad::tan_max_ulp))
+                << "x = 0x" << std::hex << bits;
+        }
+        EXPECT_FALSE(std::isnan(tangent)) << "x = 0x" << std::hex << bits;
     }
 }
 

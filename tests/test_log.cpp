@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -25,6 +26,8 @@ static_assert(ulpgrad::log2_error_bounds_count == kBucketCount,
               "both logarithms must be bucketed the same way for one classifier to be valid");
 static_assert(ulpgrad::log1p_error_bounds_count == kBucketCount,
               "log1p must be bucketed the same way too");
+static_assert(ulpgrad::log10_error_bounds_count == kBucketCount,
+              "log10 must be bucketed the same way too");
 
 int bucket_of(float x) {
     const std::uint32_t magnitude = ulpgrad::detail::float_to_bit_pattern(x) & 0x7FFFFFFFu;
@@ -42,6 +45,19 @@ int bucket_of(float x) {
 
 bool is_nan_bits(std::uint32_t bits) {
     return (bits & 0x7F800000u) == 0x7F800000u && (bits & 0x007FFFFFu) != 0u;
+}
+
+constexpr std::uint32_t kPosZero = 0x00000000u;
+constexpr std::uint32_t kNegZero = 0x80000000u;
+constexpr std::uint32_t kPosInf = 0x7F800000u;
+constexpr std::uint32_t kNegInf = 0xFF800000u;
+constexpr std::uint32_t kQuietNan = 0x7FC00000u;
+constexpr std::uint32_t kOne = 0x3F800000u;
+
+float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
+
+void expect_bits(float actual, std::uint32_t expected) {
+    EXPECT_EQ(ulpgrad::detail::float_to_bit_pattern(actual), expected);
 }
 
 struct Point {
@@ -191,6 +207,36 @@ TEST(Log2, PowersOfTwoAreExactlyRepresentable) {
         const float expected = static_cast<float>(exponent);
         EXPECT_EQ(ulpgrad::detail::ulp_distance(ulpgrad::log2(x), expected), 0u)
             << "log2(2^" << exponent << ") = " << ulpgrad::log2(x);
+    }
+}
+
+// ----------------------------------------------------------------------------- //
+// Log10
+// ----------------------------------------------------------------------------- //
+
+TEST(Log10, GoldenReferenceUlpIsWithinDeclaredBound) {
+    expect_golden_bounds("log10", &ulpgrad::log10, ulpgrad::log10_max_ulp,
+                         ulpgrad::log10_error_bounds);
+}
+
+TEST(Log10, DomainEdgesAndPowersOfTen) {
+    expect_bits(ulpgrad::log10(0.0f), kNegInf);
+    expect_bits(ulpgrad::log10(from_bits(kNegZero)), kNegInf);
+    expect_bits(ulpgrad::log10(1.0f), kPosZero);
+    expect_bits(ulpgrad::log10(-1.0f), kQuietNan);
+    expect_bits(ulpgrad::log10(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::log10(from_bits(kNegInf)), kQuietNan);
+    expect_bits(ulpgrad::log10(10.0f), kOne);
+    expect_bits(ulpgrad::log10(100.0f), 0x40000000u);  // 2
+    for (int exponent = -44; exponent <= 38; ++exponent) {
+        const float x = static_cast<float>(std::pow(10.0, exponent));
+        if (x == 0.0f || !std::isfinite(x)) {
+            continue;
+        }
+        const float expected = static_cast<float>(std::log10(static_cast<double>(x)));
+        EXPECT_LE(ulpgrad::detail::ulp_distance(ulpgrad::log10(x), expected),
+                  static_cast<unsigned>(ulpgrad::log10_max_ulp))
+            << "x = " << x;
     }
 }
 

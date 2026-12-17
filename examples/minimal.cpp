@@ -10,6 +10,7 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/silu.h>
@@ -17,13 +18,15 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: twenty-one functions, every header compiles for host and device
+    // float32: twenty-five functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
     float rsq  = ulpgrad::rsqrt(x);      // no division, no SFU: three Newton steps, even exponent
+    float sqr  = ulpgrad::sqrt(x);       // correctly rounded, the exponent split on the bits
     float ln   = ulpgrad::log(x);        // one reduction, one atanh series
     float lg2  = ulpgrad::log2(x);       // the same series, scaled by log2(e)
+    float lg10 = ulpgrad::log10(x);      // the same series, scaled by log10(e) with hi+lo
     float ln1p = ulpgrad::log1p(x);      // the one to use for log(1 + x): 1e-30 comes back exact
     float th   = ulpgrad::tanh(x);       // polynomial below 0.5, one exp2 and one division above it
     float sg   = ulpgrad::sigmoid(x);    // 1/(1+e^-x): two branches, so the tail never overflows
@@ -35,7 +38,9 @@ float all_of_them(float x, float y) {
     float cs   = ulpgrad::cos(x);        // the same reduction, the other polynomial
     float sn2 = 0.0f, cs2 = 0.0f;        // declared first: sincos writes them
     ulpgrad::sincos(x, &sn2, &cs2);      // one reduction, both answers, same bits as sin and cos
-    float at   = ulpgrad::atan2(y, x);   // the angle of (x, y), quadrant decided on the bits
+    float tn   = ulpgrad::tan(x);        // the same reduction, then sin over cos on the bits
+    float at2  = ulpgrad::atan2(y, x);   // the angle of (x, y), quadrant decided on the bits
+    float atn  = ulpgrad::atan(x);       // odd; above one the reciprocal goes through divide_scaled
     float as   = ulpgrad::asin(x);       // half-angle reduction above 0.5
     float ac   = ulpgrad::acos(x);       // the same, and never pi/2 - asin near 1
     float hy   = ulpgrad::hypot(x, y);   // larger magnitude factored out: x^2 + y^2 never formed
@@ -46,12 +51,13 @@ float all_of_them(float x, float y) {
     double dlg = ulpgrad::fp64::log(1.0);  // +0
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
-    return ex + ex2 + exm1 + rsq + ln + lg2 + ln1p + th + sg + sw + ge + ef + ec + sn + cs + sn2 +
-           cs2 + at + as + ac + hy + pw + static_cast<float>(dex) + static_cast<float>(dlg);
+    return ex + ex2 + exm1 + rsq + sqr + ln + lg2 + lg10 + ln1p + th + sg + sw + ge + ef + ec +
+           sn + cs + sn2 + cs2 + tn + at2 + atn + as + ac + hy + pw + static_cast<float>(dex) +
+           static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the twenty-four results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the twenty-eight results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

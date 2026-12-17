@@ -176,6 +176,26 @@ def ref_log1p(x):
     return mpmath.log1p(mpmath.mpf(x))
 
 
+def ref_log10(x):
+    """log10(x): -inf at +-0, a NaN for a negative argument, +inf at +inf."""
+    if x == 0.0:
+        return mpmath.ninf
+    if x < 0.0:
+        return mpmath.nan
+    return mpmath.log(mpmath.mpf(x)) / mpmath.log(10)
+
+
+def ref_sqrt(x):
+    """sqrt(x): +-0 keeps its sign, a negative argument is a NaN, +inf stays."""
+    if x == 0.0:
+        return x
+    if x < 0.0:
+        return mpmath.nan
+    if math.isinf(x):
+        return mpmath.inf
+    return mpmath.sqrt(mpmath.mpf(x))
+
+
 def ref_gelu_tanh(x):
     """x*sigmoid(2z), z = sqrt(2/pi)*(x + 0.044715*x^3): -0 at -inf, the sign of a zero kept.
 
@@ -1031,8 +1051,20 @@ def trig_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+def sqrt_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Positive magnitudes on every binade, plus negative arguments for the NaN."""
+    return [
+        ('uniform', uniform_bits(uniform_dense, seed, 0.01, 100.0)),
+        ('wide', uniform_bits(uniform_wide, seed ^ 0x9E3779B9, 1e-30, 1e30)),
+        ('negative', uniform_bits(300, seed ^ 0x4B1D5EED, -100.0, -0.001)),
+        ('borders', rsqrt_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
 # --------------------------------------------------------------------------- #
-# atan2, asin, acos
+# atan, atan2, asin, acos
 #
 # The first golden file with two argument columns. atan2 is written as (y, x),
 # the C order: the angle of the point (x, y). The sample walks the quadrants and
@@ -1099,6 +1131,71 @@ def ref_atan2(y, x):
             return -math.pi if _negative(y) else math.pi
         return -0.0 if _negative(y) else 0.0
     return mpmath.atan2(mpmath.mpf(y), mpmath.mpf(x))
+
+
+def atan_saturation_bits():
+    """Smallest float32 x whose correctly rounded atan(x) is float32(pi/2)."""
+    target = gr.float_to_bits(float(np.float32(math.pi / 2)))
+
+    def rounds_to_half_pi(bits):
+        return reference_one(bits, ref_atan) == target
+
+    return bisect_bits(0x4C000000, 0x4D000000, rounds_to_half_pi)  # 2^25 .. 2^27
+
+
+def ref_atan(x):
+    """atan(x): odd, the sign of a zero preserved, +-pi/2 at +-inf."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.pi / 2 if x > 0 else -mpmath.pi / 2
+    return mpmath.atan(mpmath.mpf(x))
+
+
+def atan_borders():
+    """Zero, +-1, the polynomial split, the small guard and the saturation edge."""
+    out = []
+    out.extend(around(0x00000000, 12))
+    out.extend(around(0x80000000, 12))
+    out.extend(around(0x39000000, 8))
+    out.extend(around(0x39000000 | 0x80000000, 8))
+    for boundary in (0x3F800000, 0xBF800000):
+        out.extend(around(boundary, 24))
+    split = int(np.float32(math.tan(math.pi / 8)).view(np.uint32))
+    out.extend(around(split, 16))
+    out.extend(around(split | 0x80000000, 16))
+    saturation = atan_saturation_bits()
+    out.extend(around(saturation, 24))
+    out.extend(around(saturation | 0x80000000, 24))
+    for exponent in range(1, 31):
+        value = int(np.float32(2.0 ** -exponent).view(np.uint32))
+        out.extend(around(value, 2))
+        out.extend(around(value | 0x80000000, 2))
+    out.extend(around(F32_MIN_SUB, 4))
+    out.extend(around(F32_MAX, 4))
+    out.extend(around(F32_MAX | 0x80000000, 4))
+    return dedupe(out)
+
+
+def atan_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-4.0, 4.0, uniform_dense).astype(np.float32)
+    signs = rng.choice([-1.0, 1.0], uniform_wide).astype(np.float32)
+    magnitudes = np.exp(rng.uniform(np.log(1e-38), np.log(1e30), uniform_wide))
+    wide = (signs * magnitudes).astype(np.float32)
+    small_count = 1000
+    small_signs = rng.choice([-1.0, 1.0], small_count).astype(np.float32)
+    small_magnitudes = np.exp(rng.uniform(np.log(2.0 ** -40), np.log(2.0 ** -5), small_count))
+    near_zero = (small_signs * small_magnitudes).astype(np.float32)
+    return [
+        ('uniform', dense.view(np.uint32)),
+        ('wide', wide.view(np.uint32)),
+        ('near-zero', near_zero.view(np.uint32)),
+        ('structural', trig_structural_sample()),
+        ('borders', atan_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
 
 
 def inverse_trig_borders():
@@ -1607,6 +1704,42 @@ def pow_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 # --------------------------------------------------------------------------- #
+# tan
+#
+# The same reduction and polynomial pair as sin and cos, then sin over cos. The
+# near-pole points are the ones that matter: odd multiples of pi/2 for small k,
+# plus the convergent points of trig_borders in every binade.
+# --------------------------------------------------------------------------- #
+
+
+def ref_tan(x):
+    """tan(x): the sign of a zero preserved, +-inf has no tangent."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.nan
+    return mpmath.tan(mpmath.mpf(x))
+
+
+def tan_poles():
+    """Nearest float32 to odd multiples of pi/2, both signs, with neighbours."""
+    out = []
+    for k in range(1, 1001, 2):
+        exact = mpmath.mpf(k) * mpmath.pi / 2
+        base = gr.round_to_f32_bits(exact)
+        out.extend(gr._neighbours(base, reach=2))
+        out.extend(gr._neighbours(base | 0x80000000, reach=2))
+    return dedupe(out)
+
+
+def tan_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """The trig sample plus a dense walk of the poles for small odd multiples."""
+    return trig_sample(seed, uniform_dense, uniform_wide, subnormal_points) + [
+        ('poles', tan_poles()),
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # the fp64 line: exp and log, binary64
 #
 # Same driver, one word size up. The sample is stratified the same way, and the
@@ -1777,6 +1910,7 @@ def log64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 FUNCTIONS = {
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
     'asin': (ref_asin, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
+    'atan': (ref_atan, atan_sample, 1, 1, INVERSE_TRIG_DPS),
     'atan2': (ref_atan2, atan2_sample, 2, 1, INVERSE_TRIG_DPS),
     'erf': (ref_erf, erf_sample, 1, 1, 40),
     'erfc': (ref_erfc, erfc_sample, 1, 1, 40),
@@ -1788,7 +1922,9 @@ FUNCTIONS = {
     'pow': (ref_pow, pow_sample, 2, 1, POW_DPS, pow_special_bits),
     'log': (ref_log, log_sample, 1, 1, 40),
     'log1p': (ref_log1p, log1p_sample, 1, 1, 40),
+    'log10': (ref_log10, log_sample, 1, 1, 40),
     'log2': (ref_log2, log_sample, 1, 1, 40),
+    'sqrt': (ref_sqrt, sqrt_sample, 1, 1, 40),
     'rsqrt': (ref_rsqrt, rsqrt_sample, 1, 1, 40),
     'sigmoid': (ref_sigmoid, sigmoid_sample, 1, 1, 40),
     'silu': (ref_silu, sigmoid_sample, 1, 1, 40),
@@ -1796,6 +1932,7 @@ FUNCTIONS = {
     'cos': (ref_cos, trig_sample, 1, 1, TRIG_DPS),
     'sin': (ref_sin, trig_sample, 1, 1, TRIG_DPS),
     'sincos': (ref_sincos, trig_sample, 1, 2, TRIG_DPS),
+    'tan': (ref_tan, tan_sample, 1, 1, TRIG_DPS),
 }
 
 # The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)

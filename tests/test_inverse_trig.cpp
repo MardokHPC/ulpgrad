@@ -168,6 +168,7 @@ void check_golden(const char* name, const char* file, int arity, Evaluate evalua
 
 void acos_of(const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); }
 void asin_of(const float* in, float* out) { out[0] = ulpgrad::asin(in[0]); }
+void atan_of(const float* in, float* out) { out[0] = ulpgrad::atan(in[0]); }
 void atan2_of(const float* in, float* out) { out[0] = ulpgrad::atan2(in[0], in[1]); }
 
 constexpr std::uint32_t kPosZero = 0x00000000u;
@@ -195,6 +196,11 @@ TEST(Acos, GoldenReferenceUlpIsWithinDeclaredBound) {
 TEST(Asin, GoldenReferenceUlpIsWithinDeclaredBound) {
     check_golden("asin", "asin.csv", 1, &asin_of, ulpgrad::asin_error_bounds,
                  ulpgrad::asin_max_ulp, 3);
+}
+
+TEST(Atan, GoldenReferenceUlpIsWithinDeclaredBound) {
+    check_golden("atan", "atan.csv", 1, &atan_of, ulpgrad::atan_error_bounds,
+                 ulpgrad::atan_max_ulp, 3);
 }
 
 TEST(Atan2, GoldenReferenceUlpIsWithinDeclaredBound) {
@@ -229,6 +235,39 @@ TEST(InverseTrig, NanArgumentsKeepTheirPayloadAndTheDomainReturnsTheCanonicalNaN
         const float x = bit_pattern_to_float(bits);
         EXPECT_EQ(float_to_bit_pattern(ulpgrad::asin(x)), kQuietNan) << std::hex << bits;
         EXPECT_EQ(float_to_bit_pattern(ulpgrad::acos(x)), kQuietNan) << std::hex << bits;
+    }
+}
+
+TEST(InverseTrig, AtanIsOddKeepsZeroSignAndSaturatesAtHalfPi) {
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(0.0f)), kPosZero);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(bit_pattern_to_float(kNegZero))), kNegZero);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(bit_pattern_to_float(kPosInf))), kPiOverTwo);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(bit_pattern_to_float(kNegInf))), 0xBFC90FDBu);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(1.0f)), kPiOverFour);
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(-1.0f)), 0xBF490FDBu);
+    for (const std::uint32_t sign : {0u, 0x80000000u}) {
+        const std::uint32_t bits = kMinSubnormal | sign;
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(bit_pattern_to_float(bits))), bits);
+    }
+    const std::uint32_t saturation = ulpgrad::detail::inverse_trig_coeffs::atan_saturation_bits;
+    EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(bit_pattern_to_float(saturation))), kPiOverTwo);
+    EXPECT_EQ(ulpgrad::detail::float_to_bit_pattern(
+                  ulpgrad::atan(bit_pattern_to_float(saturation | 0x80000000u))),
+              0xBFC90FDBu);
+    EXPECT_LE(ulp_distance(ulpgrad::atan(bit_pattern_to_float(saturation - 1u)),
+                           bit_pattern_to_float(0x3FC90FDAu)),
+              static_cast<unsigned>(ulpgrad::atan_max_ulp));
+    const std::uint32_t samples[] = {0x00000001u, 0x39000000u, 0x3E000000u, 0x3F800000u,
+                                     0x40490FDBu, 0x4B800000u, 0x5F000000u, 0x7F7FFFFFu};
+    for (const std::uint32_t bits : samples) {
+        const float x = bit_pattern_to_float(bits);
+        EXPECT_EQ(float_to_bit_pattern(ulpgrad::atan(-x)),
+                  float_to_bit_pattern(ulpgrad::atan(x)) ^ 0x80000000u)
+            << "x = 0x" << std::hex << bits;
+        const float expected = static_cast<float>(std::atan(static_cast<double>(x)));
+        EXPECT_LE(ulp_distance(ulpgrad::atan(x), expected),
+                  static_cast<unsigned>(ulpgrad::atan_max_ulp))
+            << "x = 0x" << std::hex << bits;
     }
 }
 
