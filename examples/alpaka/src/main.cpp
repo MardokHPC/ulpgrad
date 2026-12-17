@@ -7,16 +7,22 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also checks the newer adapter specializations (Sin, Cos, SinCos, Atan2,
-// Asin, Acos, Pow) and Log against the direct call inside the kernel, and runs
+// It also checks the wired adapter specializations (22 float functors, from
+// Exp and Log through Fma) against the direct call inside the kernel, and runs
 // an ADL probe: a class-typed argument whose exp/log live in its own namespace.
 // That is the one customization alpaka::math offers through the functor, and
 // it is why a float argument cannot be redirected there.
 
 #include <alpaka/alpaka.hpp>
 #include <ulpgrad/alpaka/math_impl.h>
+#include <ulpgrad/fma.h>
+#include <ulpgrad/hyperbolic.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
+#include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/remainder.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/trig.h>
 
 #include <bit>
@@ -62,6 +68,19 @@ constexpr std::uint32_t kAtan2OpAgrees = 1u << 7;
 constexpr std::uint32_t kAsinOpAgrees = 1u << 8;
 constexpr std::uint32_t kAcosOpAgrees = 1u << 9;
 constexpr std::uint32_t kPowOpAgrees = 1u << 10;
+constexpr std::uint32_t kSqrtOpAgrees = 1u << 11;
+constexpr std::uint32_t kCbrtOpAgrees = 1u << 12;
+constexpr std::uint32_t kTanOpAgrees = 1u << 13;
+constexpr std::uint32_t kAtanOpAgrees = 1u << 14;
+constexpr std::uint32_t kSinhOpAgrees = 1u << 15;
+constexpr std::uint32_t kCoshOpAgrees = 1u << 16;
+constexpr std::uint32_t kAsinhOpAgrees = 1u << 17;
+constexpr std::uint32_t kAcoshOpAgrees = 1u << 18;
+constexpr std::uint32_t kAtanhOpAgrees = 1u << 19;
+constexpr std::uint32_t kLog10OpAgrees = 1u << 20;
+constexpr std::uint32_t kFmodOpAgrees = 1u << 21;
+constexpr std::uint32_t kRemainderOpAgrees = 1u << 22;
+constexpr std::uint32_t kFmaOpAgrees = 1u << 23;
 
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
@@ -141,6 +160,61 @@ struct ProbeKernel
                        mathImpl, x, y),
                    ulpgrad::pow(x, y)))
                 f |= kPowOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sqrt::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::sqrt(x)))
+                f |= kSqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cbrt::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::cbrt(x)))
+                f |= kCbrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tan::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::tan(x)))
+                f |= kTanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atan::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::atan(x)))
+                f |= kAtanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sinh::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::sinh(x)))
+                f |= kSinhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cosh::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::cosh(x)))
+                f |= kCoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asinh::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::asinh(x)))
+                f |= kAsinhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acosh::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::acosh(x)))
+                f |= kAcoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atanh::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::atanh(x)))
+                f |= kAtanhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log10::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::log10(x)))
+                f |= kLog10OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Fmod::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::fmod(x, y)))
+                f |= kFmodOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Remainder::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::remainder(x, y)))
+                f |= kRemainderOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Fma::Op<ulpgrad::alpaka::MathImpl, float, float, float>{}(
+                       mathImpl, x, y, y),
+                   ulpgrad::fma(x, y, y)))
+                f |= kFmaOpAgrees;
             flags[i] = f;
         }
     }
@@ -287,6 +361,19 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kAsinOpAgrees, "Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asin"},
         {kAcosOpAgrees, "Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acos"},
         {kPowOpAgrees, "Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::pow"},
+        {kSqrtOpAgrees, "Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt"},
+        {kCbrtOpAgrees, "Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cbrt"},
+        {kTanOpAgrees, "Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan"},
+        {kAtanOpAgrees, "Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atan"},
+        {kSinhOpAgrees, "Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sinh"},
+        {kCoshOpAgrees, "Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cosh"},
+        {kAsinhOpAgrees, "Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asinh"},
+        {kAcoshOpAgrees, "Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acosh"},
+        {kAtanhOpAgrees, "Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atanh"},
+        {kLog10OpAgrees, "Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log10"},
+        {kFmodOpAgrees, "Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fmod"},
+        {kRemainderOpAgrees, "Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::remainder"},
+        {kFmaOpAgrees, "Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fma"},
     };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;

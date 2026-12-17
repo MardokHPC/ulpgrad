@@ -28,9 +28,14 @@
 #include <ulpgrad/config.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
+#include <ulpgrad/hyperbolic.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/remainder.h>
+#include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
@@ -175,6 +180,126 @@ struct Pow::Op<ulpgrad::alpaka::MathImpl, float, float>
         -> float
     {
         return ulpgrad::pow(base, exponent);
+    }
+};
+
+template<>
+struct Sqrt::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::sqrt(x);
+    }
+};
+
+template<>
+struct Cbrt::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::cbrt(x);
+    }
+};
+
+template<>
+struct Tan::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::tan(x);
+    }
+};
+
+template<>
+struct Atan::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::atan(x);
+    }
+};
+
+template<>
+struct Sinh::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::sinh(x);
+    }
+};
+
+template<>
+struct Cosh::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::cosh(x);
+    }
+};
+
+template<>
+struct Asinh::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::asinh(x);
+    }
+};
+
+template<>
+struct Acosh::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::acosh(x);
+    }
+};
+
+template<>
+struct Atanh::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::atanh(x);
+    }
+};
+
+template<>
+struct Log10::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::log10(x);
+    }
+};
+
+template<>
+struct Fmod::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x, float const& y) const noexcept
+        -> float
+    {
+        return ulpgrad::fmod(x, y);
+    }
+};
+
+template<>
+struct Remainder::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x, float const& y) const noexcept
+        -> float
+    {
+        return ulpgrad::remainder(x, y);
+    }
+};
+
+template<>
+struct Fma::Op<ulpgrad::alpaka::MathImpl, float, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x, float const& y,
+                               float const& z) const noexcept -> float
+    {
+        return ulpgrad::fma(x, y, z);
     }
 };
 
