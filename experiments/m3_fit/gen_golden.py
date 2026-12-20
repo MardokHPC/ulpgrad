@@ -382,6 +382,92 @@ def ref_isfinite(x):
     return False
 
 
+LLONG_MIN = -(1 << 63)
+LLONG_MAX = (1 << 63) - 1
+LONG32_MIN = -(1 << 31)
+LONG32_MAX = (1 << 31) - 1
+
+
+def _signed_zero_like(x):
+    return -0.0 if math.copysign(1.0, x) < 0.0 else 0.0
+
+
+def _round_half_away_int(x):
+    value = Fraction(x)
+    negative = value < 0
+    magnitude = -value if negative else value
+    quotient, remainder = divmod(magnitude.numerator, magnitude.denominator)
+    if 2 * remainder >= magnitude.denominator:
+        quotient += 1
+    return -quotient if negative else quotient
+
+
+def ref_ceil(x):
+    """ceil(x): toward +infinity, signed zero kept; values >= 2^23 are integers."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= 8388608.0:
+        return x
+    q = math.ceil(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_floor(x):
+    """floor(x): toward -infinity, signed zero kept; values >= 2^23 are integers."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= 8388608.0:
+        return x
+    q = math.floor(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_trunc(x):
+    """trunc(x): toward zero, signed zero kept; values >= 2^23 are integers."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= 8388608.0:
+        return x
+    q = math.trunc(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_round(x):
+    """round(x): nearest integer, halfway away from zero, signed zero kept."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= 8388608.0:
+        return x
+    q = _round_half_away_int(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_lround(x):
+    """lround(x): exact integer for the common 32-bit long range, no specials."""
+    q = _round_half_away_int(x)
+    if q < LONG32_MIN or q > LONG32_MAX:
+        raise ValueError('lround golden sample is limited to [-2^31, 2^31): %r' % (x,))
+    return q
+
+
+def ref_llround(x):
+    """llround(x): halfway away from zero; out of range or special -> LLONG_MIN."""
+    if math.isnan(x) or math.isinf(x):
+        return LLONG_MIN
+    q = _round_half_away_int(x)
+    if q < LLONG_MIN or q > LLONG_MAX:
+        return LLONG_MIN
+    return q
+
+
+def llround_special_bits(bits_list, rounding):
+    """IEEE special table for llround: +-inf and NaN map to LLONG_MIN."""
+    bits = int(bits_list[0])
+    if (bits & 0x7F800000) == 0x7F800000:
+        return [LLONG_MIN & 0xFFFFFFFFFFFFFFFF]
+    return None
+
+
 
 # --------------------------------------------------------------------------- #
 # samples
@@ -552,7 +638,11 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precisi
         values = (values,)
     row = []
     for value in values:
-        if isinstance(value, Fraction):
+        if isinstance(value, bool):
+            row.append(int(value))
+        elif isinstance(value, int):
+            row.append(int(value) & 0xFFFFFFFFFFFFFFFF)
+        elif isinstance(value, Fraction):
             row.append(_f32_bits_from_fraction(value))
         elif mpmath.isnan(value):
             row.append(rounding['nan'])
@@ -2721,6 +2811,76 @@ def log64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+def _f32_bits_of(value):
+    return int(np.float32(value).view(np.uint32))
+
+
+def rounding_borders():
+    """Zeros, subnormals, half-integer ties, powers of two and range edges."""
+    out = []
+    for bits in (0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007FFFFF, 0x807FFFFF,
+                 0x00800000, 0x80800000, 0x7F7FFFFF, 0xFF7FFFFF,
+                 _f32_bits_of(0.5), _f32_bits_of(-0.5), _f32_bits_of(1.0), _f32_bits_of(-1.0),
+                 _f32_bits_of(1.5), _f32_bits_of(-1.5), _f32_bits_of(2.5), _f32_bits_of(-2.5),
+                 _f32_bits_of(8388607.5), _f32_bits_of(-8388607.5)):
+        out.extend(around(bits, 4))
+    for k in range(-64, 65):
+        for value in (float(k), k + 0.5):
+            out.extend(around(_f32_bits_of(value), 2))
+    for exponent in range(-126, 128, 7):
+        base = _f32_bits_of(math.ldexp(1.0, exponent))
+        out.extend(around(base, 3))
+        out.extend(around(base | 0x80000000, 3))
+    for exponent in (22, 23, 24, 31, 32, 62, 63, 64, 127):
+        base = _f32_bits_of(math.ldexp(1.0, exponent))
+        out.extend(around(base, 6))
+        out.extend(around(base | 0x80000000, 6))
+    for value in (-2147483648.0, 2147483648.0):
+        out.extend(around(_f32_bits_of(value), 6))
+    return dedupe(out)
+
+
+def rounding_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by ceil, floor, trunc, round and llround: all signs and buckets."""
+    return [
+        ('uniform', uniform_bits(uniform_dense, seed, -8.0, 8.0)),
+        ('wide', uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -1e30, 1e30)),
+        ('borders', rounding_borders()),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits()),
+    ]
+
+
+def _filter_lround_bits(bits):
+    array = np.asarray(bits, dtype=np.uint32)
+    values = array.view(np.float32).astype(np.float64)
+    keep = (values >= -2147483648.0) & (values < 2147483648.0)
+    return array[keep]
+
+
+def lround_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by lround: finite float32 arguments in the common long range."""
+    dense = uniform_bits(uniform_dense, seed, -1048576.0, 1048576.0)
+    wide = uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -2147483648.0, 2147483648.0)
+    borders = rounding_borders()
+    subnormal = subnormal_bits(subnormal_points, seed ^ 0x51ED270B)
+    specials = np.array([0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x00000001,
+                         0x80000001, 0x007FFFFF, 0x807FFFFF, 0x00800000, 0x80800000,
+                         0xCF000000, 0x4EFFFFFF, 0x4F000001], dtype=np.uint32)
+    return [
+        ('uniform', _filter_lround_bits(dense)),
+        ('wide', _filter_lround_bits(wide)),
+        ('borders', _filter_lround_bits(borders)),
+        ('subnormal', _filter_lround_bits(subnormal)),
+        ('specials', _filter_lround_bits(specials)),
+    ]
+
+
+def llround_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """llround covers the full float32 range; out-of-range and NaN map to LLONG_MIN."""
+    return rounding_sample(seed, uniform_dense, uniform_wide, subnormal_points)
+
+
 FUNCTIONS = {
     'acosh': (ref_acosh, acosh_sample, 1, 1, HYPERBOLIC_DPS),
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -2761,14 +2921,22 @@ FUNCTIONS = {
     'isfinite': (ref_isfinite, unary_sign_sample, 1, 1, 40, isfinite_special_bits),
     'isinf': (ref_isinf, unary_sign_sample, 1, 1, 40, isinf_special_bits),
     'isnan': (ref_isnan, unary_sign_sample, 1, 1, 40, isnan_special_bits),
+    'ceil': (ref_ceil, rounding_sample, 1, 1, 40),
+    'floor': (ref_floor, rounding_sample, 1, 1, 40),
+    'trunc': (ref_trunc, rounding_sample, 1, 1, 40),
+    'round': (ref_round, rounding_sample, 1, 1, 40),
+    'lround': (ref_lround, lround_sample, 1, 1, 40),
+    'llround': (ref_llround, llround_sample, 1, 1, 40, llround_special_bits),
 }
 
 # The result type of each output, per function; a missing entry is all binary32
-# (or binary64 on the fp64 line). Only the predicates change the output kind.
+# (or binary64 on the fp64 line). The predicates are bool, lround/llround int64.
 OUTPUT_TYPES = {
     'isfinite': ('bool',),
     'isinf': ('bool',),
     'isnan': ('bool',),
+    'lround': ('int64',),
+    'llround': ('int64',),
 }
 
 # The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)
@@ -2794,6 +2962,12 @@ EXACT_REFERENCE_NOTES = {
     'isfinite': 'bit-level IEEE-754 classification: exponent not all-ones',
     'isinf': 'bit-level IEEE-754 classification: exponent all-ones and zero fraction',
     'isnan': 'bit-level IEEE-754 classification: exponent all-ones and non-zero fraction',
+    'ceil': 'bit-level exact rounding toward +infinity on the binary32 pattern, signed zero kept',
+    'floor': 'bit-level exact rounding toward -infinity on the binary32 pattern, signed zero kept',
+    'trunc': 'bit-level exact truncation toward zero on the binary32 pattern, signed zero kept',
+    'round': 'bit-level exact rounding halfway away from zero on the binary32 pattern, signed zero kept',
+    'lround': 'exact Fraction(x) rounded halfway away from zero, common range [-2^31, 2^31)',
+    'llround': 'exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN',
 }
 
 
@@ -2927,8 +3101,7 @@ def main(argv=None):
         if xbits.shape[1] != arity:
             raise SystemExit('%s: the sample carries %d arguments, the table says %d'
                              % (name, xbits.shape[1], arity))
-        ref = np.empty((xbits.shape[0], outputs), dtype=np.uint64 if precision == 64
-                       else np.uint32)
+        ref = np.empty((xbits.shape[0], outputs), dtype=np.uint64)
         start = time.perf_counter()
         for i in range(xbits.shape[0]):
             ref[i, :] = reference_row(xbits[i], func, outputs, infinity_outranks_nan, precision,

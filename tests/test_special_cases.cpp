@@ -11,6 +11,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/sign.h>
@@ -79,6 +80,12 @@ static_assert(noexcept(ulpgrad::copysign(1.0f, 1.0f)),
 static_assert(noexcept(ulpgrad::isnan(1.0f)), "isnan cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::isinf(1.0f)), "isinf cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::isfinite(1.0f)), "isfinite cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::ceil(1.0f)), "ceil cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::floor(1.0f)), "floor cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::trunc(1.0f)), "trunc cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::round(1.0f)), "round cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::lround(1.0f)), "lround cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::llround(1.0f)), "llround cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -151,6 +158,10 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::fmod(1.0f, from_bits(bits)), bits);
         expect_bits(ulpgrad::remainder(from_bits(bits), 1.0f), bits);
         expect_bits(ulpgrad::remainder(1.0f, from_bits(bits)), bits);
+        expect_bits(ulpgrad::ceil(from_bits(bits)), bits);
+        expect_bits(ulpgrad::floor(from_bits(bits)), bits);
+        expect_bits(ulpgrad::trunc(from_bits(bits)), bits);
+        expect_bits(ulpgrad::round(from_bits(bits)), bits);
     }
 }
 

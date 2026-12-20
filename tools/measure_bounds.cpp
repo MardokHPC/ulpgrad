@@ -47,6 +47,7 @@
 #include "ulpgrad/predicates.h"
 #include "ulpgrad/remainder.h"
 #include "ulpgrad/roots.h"
+#include "ulpgrad/rounding.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
 #include "ulpgrad/sign.h"
@@ -128,6 +129,20 @@ constexpr struct {
     {"isfinite", 1, 1, nullptr,
      [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isfinite(in[0]) ? 1u : 0u; },
      "bool"},
+    {"ceil", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::ceil(in[0]); }},
+    {"floor", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::floor(in[0]); }},
+    {"trunc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::trunc(in[0]); }},
+    {"round", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::round(in[0]); }},
+    {"lround", 1, 1, nullptr,
+     [](const float* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::lround(in[0])));
+     },
+     "int64"},
+    {"llround", 1, 1, nullptr,
+     [](const float* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(in[0])));
+     },
+     "int64"},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

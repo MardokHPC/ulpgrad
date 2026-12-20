@@ -10,12 +10,12 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/fma.csv`, `data/reference/fmod.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/remainder.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv`, `data/reference/abs.csv`, `data/reference/copysign.csv`, `data/reference/isnan.csv`, `data/reference/isinf.csv`, `data/reference/isfinite.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE; `fmod`, `remainder` and `fma` use exact `fractions.Fraction` arithmetic from the float32 bits, direct RNE; `abs`, `copysign` and the three predicates use bit-level references on the float32 pattern (sign clear, magnitude of the first argument with the sign of the second, IEEE-754 exponent/fraction classification), no arithmetic |
+| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/fma.csv`, `data/reference/fmod.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/remainder.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv`, `data/reference/abs.csv`, `data/reference/copysign.csv`, `data/reference/isnan.csv`, `data/reference/isinf.csv`, `data/reference/isfinite.csv`, `data/reference/ceil.csv`, `data/reference/floor.csv`, `data/reference/trunc.csv`, `data/reference/round.csv`, `data/reference/lround.csv`, `data/reference/llround.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE; `fmod`, `remainder`, `fma`, `lround` and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding on the float32 pattern, signed zero kept; `abs`, `copysign` and the three predicates use bit-level references on the float32 pattern (sign clear, magnitude of the first argument with the sign of the second, IEEE-754 exponent/fraction classification), no arithmetic |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
-| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_roots.cpp`, `tests/test_hyperbolic.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_inverse_hyperbolic.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_remainder.cpp`, `tests/test_sign.cpp`, `tests/test_predicates.cpp`, `tests/test_fma.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_exp.cpp`, `tests/test_erf.cpp`, `tests/test_log.cpp`, `tests/test_rsqrt.cpp`, `tests/test_roots.cpp`, `tests/test_hyperbolic.cpp`, `tests/test_tanh.cpp`, `tests/test_trig.cpp`, `tests/test_inverse_trig.cpp`, `tests/test_inverse_hyperbolic.cpp`, `tests/test_hypot.cpp`, `tests/test_pow.cpp`, `tests/test_remainder.cpp`, `tests/test_sign.cpp`, `tests/test_predicates.cpp`, `tests/test_rounding.cpp`, `tests/test_fma.cpp`, `tests/test_gelu.cpp`, `tests/test_special_cases.cpp`, `tests/test_table_freshness.cpp` |
 
 ## Measurement environment
 
@@ -1375,6 +1375,198 @@ declared bound is a mismatch count (0 for a shipped exact function), not a ULP f
 | [16, 32) | 554 | 0 | 0 | 0 |
 | [32, 64) | 1,080 | 0 | 0 | 0 |
 | [64, inf) | 4,791 | 0 | 0 | 0 |
+
+An exact comparison: every result matches the reference bit for bit; the
+declared bound is a mismatch count (0 for a shipped exact function), not a ULP figure.
+
+## `ceil`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,579 |
+| points carrying a ULP distance | 8,576 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | bit-level exact rounding toward +infinity on the binary32 pattern, signed zero kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,245 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 484 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 873 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 1,858 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 160 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 320 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 640 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,996 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `floor`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,579 |
+| points carrying a ULP distance | 8,576 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | bit-level exact rounding toward -infinity on the binary32 pattern, signed zero kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,245 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 484 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 873 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 1,858 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 160 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 320 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 640 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,996 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `trunc`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,579 |
+| points carrying a ULP distance | 8,576 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | bit-level exact truncation toward zero on the binary32 pattern, signed zero kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,245 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 484 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 873 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 1,858 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 160 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 320 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 640 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,996 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `round`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,579 |
+| points carrying a ULP distance | 8,576 |
+| NaN inputs, checked bit for bit | 3 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **0** |
+| exactly rounded, worst compiler | 100.00 % |
+| reference | bit-level exact rounding halfway away from zero on the binary32 pattern, signed zero kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,245 | 0 | 0 | 0 | 100.00 % |
+| [1, 2) | 484 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 873 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 1,858 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 160 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 320 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 640 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 2,996 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 0 ULP in the worst bucket and 0 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `lround`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,246 |
+| mismatches, worst compiler | 0 |
+| reference | exact Fraction(x) rounded halfway away from zero, common range [-2^31, 2^31) |
+| sample seed | `0x5EED0003` |
+
+| compiler | mismatches | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared |
+| --- | ---: | ---: | ---: | ---: |
+| [0, 1) | 804 | 0 | 0 | 0 |
+| [1, 2) | 34 | 0 | 0 | 0 |
+| [2, 4) | 48 | 0 | 0 | 0 |
+| [4, 8) | 80 | 0 | 0 | 0 |
+| [8, 16) | 160 | 0 | 0 | 0 |
+| [16, 32) | 320 | 0 | 0 | 0 |
+| [32, 64) | 640 | 0 | 0 | 0 |
+| [64, inf) | 6,160 | 0 | 0 | 0 |
+
+An exact comparison: every result matches the reference bit for bit; the
+declared bound is a mismatch count (0 for a shipped exact function), not a ULP figure.
+
+## `llround`
+
+| metric | value |
+|---|---|
+| points in the golden file | 8,579 |
+| mismatches, worst compiler | 0 |
+| reference | exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN |
+| sample seed | `0x5EED0003` |
+
+| compiler | mismatches | worst input |
+|---|---:|---|
+| MSVC 35229 | 0 | `0x00000000` |
+| GCC 15.2.0 | 0 | `0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared |
+| --- | ---: | ---: | ---: | ---: |
+| [0, 1) | 1,245 | 0 | 0 | 0 |
+| [1, 2) | 484 | 0 | 0 | 0 |
+| [2, 4) | 873 | 0 | 0 | 0 |
+| [4, 8) | 1,858 | 0 | 0 | 0 |
+| [8, 16) | 160 | 0 | 0 | 0 |
+| [16, 32) | 320 | 0 | 0 | 0 |
+| [32, 64) | 640 | 0 | 0 | 0 |
+| [64, inf) | 2,999 | 0 | 0 | 0 |
 
 An exact comparison: every result matches the reference bit for bit; the
 declared bound is a mismatch count (0 for a shipped exact function), not a ULP figure.

@@ -318,6 +318,23 @@ fraction for `isinf`, exponent not all ones for `isfinite`). All five declare 0 
 the device under `-ftz=false` and `-ftz=true`. The predicates return `bool` (written as a raw 0/1
 column), so the check is exact equality, not a ULP distance.
 
+## `ceil`, `floor`, `trunc`, `round`, `lround`, `llround`
+
+Six rounding functions in `include/ulpgrad/rounding.h`, all exact on their samples. `ceil`,
+`floor` and `trunc` round toward positive infinity, negative infinity and zero; `round` rounds
+halfway away from zero; all four return a binary32 integral value, keep the sign of a zero result,
+return an input NaN with its payload and leave infinities unchanged. The work is integer
+manipulation of the exponent and significand fields, so the result does not depend on
+`fesetround` and no fp32 operation can flush a subnormal under `-ftz=true`. `lround` and `llround`
+round halfway away from zero to `long` and `long long` from exact `Fraction` arithmetic; an
+in-range result is exact, and out-of-range, `+-inf` or NaN returns the minimum of the return type
+(`LONG_MIN` or `LLONG_MIN`). `lround`'s golden file stays in the common `[-2^31, 2^31)` range
+because `long` is 32 bits on Windows and 64 bits on Linux; its out-of-range behaviour is covered
+by per-platform tests, while `llround`'s file includes out-of-range and NaN patterns mapping to
+`LLONG_MIN`. The samples have 8,579 points each (`lround` 8,246), all eight buckets populated,
+with 0 ULP for the four binary32 functions and 0 mismatches for the two int64 ones, on both
+compilers and on the device under both `-ftz` flags.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
@@ -329,6 +346,7 @@ just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add u
 near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
 1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
 just above one), `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP) and `cbrt` at `0xC0E65E66`
-(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder`, `fma`, `abs` and `copysign` have no worst
-input because every measured point is exact; the three predicates have none either because every
-comparison is exact. No bucket grows with the argument.
+(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder`, `fma`, `abs`, `copysign`, `ceil`, `floor`,
+`trunc` and `round` have no worst input because every measured point is exact; the three
+predicates and the two integer rounding functions have none either because every comparison is
+exact. No bucket grows with the argument.

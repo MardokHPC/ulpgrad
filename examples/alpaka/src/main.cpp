@@ -7,8 +7,8 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also checks the wired adapter specializations (27 float functors, from
-// Exp and Log through Isfinite) against the direct call inside the kernel, and
+// It also checks the wired adapter specializations (33 float functors, from
+// Exp and Log through Llround) against the direct call inside the kernel, and
 // runs an ADL probe: a class-typed argument whose exp/log live in its own
 // namespace. That is the one customization alpaka::math offers through the
 // functor, and it is why a float argument cannot be redirected there.
@@ -24,6 +24,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/sign.h>
 #include <ulpgrad/trig.h>
 
@@ -59,35 +60,41 @@ constexpr std::uint32_t kCount = 8;
 
 // Flags the kernel writes next to the results, so the wiring is proven where it
 // runs and not on the host.
-constexpr std::uint32_t kExpOpAgrees = 1u << 0;
-constexpr std::uint32_t kLogOpAgrees = 1u << 1;
-constexpr std::uint32_t kExpAdlAgrees = 1u << 2;
-constexpr std::uint32_t kLogAdlAgrees = 1u << 3;
-constexpr std::uint32_t kSinOpAgrees = 1u << 4;
-constexpr std::uint32_t kCosOpAgrees = 1u << 5;
-constexpr std::uint32_t kSinCosOpAgrees = 1u << 6;
-constexpr std::uint32_t kAtan2OpAgrees = 1u << 7;
-constexpr std::uint32_t kAsinOpAgrees = 1u << 8;
-constexpr std::uint32_t kAcosOpAgrees = 1u << 9;
-constexpr std::uint32_t kPowOpAgrees = 1u << 10;
-constexpr std::uint32_t kSqrtOpAgrees = 1u << 11;
-constexpr std::uint32_t kCbrtOpAgrees = 1u << 12;
-constexpr std::uint32_t kTanOpAgrees = 1u << 13;
-constexpr std::uint32_t kAtanOpAgrees = 1u << 14;
-constexpr std::uint32_t kSinhOpAgrees = 1u << 15;
-constexpr std::uint32_t kCoshOpAgrees = 1u << 16;
-constexpr std::uint32_t kAsinhOpAgrees = 1u << 17;
-constexpr std::uint32_t kAcoshOpAgrees = 1u << 18;
-constexpr std::uint32_t kAtanhOpAgrees = 1u << 19;
-constexpr std::uint32_t kLog10OpAgrees = 1u << 20;
-constexpr std::uint32_t kFmodOpAgrees = 1u << 21;
-constexpr std::uint32_t kRemainderOpAgrees = 1u << 22;
-constexpr std::uint32_t kFmaOpAgrees = 1u << 23;
-constexpr std::uint32_t kAbsOpAgrees = 1u << 24;
-constexpr std::uint32_t kCopysignOpAgrees = 1u << 25;
-constexpr std::uint32_t kIsnanOpAgrees = 1u << 26;
-constexpr std::uint32_t kIsinfOpAgrees = 1u << 27;
-constexpr std::uint32_t kIsfiniteOpAgrees = 1u << 28;
+constexpr std::uint64_t kExpOpAgrees = 1ull << 0;
+constexpr std::uint64_t kLogOpAgrees = 1ull << 1;
+constexpr std::uint64_t kExpAdlAgrees = 1ull << 2;
+constexpr std::uint64_t kLogAdlAgrees = 1ull << 3;
+constexpr std::uint64_t kSinOpAgrees = 1ull << 4;
+constexpr std::uint64_t kCosOpAgrees = 1ull << 5;
+constexpr std::uint64_t kSinCosOpAgrees = 1ull << 6;
+constexpr std::uint64_t kAtan2OpAgrees = 1ull << 7;
+constexpr std::uint64_t kAsinOpAgrees = 1ull << 8;
+constexpr std::uint64_t kAcosOpAgrees = 1ull << 9;
+constexpr std::uint64_t kPowOpAgrees = 1ull << 10;
+constexpr std::uint64_t kSqrtOpAgrees = 1ull << 11;
+constexpr std::uint64_t kCbrtOpAgrees = 1ull << 12;
+constexpr std::uint64_t kTanOpAgrees = 1ull << 13;
+constexpr std::uint64_t kAtanOpAgrees = 1ull << 14;
+constexpr std::uint64_t kSinhOpAgrees = 1ull << 15;
+constexpr std::uint64_t kCoshOpAgrees = 1ull << 16;
+constexpr std::uint64_t kAsinhOpAgrees = 1ull << 17;
+constexpr std::uint64_t kAcoshOpAgrees = 1ull << 18;
+constexpr std::uint64_t kAtanhOpAgrees = 1ull << 19;
+constexpr std::uint64_t kLog10OpAgrees = 1ull << 20;
+constexpr std::uint64_t kFmodOpAgrees = 1ull << 21;
+constexpr std::uint64_t kRemainderOpAgrees = 1ull << 22;
+constexpr std::uint64_t kFmaOpAgrees = 1ull << 23;
+constexpr std::uint64_t kAbsOpAgrees = 1ull << 24;
+constexpr std::uint64_t kCopysignOpAgrees = 1ull << 25;
+constexpr std::uint64_t kIsnanOpAgrees = 1ull << 26;
+constexpr std::uint64_t kIsinfOpAgrees = 1ull << 27;
+constexpr std::uint64_t kIsfiniteOpAgrees = 1ull << 28;
+constexpr std::uint64_t kCeilOpAgrees = 1ull << 29;
+constexpr std::uint64_t kFloorOpAgrees = 1ull << 30;
+constexpr std::uint64_t kTruncOpAgrees = 1ull << 31;
+constexpr std::uint64_t kRoundOpAgrees = 1ull << 32;
+constexpr std::uint64_t kLroundOpAgrees = 1ull << 33;
+constexpr std::uint64_t kLlroundOpAgrees = 1ull << 34;
 
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
@@ -123,7 +130,7 @@ struct ProbeKernel
             logUlpgrad[i] = lu;
             logAlpaka[i] = alpaka::math::log(x);
 
-            std::uint32_t f = 0u;
+            std::uint64_t f = 0u;
             if(same_value(alpaka::math::internal::Exp::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x), eu))
                 f |= kExpOpAgrees;
             if(same_value(alpaka::math::internal::Log::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x), lu))
@@ -240,6 +247,28 @@ struct ProbeKernel
             if(alpaka::math::internal::Isfinite::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
                ulpgrad::isfinite(x))
                 f |= kIsfiniteOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Ceil::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::ceil(x)))
+                f |= kCeilOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Floor::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::floor(x)))
+                f |= kFloorOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Trunc::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::trunc(x)))
+                f |= kTruncOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Round::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::round(x)))
+                f |= kRoundOpAgrees;
+            if(alpaka::math::internal::Lround::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
+               ulpgrad::lround(x))
+                f |= kLroundOpAgrees;
+            if(alpaka::math::internal::Llround::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
+               ulpgrad::llround(x))
+                f |= kLlroundOpAgrees;
             flags[i] = f;
         }
     }
@@ -303,7 +332,7 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto expAlpakaH = onHost::allocHostLike(inputH);
     auto logUlpgradH = onHost::allocHostLike(inputH);
     auto logAlpakaH = onHost::allocHostLike(inputH);
-    auto flagsH = onHost::allocHost<std::uint32_t>(kCount);
+    auto flagsH = onHost::allocHost<std::uint64_t>(kCount);
 
     float const inputs[kCount] = {-3.0f, -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 2.0f, 10.0f};
     float const others[kCount] = {2.0f, -1.5f, 0.5f, 0.0f, 2.5f, 1.0f, 0.25f, -2.0f};
@@ -371,7 +400,7 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
 
     struct Counter
     {
-        std::uint32_t flag;
+        std::uint64_t flag;
         char const* label;
     };
     Counter const counters[] = {
@@ -404,6 +433,12 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kIsnanOpAgrees, "Isnan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isnan"},
         {kIsinfOpAgrees, "Isinf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isinf"},
         {kIsfiniteOpAgrees, "Isfinite::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isfinite"},
+        {kCeilOpAgrees, "Ceil::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::ceil"},
+        {kFloorOpAgrees, "Floor::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::floor"},
+        {kTruncOpAgrees, "Trunc::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::trunc"},
+        {kRoundOpAgrees, "Round::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::round"},
+        {kLroundOpAgrees, "Lround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::lround"},
+        {kLlroundOpAgrees, "Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::llround"},
     };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;

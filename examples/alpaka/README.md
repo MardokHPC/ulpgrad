@@ -2,11 +2,12 @@
 
 A kernel that calls `ulpgrad::exp` and `ulpgrad::log` under alpaka 3, next to `alpaka::math`'s own
 answers, and prints the bit pattern of both. It also exercises the adapter in
-`include/ulpgrad/alpaka/math_impl.h` inside the kernel — the adapter defines all 31 `float` functor
+`include/ulpgrad/alpaka/math_impl.h` inside the kernel — the adapter defines all 37 `float` functor
 specializations (`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`,
 `Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`,
-`Pow`, `Fmod`, `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`), and the kernel
-wires 27 of them against the direct call through 29 wiring counters — including two ADL probes on a
+`Pow`, `Fmod`, `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`, `Floor`,
+`Trunc`, `Round`, `Lround`, `Llround`), and the kernel
+wires 33 of them against the direct call through 35 wiring counters — including two ADL probes on a
 class-typed argument.
 
 ```bat

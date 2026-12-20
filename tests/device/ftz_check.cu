@@ -12,11 +12,11 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 29 one-argument arithmetic functions
-// run on the union of the golden inputs, exactly as exp_smoke.cu does; the three
-// typed predicates run on their bool files; atan2, hypot, pow, fmod, remainder and
-// copysign run on their own two-argument blocks below, because the union sample
-// carries one argument. The bound is checked only against the file that
+// columns are counts, not a partition. The 33 one-argument arithmetic functions
+// run on the union of the golden inputs, exactly as exp_smoke.cu does; the five
+// typed outputs (three predicates and lround/llround) run on their own files;
+// atan2, hypot, pow, fmod, remainder and copysign run on their own two-argument
+// blocks below, because the union sample carries one argument. The bound is checked only against the file that
 // belongs to the function, once per output, because `sincos` is a claim about two
 // numbers and one combined row would hide half of it. Then every subnormal argument
 // is tried, both signs, because the golden sample holds hundreds, not all 16.7
@@ -42,6 +42,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/sign.h>
@@ -84,7 +85,7 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 29;
+constexpr int kFunctionCount = 33;
 constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
@@ -145,6 +146,14 @@ constexpr Function kFunctions[kFunctionCount] = {
      {ulpgrad::cbrt_max_ulp, 0}},
     {"abs", 1, [](float x, float* out) { out[0] = ulpgrad::abs(x); },
      {ulpgrad::abs_max_ulp, 0}},
+    {"ceil", 1, [](float x, float* out) { out[0] = ulpgrad::ceil(x); },
+     {ulpgrad::ceil_max_ulp, 0}},
+    {"floor", 1, [](float x, float* out) { out[0] = ulpgrad::floor(x); },
+     {ulpgrad::floor_max_ulp, 0}},
+    {"trunc", 1, [](float x, float* out) { out[0] = ulpgrad::trunc(x); },
+     {ulpgrad::trunc_max_ulp, 0}},
+    {"round", 1, [](float x, float* out) { out[0] = ulpgrad::round(x); },
+     {ulpgrad::round_max_ulp, 0}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
@@ -349,9 +358,9 @@ bool run_pair_both(const std::vector<std::uint32_t>& ys, const std::vector<std::
     return true;
 }
 
-// The typed unary half: the predicates return bool, so their kernel writes raw
-// 0/1 columns and the comparison is exact equality, not ULP distance.
-constexpr int kTypedOutputs = 3;
+// The typed unary half: the predicates return bool and lround/llround return
+// int64, so their kernel writes raw columns and the comparison is exact equality.
+constexpr int kTypedOutputs = 5;
 
 bool run_typed_both(const std::vector<std::uint32_t>& inputs, std::vector<std::uint64_t>* off,
                     std::vector<std::uint64_t>* on) {
@@ -410,17 +419,30 @@ bool run_typed_both(const std::vector<std::uint32_t>& inputs, std::vector<std::u
     return true;
 }
 
-constexpr int kTypedFunctionCount = 3;
+constexpr int kTypedFunctionCount = 5;
+
+std::uint64_t typed_isnan(float x) { return ulpgrad::isnan(x) ? 1u : 0u; }
+std::uint64_t typed_isinf(float x) { return ulpgrad::isinf(x) ? 1u : 0u; }
+std::uint64_t typed_isfinite(float x) { return ulpgrad::isfinite(x) ? 1u : 0u; }
+std::uint64_t typed_lround(float x) {
+    return static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::lround(x)));
+}
+std::uint64_t typed_llround(float x) {
+    return static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(x)));
+}
 
 struct TypedFunction {
     const char* name;
-    bool (*evaluate)(float);
+    ulpgrad_reference::OutputType output_type;
+    std::uint64_t (*evaluate)(float);
 };
 
 constexpr TypedFunction kTypedFunctions[kTypedFunctionCount] = {
-    {"isnan", &ulpgrad::isnan},
-    {"isinf", &ulpgrad::isinf},
-    {"isfinite", &ulpgrad::isfinite},
+    {"isnan", ulpgrad_reference::OutputType::kBool, &typed_isnan},
+    {"isinf", ulpgrad_reference::OutputType::kBool, &typed_isinf},
+    {"isfinite", ulpgrad_reference::OutputType::kBool, &typed_isfinite},
+    {"lround", ulpgrad_reference::OutputType::kInt64, &typed_lround},
+    {"llround", ulpgrad_reference::OutputType::kInt64, &typed_llround},
 };
 
 struct TypedStats {
@@ -440,8 +462,9 @@ bool check_typed(const std::string& directory, int slot, const TypedFunction& fu
         return false;
     }
     if (file.arity != 1 || file.outputs != 1 ||
-        file.output_type(0) != ulpgrad_reference::OutputType::kBool) {
-        std::fprintf(stderr, "error: %s is not a one-argument bool file\n", path.c_str());
+        file.output_type(0) != function.output_type) {
+        std::fprintf(stderr, "error: %s is not a one-argument %s file\n", path.c_str(),
+                     function.name);
         return false;
     }
     std::vector<std::uint32_t> inputs(file.rows());
@@ -462,11 +485,11 @@ bool check_typed(const std::string& directory, int slot, const TypedFunction& fu
             ++stats->mismatches;
         }
         const std::uint64_t host_bits =
-            function.evaluate(bit_pattern_to_float(inputs[row])) ? 1u : 0u;
+            function.evaluate(bit_pattern_to_float(inputs[row]));
         if (host_bits != on_bits) {
             ++stats->host_mismatches;
         }
-        const std::uint64_t expected = file.output_bool(row, 0) ? 1u : 0u;
+        const std::uint64_t expected = file.output_raw(row, 0);
         if (on_bits != expected) {
             ++stats->bound_failures;
         }
@@ -1205,7 +1228,7 @@ int main(int argc, char** argv) {
     }
     std::printf("sweep: %d mismatching points between -ftz=false and -ftz=true, %d chunks\n",
                 sweep_mismatch, chunks);
-    std::printf("\ntyped unary sweep: %llu mismatching points across %d predicates\n",
+    std::printf("\ntyped unary sweep: %llu mismatching points across %d typed outputs\n",
                 static_cast<unsigned long long>(typed_sweep_mismatch), kTypedFunctionCount);
     for (int p = 0; p < kTypedFunctionCount; ++p) {
         std::printf("%-10s %9lld %9lld\n", kTypedFunctions[p].name, typed_sweep[p].points,
@@ -1238,7 +1261,7 @@ int main(int argc, char** argv) {
         typed_ok = typed_ok && typed_golden[p].mismatches == 0 &&
                    typed_golden[p].host_mismatches == 0 && typed_golden[p].bound_failures == 0;
     }
-    std::printf("\n== typed unary: golden files (isnan, isinf, isfinite)\n");
+    std::printf("\n== typed unary: golden files (isnan, isinf, isfinite, lround, llround)\n");
     long long typed_golden_mismatches = 0;
     long long typed_golden_host = 0;
     long long typed_golden_bound = 0;

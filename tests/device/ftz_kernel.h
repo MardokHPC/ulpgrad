@@ -22,6 +22,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/sign.h>
@@ -73,6 +74,10 @@ __global__ void apply(const float* x, float* y, int n) {
         y[(26 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
         y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
         y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::abs(x[i]);
+        y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::ceil(x[i]);
+        y[(30 * kSlotOutputs + 0) * n + i] = ulpgrad::floor(x[i]);
+        y[(31 * kSlotOutputs + 0) * n + i] = ulpgrad::trunc(x[i]);
+        y[(32 * kSlotOutputs + 0) * n + i] = ulpgrad::round(x[i]);
     }
 }
 
@@ -127,6 +132,10 @@ __global__ void apply_typed(const float* x, std::uint64_t* out, int n) {
         out[(0 * n) + i] = ulpgrad::isnan(x[i]) ? 1u : 0u;
         out[(1 * n) + i] = ulpgrad::isinf(x[i]) ? 1u : 0u;
         out[(2 * n) + i] = ulpgrad::isfinite(x[i]) ? 1u : 0u;
+        out[(3 * n) + i] =
+            static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::lround(x[i])));
+        out[(4 * n) + i] =
+            static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(x[i])));
     }
 }
 

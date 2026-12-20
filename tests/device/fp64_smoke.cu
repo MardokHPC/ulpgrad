@@ -1,7 +1,7 @@
 // The fp64 line on the device: parity against the host, bit for bit, and the
 // declared bound against the committed golden reference.
 //
-// A separate translation unit on purpose. The float32 smoke file compiles thirty-nine
+// A separate translation unit on purpose. The float32 smoke file compiles forty-five
 // functions for `sm_75`; adding two binary64 ones there would put the slowest
 // device code in the way of the one every run pays for, and the fp64 line is
 // opt-in anyway. Nothing in this file is shared with tests/device/harness.h: that
