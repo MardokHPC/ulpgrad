@@ -18,7 +18,9 @@
 // slot with 2 arguments, and neither needs a second driver. A slot only runs on a
 // file whose arity matches, so a two-argument function cannot be evaluated on
 // one-argument points; every slot must have run on at least one file, and a slot
-// that did not is reported as a hole.
+// that did not is reported as a hole. When any slot declares a `bool` or `int64`
+// output, the kernel also writes raw 64-bit columns and those outputs are compared
+// for exact equality against `mismatches` buckets instead of ULP distance.
 //
 // The parser is tools/reference_csv.h, the same one the host tools use: a second
 // reader of one schema diverges, and the one that diverges is always the one
@@ -50,30 +52,42 @@ constexpr int kMaxArity = ulpgrad_reference::kMaxArity;
 constexpr int kMaxOutputs = ulpgrad_reference::kMaxOutputs;
 
 // One function under test on the device. `bounds` is the declared bound per
-// output, read from the generated table, never copied here.
+// output, read from the generated table, never copied here: ULP for a binary32
+// output, mismatches for a bool/int64 one. A slot whose results are exact sets
+// `evaluate_exact` and lists the output types; the binary32 fields keep their
+// zero-initialized default for the shipped float functions.
 struct Slot {
     const char* name;
     int arity;
     int outputs;
-    void (*evaluate)(const float* arguments, float* results);  // host evaluator
+    void (*evaluate)(const float* arguments, float* results);  // host binary32 evaluator
     int bounds[kMaxOutputs];
+    void (*evaluate_exact)(const float* arguments, std::uint64_t* results) = nullptr;
+    ulpgrad_reference::OutputType output_types[kMaxOutputs] = {
+        ulpgrad_reference::OutputType::kBinary32,
+        ulpgrad_reference::OutputType::kBinary32};
 };
 
 // Uploads `arity` columns of `n` floats and runs the kernel that writes
-// `slot_count * kMaxOutputs` columns of `n` floats. The kernel is told how many
-// arguments the file carries so a two-argument slot does not read a second
-// column that was never uploaded.
-using Launch = void (*)(const float* x, float* y, int n, int arity);
+// `slot_count * kMaxOutputs` columns of `n` floats plus, when a slot is typed, the
+// same layout in raw 64-bit results. The kernel is told how many arguments the
+// file carries so a two-argument slot does not read a second column that was
+// never uploaded.
+using Launch = void (*)(const float* x, float* y, std::uint64_t* raw, int n, int arity);
 
 // What one output of one slot accumulated, split by the question it answers.
 struct OutputTally {
     long long bound_points = 0;  // points that carry a ULP distance
     long long bit_points = 0;    // points compared bit for bit, i.e. NaN at an end
     long long bit_mismatches = 0;
+    long long exact_points = 0;    // bool/int64 results compared raw
+    long long exact_mismatches = 0;
     unsigned max_ulp = 0;
     std::uint32_t worst_inputs[kMaxArity] = {};
     std::uint32_t worst_got = 0;
     std::uint32_t worst_expected = 0;
+    std::uint64_t exact_worst_got = 0;
+    std::uint64_t exact_worst_expected = 0;
 };
 
 struct SlotTally {
@@ -118,6 +132,25 @@ inline bool prepare(const std::string& directory, const Slot* slots, int slot_co
                          slots[s].outputs);
             return false;
         }
+        for (int o = 0; o < slots[s].outputs; ++o) {
+            if ((*files)[s].output_type(o) != slots[s].output_types[o]) {
+                std::fprintf(stderr, "error: %s output %d type disagrees with the slot table\n",
+                             path.c_str(), o);
+                return false;
+            }
+            if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32 &&
+                slots[s].evaluate == nullptr) {
+                std::fprintf(stderr, "error: %s output %d is binary32 but the slot has no evaluator\n",
+                             slots[s].name, o);
+                return false;
+            }
+            if (slots[s].output_types[o] != ulpgrad_reference::OutputType::kBinary32 &&
+                slots[s].evaluate_exact == nullptr) {
+                std::fprintf(stderr, "error: %s output %d is typed but the slot has no evaluator\n",
+                             slots[s].name, o);
+                return false;
+            }
+        }
     }
     return true;
 }
@@ -131,6 +164,14 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
     }
     report->assign(static_cast<std::size_t>(slot_count), SlotTally());
     long long golden_points = 0;
+    bool any_exact = false;
+    for (int s = 0; s < slot_count; ++s) {
+        for (int o = 0; o < slots[s].outputs; ++o) {
+            if (slots[s].output_types[o] != ulpgrad_reference::OutputType::kBinary32) {
+                any_exact = true;
+            }
+        }
+    }
 
     for (int f = 0; f < slot_count; ++f) {
         const ulpgrad_reference::File& file = files[f];
@@ -153,11 +194,17 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
             static_cast<std::size_t>(slot_count) * kMaxOutputs * static_cast<std::size_t>(n);
         float* device_x = nullptr;
         float* device_y = nullptr;
-        if (cudaMalloc(&device_x, input_bytes) != cudaSuccess ||
-            cudaMalloc(&device_y, output_count * sizeof(float)) != cudaSuccess) {
+        std::uint64_t* device_raw = nullptr;
+        bool allocated = cudaMalloc(&device_x, input_bytes) == cudaSuccess &&
+                         cudaMalloc(&device_y, output_count * sizeof(float)) == cudaSuccess;
+        if (allocated && any_exact) {
+            allocated = cudaMalloc(&device_raw, output_count * sizeof(std::uint64_t)) == cudaSuccess;
+        }
+        if (!allocated) {
             std::fprintf(stderr, "error: cudaMalloc failed\n");
             cudaFree(device_x);
             cudaFree(device_y);
+            cudaFree(device_raw);
             return false;
         }
         if (cudaMemcpy(device_x, inputs.data(), input_bytes, cudaMemcpyHostToDevice) !=
@@ -165,25 +212,36 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
             std::fprintf(stderr, "error: cudaMemcpy to device failed\n");
             cudaFree(device_x);
             cudaFree(device_y);
+            cudaFree(device_raw);
             return false;
         }
-        launch(device_x, device_y, n, arity);
+        launch(device_x, device_y, device_raw, n, arity);
         if (cudaDeviceSynchronize() != cudaSuccess) {
             std::fprintf(stderr, "error: kernel failed: %s\n", cudaGetErrorString(cudaGetLastError()));
             cudaFree(device_x);
             cudaFree(device_y);
+            cudaFree(device_raw);
             return false;
         }
         std::vector<float> results(output_count);
-        if (cudaMemcpy(results.data(), device_y, output_count * sizeof(float),
-                       cudaMemcpyDeviceToHost) != cudaSuccess) {
+        std::vector<std::uint64_t> raw_results(any_exact ? output_count : 0u);
+        bool copied = cudaMemcpy(results.data(), device_y, output_count * sizeof(float),
+                                 cudaMemcpyDeviceToHost) == cudaSuccess;
+        if (copied && any_exact) {
+            copied = cudaMemcpy(raw_results.data(), device_raw,
+                                output_count * sizeof(std::uint64_t),
+                                cudaMemcpyDeviceToHost) == cudaSuccess;
+        }
+        if (!copied) {
             std::fprintf(stderr, "error: cudaMemcpy to host failed\n");
             cudaFree(device_x);
             cudaFree(device_y);
+            cudaFree(device_raw);
             return false;
         }
         cudaFree(device_x);
         cudaFree(device_y);
+        cudaFree(device_raw);
 
         for (int s = 0; s < slot_count; ++s) {
             if (slots[s].arity != arity) {
@@ -198,7 +256,22 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                     arguments[a] = inputs[static_cast<std::size_t>(a) * n + row];
                 }
                 float host_results[kMaxOutputs] = {};
-                slots[s].evaluate(arguments, host_results);
+                std::uint64_t host_raw[kMaxOutputs] = {};
+                bool need_float = false;
+                bool need_raw = false;
+                for (int o = 0; o < slots[s].outputs; ++o) {
+                    if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
+                        need_float = true;
+                    } else {
+                        need_raw = true;
+                    }
+                }
+                if (need_float) {
+                    slots[s].evaluate(arguments, host_results);
+                }
+                if (need_raw) {
+                    slots[s].evaluate_exact(arguments, host_raw);
+                }
 
                 // Parity: the same bits, on every point, for every output. Raw
                 // patterns rather than `ulp_distance`, because a NaN payload and
@@ -206,13 +279,28 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                 for (int o = 0; o < slots[s].outputs; ++o) {
                     const std::size_t at =
                         (static_cast<std::size_t>(s) * kMaxOutputs + o) * n + row;
-                    const std::uint32_t host_bits = float_to_bit_pattern(host_results[o]);
-                    const std::uint32_t device_bits = float_to_bit_pattern(results[at]);
                     ++tally.parity_points;
-                    if (host_bits != device_bits) {
-                        ++tally.parity_mismatches;
-                        std::printf("PARITY  %-9s output %d row %d host=0x%08X device=0x%08X\n",
-                                    slots[s].name, o, row, host_bits, device_bits);
+                    if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
+                        const std::uint32_t host_bits = float_to_bit_pattern(host_results[o]);
+                        const std::uint32_t device_bits = float_to_bit_pattern(results[at]);
+                        if (host_bits != device_bits) {
+                            ++tally.parity_mismatches;
+                            std::printf(
+                                "PARITY  %-9s output %d row %d host=0x%08X device=0x%08X\n",
+                                slots[s].name, o, row, host_bits, device_bits);
+                        }
+                    } else {
+                        const std::uint64_t host_bits = host_raw[o];
+                        const std::uint64_t device_bits =
+                            raw_results.empty() ? 0u : raw_results[at];
+                        if (host_bits != device_bits) {
+                            ++tally.parity_mismatches;
+                            std::printf(
+                                "PARITY  %-9s output %d row %d host=0x%016llX device=0x%016llX\n",
+                                slots[s].name, o, row,
+                                static_cast<unsigned long long>(host_bits),
+                                static_cast<unsigned long long>(device_bits));
+                        }
                     }
                 }
 
@@ -230,6 +318,20 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                     OutputTally& output = tally.output[o];
                     const std::size_t at =
                         (static_cast<std::size_t>(s) * kMaxOutputs + o) * n + row;
+                    if (slots[s].output_types[o] != ulpgrad_reference::OutputType::kBinary32) {
+                        const std::uint64_t got_raw = raw_results.empty() ? 0u : raw_results[at];
+                        const std::uint64_t expected_raw = file.output_raw(row, o);
+                        ++output.exact_points;
+                        if (got_raw != expected_raw) {
+                            ++output.exact_mismatches;
+                            output.exact_worst_got = got_raw;
+                            output.exact_worst_expected = expected_raw;
+                            for (int a = 0; a < arity; ++a) {
+                                output.worst_inputs[a] = file.input(row, a);
+                            }
+                        }
+                        continue;
+                    }
                     const std::uint32_t got_bits = float_to_bit_pattern(results[at]);
                     const std::uint32_t expected_bits = file.output(row, o);
                     if (argument_is_nan || is_nan_bits(expected_bits)) {
@@ -272,19 +374,25 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
     long long parity_mismatches = 0;
     long long bound_points = 0;
     long long bound_bit_points = 0;
+    long long exact_points = 0;
+    long long exact_mismatches = 0;
     for (int s = 0; s < slot_count; ++s) {
         const SlotTally& tally = tallies[static_cast<std::size_t>(s)];
         parity_points += tally.parity_points;
         parity_mismatches += tally.parity_mismatches;
-        for (int o = 0; o < slots[s].outputs; ++o) {
-            bound_points += tally.output[o].bound_points;
-            bound_bit_points += tally.output[o].bit_points;
-        }
         bool ok = tally.files > 0 && tally.parity_mismatches == 0;
         for (int o = 0; o < slots[s].outputs; ++o) {
             const OutputTally& output = tally.output[o];
-            ok = ok && output.max_ulp <= static_cast<unsigned>(slots[s].bounds[o]) &&
-                 output.bit_mismatches == 0;
+            if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
+                bound_points += output.bound_points;
+                bound_bit_points += output.bit_points;
+                ok = ok && output.max_ulp <= static_cast<unsigned>(slots[s].bounds[o]) &&
+                     output.bit_mismatches == 0;
+            } else {
+                exact_points += output.exact_points;
+                exact_mismatches += output.exact_mismatches;
+                ok = ok && output.exact_mismatches <= slots[s].bounds[o];
+            }
         }
         if (!ok) {
             ++failures;
@@ -295,20 +403,38 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
             if (slots[s].outputs > 1) {
                 label += "[" + std::to_string(o) + "]";
             }
-            std::printf(
-                "%-5s  parity %6lld points, %lld mismatch  |  bound %6lld points"
-                " (+%lld NaN), max %u ulp (bound %d)  %s\n",
-                label.c_str(), tally.parity_points, tally.parity_mismatches, output.bound_points,
-                output.bit_points, output.max_ulp, slots[s].bounds[o],
-                (ok ? "ok" : "FAIL"));
-            if (output.max_ulp > static_cast<unsigned>(slots[s].bounds[o]) ||
-                output.bit_mismatches != 0) {
-                std::printf("       worst input");
-                for (int a = 0; a < slots[s].arity; ++a) {
-                    std::printf(" 0x%08X", output.worst_inputs[a]);
+            if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
+                std::printf(
+                    "%-5s  parity %6lld points, %lld mismatch  |  bound %6lld points"
+                    " (+%lld NaN), max %u ulp (bound %d)  %s\n",
+                    label.c_str(), tally.parity_points, tally.parity_mismatches,
+                    output.bound_points, output.bit_points, output.max_ulp, slots[s].bounds[o],
+                    (ok ? "ok" : "FAIL"));
+                if (output.max_ulp > static_cast<unsigned>(slots[s].bounds[o]) ||
+                    output.bit_mismatches != 0) {
+                    std::printf("       worst input");
+                    for (int a = 0; a < slots[s].arity; ++a) {
+                        std::printf(" 0x%08X", output.worst_inputs[a]);
+                    }
+                    std::printf(" got=0x%08X reference=0x%08X\n", output.worst_got,
+                                output.worst_expected);
                 }
-                std::printf(" got=0x%08X reference=0x%08X\n", output.worst_got,
-                            output.worst_expected);
+            } else {
+                std::printf(
+                    "%-5s  parity %6lld points, %lld mismatch  |  exact %6lld points,"
+                    " %lld mismatch (bound %d)  %s\n",
+                    label.c_str(), tally.parity_points, tally.parity_mismatches,
+                    output.exact_points, output.exact_mismatches, slots[s].bounds[o],
+                    (ok ? "ok" : "FAIL"));
+                if (output.exact_mismatches > slots[s].bounds[o]) {
+                    std::printf("       worst input");
+                    for (int a = 0; a < slots[s].arity; ++a) {
+                        std::printf(" 0x%08X", output.worst_inputs[a]);
+                    }
+                    std::printf(" got=0x%016llX reference=0x%016llX\n",
+                                static_cast<unsigned long long>(output.exact_worst_got),
+                                static_cast<unsigned long long>(output.exact_worst_expected));
+                }
             }
         }
         if (tally.files == 0) {
@@ -321,6 +447,9 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
                 " (%lld by ulp, %lld bit for bit)\n",
                 parity_points, parity_mismatches, bound_points + bound_bit_points, bound_points,
                 bound_bit_points);
+    if (exact_points != 0) {
+        std::printf("exact: %lld comparisons, %lld mismatch\n", exact_points, exact_mismatches);
+    }
     std::printf("%s: %d of %d functions within parity and bound\n",
                 failures == 0 ? "PASS" : "FAIL", slot_count - failures, slot_count);
     return failures;

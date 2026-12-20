@@ -5,7 +5,8 @@
 // still fail loudly on anything it does not recognise. Both freshness suites --
 // one per word size -- used to carry their own copy of this; the two copies are
 // one owner here, or the fp64 table would be checked by a reader nobody runs on
-// the float32 files.
+// the float32 files. Schema 3 records carry `output_type`; `binary32` records
+// keep the ULP fields, `bool`/`int64` records carry `mismatches` instead.
 
 #pragma once
 
@@ -20,13 +21,20 @@ namespace ulpgrad_json {
 struct ParsedBound {
     std::string range;
     int max_ulp = 0;
+    long long mismatches = 0;
     long long points = 0;
+    bool has_max_ulp = false;
+    bool has_mismatches = false;
 };
 
 struct ParsedFunction {
     std::string name;
+    std::string output_type;
     int output = 0;
     int max_ulp = 0;
+    long long mismatches = 0;
+    long long points = 0;
+    bool has_mismatches = false;
     std::vector<ParsedBound> buckets;
 };
 
@@ -90,16 +98,45 @@ inline std::vector<ParsedFunction> read_json(const std::string& path, std::strin
                 return functions;
             }
             functions.back().output = static_cast<int>(output);
+        } else if (line.find("\"output_type\": \"") != std::string::npos) {
+            const std::string output_type = string_after(line, "\"output_type\": \"");
+            if (output_type != "binary32" && output_type != "bool" && output_type != "int64") {
+                *error = "unknown output_type '" + output_type + "' in " + path + ": '" + line +
+                         "'";
+                return functions;
+            }
+            functions.back().output_type = output_type;
         } else if (line.find("\"range\"") != std::string::npos) {
             const std::string range = string_after(line, "\"range\": \"");
-            const long long max_ulp = integer_after(line, "\"max_ulp\": ");
             const long long points = integer_after(line, "\"points\": ");
-            if (range.empty() || max_ulp < 0 || points < 0) {
+            const bool has_max_ulp = line.find("\"max_ulp\": ") != std::string::npos;
+            const bool has_mismatches = line.find("\"mismatches\": ") != std::string::npos;
+            if (range.empty() || points < 0 || (!has_max_ulp && !has_mismatches)) {
                 *error = "malformed bucket in " + path + ": '" + line + "'";
                 return functions;
             }
-            functions.back().buckets.push_back(
-                ParsedBound{range, static_cast<int>(max_ulp), points});
+            ParsedBound bound;
+            bound.range = range;
+            bound.points = points;
+            if (has_max_ulp) {
+                const long long max_ulp = integer_after(line, "\"max_ulp\": ");
+                if (max_ulp < 0) {
+                    *error = "malformed bucket max_ulp in " + path + ": '" + line + "'";
+                    return functions;
+                }
+                bound.max_ulp = static_cast<int>(max_ulp);
+                bound.has_max_ulp = true;
+            }
+            if (has_mismatches) {
+                const long long mismatches = integer_after(line, "\"mismatches\": ");
+                if (mismatches < 0) {
+                    *error = "malformed bucket mismatches in " + path + ": '" + line + "'";
+                    return functions;
+                }
+                bound.mismatches = mismatches;
+                bound.has_mismatches = true;
+            }
+            functions.back().buckets.push_back(bound);
         } else if (line.find("\"max_ulp\"") != std::string::npos) {
             const long long max_ulp = integer_after(line, "\"max_ulp\": ");
             if (max_ulp < 0) {
@@ -107,6 +144,40 @@ inline std::vector<ParsedFunction> read_json(const std::string& path, std::strin
                 return functions;
             }
             functions.back().max_ulp = static_cast<int>(max_ulp);
+        } else if (line.find("\"mismatches\": ") != std::string::npos) {
+            const long long mismatches = integer_after(line, "\"mismatches\": ");
+            if (mismatches < 0) {
+                *error = "malformed mismatches in " + path + ": '" + line + "'";
+                return functions;
+            }
+            functions.back().mismatches = mismatches;
+            functions.back().has_mismatches = true;
+        } else if (line.find("\"points\": ") != std::string::npos) {
+            const long long points = integer_after(line, "\"points\": ");
+            if (points < 0) {
+                *error = "malformed points in " + path + ": '" + line + "'";
+                return functions;
+            }
+            functions.back().points = points;
+        }
+    }
+    for (ParsedFunction& function : functions) {
+        const bool exact = function.output_type == "bool" || function.output_type == "int64";
+        if (exact && !function.has_mismatches) {
+            *error = "exact record '" + function.name + "' has no top-level mismatches in " + path;
+            return std::vector<ParsedFunction>();
+        }
+        for (ParsedBound& bucket : function.buckets) {
+            if (exact && (!bucket.has_mismatches || bucket.has_max_ulp)) {
+                *error = "exact record '" + function.name + "' bucket " + bucket.range +
+                         " does not carry only mismatches in " + path;
+                return std::vector<ParsedFunction>();
+            }
+            if (!exact && (!bucket.has_max_ulp || bucket.has_mismatches)) {
+                *error = "ULP record '" + function.name + "' bucket " + bucket.range +
+                         " does not carry only max_ulp in " + path;
+                return std::vector<ParsedFunction>();
+            }
         }
     }
     return functions;
@@ -143,12 +214,18 @@ inline bool merge_into(std::vector<ParsedFunction>* base, const std::vector<Pars
                      std::to_string(into.output) + " entry";
             return false;
         }
+        if (into.output_type != from->output_type) {
+            *error = std::string(other_name) + ": " + into.name + " declares output_type '" +
+                     from->output_type + "', the canonical has '" + into.output_type + "'";
+            return false;
+        }
         if (into.buckets.size() != from->buckets.size()) {
             *error = std::string(other_name) + ": " + into.name + " has " +
                      std::to_string(from->buckets.size()) + " buckets, the canonical has " +
                      std::to_string(into.buckets.size());
             return false;
         }
+        const bool exact = into.output_type == "bool" || into.output_type == "int64";
         for (std::size_t i = 0; i < into.buckets.size(); ++i) {
             const ParsedBound& theirs = from->buckets[i];
             if (into.buckets[i].range != theirs.range || into.buckets[i].points != theirs.points) {
@@ -156,11 +233,19 @@ inline bool merge_into(std::vector<ParsedFunction>* base, const std::vector<Pars
                          into.buckets[i].range + " was not measured on the same sample";
                 return false;
             }
-            if (theirs.max_ulp > into.buckets[i].max_ulp) {
+            if (exact) {
+                if (theirs.mismatches > into.buckets[i].mismatches) {
+                    into.buckets[i].mismatches = theirs.mismatches;
+                }
+            } else if (theirs.max_ulp > into.buckets[i].max_ulp) {
                 into.buckets[i].max_ulp = theirs.max_ulp;
             }
         }
-        if (from->max_ulp > into.max_ulp) {
+        if (exact) {
+            if (from->mismatches > into.mismatches) {
+                into.mismatches = from->mismatches;
+            }
+        } else if (from->max_ulp > into.max_ulp) {
             into.max_ulp = from->max_ulp;
         }
     }
