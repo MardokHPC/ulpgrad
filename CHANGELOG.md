@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.8.0] - 2026-12-20
+
+- The `float32` API grows from thirty-four functions to forty-seven with thirteen service
+  functions: `abs`, `copysign`, `isnan`, `isinf`, `isfinite`, `ceil`, `floor`, `trunc`, `round`,
+  `lround`, `llround`, `min` and `max`. Every one is `ULPGRAD_HD` with no CUDA header in
+  `include/` and works on the bit patterns with no fp32 arithmetic, so `-ftz=true` has nothing
+  to flush: `abs` clears the sign bit, `copysign` takes the magnitude bits of the first argument
+  and the sign bit of the second, the three predicates classify on exponent and fraction,
+  `ceil`, `floor`, `trunc` and `round` round on exponent and significand keeping signed zeros
+  and NaN payloads, `lround`/`llround` round exact `Fraction` results halfway away from zero
+  (out of range, `+-inf` or NaN return `LONG_MIN`/`LLONG_MIN`), and `min`/`max` apply
+  `std::fmin`/`std::fmax` selection on the bit patterns (one NaN yields the other operand, both
+  NaN the first argument's bits, `min(+-0) = -0`, `max(+-0) = +0`). All declare 0 ULP or 0
+  mismatches. Totals: 47 functions / 48 outputs, 47 golden files, 465,163 golden points, 474,691
+  bound comparisons (432,228 float checks: 424,468 by ULP, 7,760 bit for bit; plus 42,463 exact
+  bool/int64 comparisons) and 14,302,926 parity comparisons; `fp64::exp` and `fp64::log` stay
+  the opt-in two-function line.
+- The float32 golden format becomes schema 4 with a typed `# output_types:` line (`binary32`,
+  `bool`, `int64`); `tools/reference_csv.h` reads typed outputs and refuses a schema, a column
+  or a token that disagrees with them (the fp64 line keeps schema 3). The 34 existing float32
+  golden files gain the line with their data rows byte-identical. The float32 measurement JSON
+  moves to schema 3 with `output_type` per record, `tools/gen_table.py` emits `ExactBound` rows
+  and `<name>_max_mismatches` for bool/int64 results (`isnan`, `isinf`, `isfinite`, `lround`,
+  `llround`), and the device harness carries typed outputs: `harness_selfcheck` adds a
+  bool/int64 fixture with a mutation control and `ftz_check` covers five typed unary outputs.
+- Tests and device checks widen: new host suites `test_sign`, `test_predicates`,
+  `test_rounding` and `test_minmax` bring the host tree to 29 suites / 328 cases; the device
+  check covers all 47 `float32` functions (47 golden files, 465,163 points, 47 of 47 PASS) and
+  the fp64 line (54,202 points); the FTZ check covers the union of 33 one-argument arithmetic
+  files (301,695 points), every float32 subnormal argument, eight two-argument blocks
+  (including `copysign`, `min` and `max`) and the 704,643,072-point `fma` ternary grid.
+- The opt-in alpaka 3 adapter grows from twenty-six `float` functors to thirty-nine of alpaka's
+  forty-one, covering 39 of the 47 `float32` functions: `Abs`, `Copysign`, `Isnan`, `Isinf`,
+  `Isfinite`, `Ceil`, `Floor`, `Trunc`, `Round`, `Lround`, `Llround`, `Min` and `Max` join the
+  twenty-six, and `Arg` and `Conj` remain out. `examples/alpaka/` exercises 37 counters (35
+  wired functors plus 2 ADL probes) on the CPU and CUDA backends; `examples/all_functions.cpp`
+  calls all 47 functions (fifty results).
+- Docs follow the 47-function tree: README bound table and counts, `docs/functions.md` sections
+  for the new functions and their worst inputs, regenerated `docs/error-tables.md`, and updates
+  in `docs/ftz.md`, `docs/portability.md`, `docs/compiler-parity.md` (a third M14 tranche),
+  `docs/alpaka.md`, `docs/fp64.md` and `examples/alpaka/README.md`.
+
 ## [0.7.0] - 2026-12-17
 
 - The `float32` API grows from twenty functions to thirty-four: `pow`, `sqrt`, `log10`, `atan`,
