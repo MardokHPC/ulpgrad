@@ -37,6 +37,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sign.h>
 #include <ulpgrad/tanh.h>
@@ -321,6 +322,60 @@ struct Copysign::Op<ulpgrad::alpaka::MathImpl, float, float>
                                float const& sgn) const noexcept -> float
     {
         return ulpgrad::copysign(mag, sgn);
+    }
+};
+
+template<>
+struct Ceil::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::ceil(x);
+    }
+};
+
+template<>
+struct Floor::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::floor(x);
+    }
+};
+
+template<>
+struct Trunc::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::trunc(x);
+    }
+};
+
+template<>
+struct Round::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::round(x);
+    }
+};
+
+template<>
+struct Lround::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> long
+    {
+        return ulpgrad::lround(x);
+    }
+};
+
+template<>
+struct Llround::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> long long
+    {
+        return ulpgrad::llround(x);
     }
 };
 

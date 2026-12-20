@@ -213,18 +213,21 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     const char* expected[] = {"abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh",
-                              "cbrt", "copysign", "cos", "cosh", "erf", "erfc", "exp", "exp2",
-                              "expm1", "fma", "fmod", "gelu_tanh", "hypot", "isfinite", "isinf",
-                              "isnan", "log", "log10", "log1p", "log2", "pow", "remainder",
-                              "rsqrt", "sigmoid", "silu", "sin", "sincos", "sinh", "sqrt", "tan",
-                              "tanh"};
+                              "cbrt", "ceil", "copysign", "cos", "cosh", "erf", "erfc", "exp",
+                              "exp2", "expm1", "floor", "fma", "fmod", "gelu_tanh", "hypot",
+                              "isfinite", "isinf", "isnan", "llround", "log", "log10", "log1p",
+                              "log2", "lround", "pow", "remainder", "round", "rsqrt", "sigmoid",
+                              "silu", "sin", "sincos", "sinh", "sqrt", "tan", "tanh", "trunc"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
-        const bool exact = std::strcmp(name, "isfinite") == 0 || std::strcmp(name, "isinf") == 0 ||
-                           std::strcmp(name, "isnan") == 0;
-        EXPECT_EQ(function->output_type, exact ? "bool" : "binary32")
-            << name << " declares the wrong output type";
+        const bool predicate = std::strcmp(name, "isfinite") == 0 ||
+                               std::strcmp(name, "isinf") == 0 ||
+                               std::strcmp(name, "isnan") == 0;
+        const bool integer = std::strcmp(name, "lround") == 0 ||
+                             std::strcmp(name, "llround") == 0;
+        const char* type = predicate ? "bool" : (integer ? "int64" : "binary32");
+        EXPECT_EQ(function->output_type, type) << name << " declares the wrong output type";
         EXPECT_GT(function->buckets.size(), 0u) << name << " has no buckets";
     }
 }
@@ -370,7 +373,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 40u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 46u) << "a compiler measurement is missing or has fewer "
                                          "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -869,6 +872,78 @@ TEST(TableFreshness, IsfiniteBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("isfinite");
     expect_exact_matches(*function, ulpgrad::isfinite_exact_bounds,
                          ulpgrad::isfinite_exact_bounds_count, ulpgrad::isfinite_max_mismatches);
+}
+
+TEST(TableFreshness, CeilBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "ceil");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no ceil entry";
+
+    SCOPED_TRACE("ceil");
+    expect_matches(*function, ulpgrad::ceil_error_bounds, ulpgrad::ceil_error_bounds_count,
+                   ulpgrad::ceil_max_ulp);
+}
+
+TEST(TableFreshness, FloorBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "floor");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no floor entry";
+
+    SCOPED_TRACE("floor");
+    expect_matches(*function, ulpgrad::floor_error_bounds, ulpgrad::floor_error_bounds_count,
+                   ulpgrad::floor_max_ulp);
+}
+
+TEST(TableFreshness, TruncBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "trunc");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no trunc entry";
+
+    SCOPED_TRACE("trunc");
+    expect_matches(*function, ulpgrad::trunc_error_bounds, ulpgrad::trunc_error_bounds_count,
+                   ulpgrad::trunc_max_ulp);
+}
+
+TEST(TableFreshness, RoundBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "round");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no round entry";
+
+    SCOPED_TRACE("round");
+    expect_matches(*function, ulpgrad::round_error_bounds, ulpgrad::round_error_bounds_count,
+                   ulpgrad::round_max_ulp);
+}
+
+TEST(TableFreshness, LroundBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "lround");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no lround entry";
+
+    SCOPED_TRACE("lround");
+    expect_exact_matches(*function, ulpgrad::lround_exact_bounds,
+                         ulpgrad::lround_exact_bounds_count, ulpgrad::lround_max_mismatches);
+}
+
+TEST(TableFreshness, LlroundBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "llround");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no llround entry";
+
+    SCOPED_TRACE("llround");
+    expect_exact_matches(*function, ulpgrad::llround_exact_bounds,
+                         ulpgrad::llround_exact_bounds_count, ulpgrad::llround_max_mismatches);
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {

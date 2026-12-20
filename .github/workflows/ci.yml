@@ -140,7 +140,7 @@ jobs:
         # Exit code 77 is the suite's "no device" answer, the same convention the
         # host-only suites use for their device-dependent cases. The golden
         # reference directory is an argument, not a compiled-in path: the check
-        # reads every point of the thirty-nine CSVs and compares the device against the
+        # reads every point of the forty-five CSVs and compares the device against the
         # host bit for bit and against the reference within the declared bound.
         run: |
           set +e
@@ -185,7 +185,7 @@ jobs:
           /tmp/denormal_probe
 
       - name: Configure (Ninja, icpx -fp-model=precise, tests ON, the README example ON)
-        # icpx's default fast model fails 19 of 28 targets (docs/ftz.md); the gate
+        # icpx's default fast model fails 19 of 28 targets on the 0.7.0 tree (docs/ftz.md); the gate
         # measures the library with -fp-model=precise, warnings still fatal.
         run: >
           cmake -S . -B build -G Ninja

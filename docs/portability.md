@@ -16,10 +16,10 @@ runs the binaries, on hardware this machine does not have. The measurements in t
 section are from the thirty-four-function tree at `a76285a`; the compile matrices are from the
 twenty-function tree at `21c60d9`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
 M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`),
-M13 L5 (`fma`) and M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`). The current device
-checks cover thirty-nine functions, 390,296 golden points, 10,190,895 parity comparisons and
-399,824 bound comparisons; the parity count is in `docs/compiler-parity.md`, the other two also in
-`README.md`.
+M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`) and M14 L2 (`ceil`,
+`floor`, `trunc`, `round`, `lround`, `llround`). The current device checks cover forty-five
+functions, 441,437 golden points, 13,943,496 parity comparisons and 450,965 bound comparisons; the
+parity count is in `docs/compiler-parity.md`, the other two also in `README.md`.
 
 ## Machine and toolchains
 
@@ -223,11 +223,11 @@ fatal warnings as GCC/Clang (plus `IntelLLVM` in `CMakeLists.txt`), builds and r
 `ctest`, and compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl`. The runner has no
 GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
 
-Measured inside that container on 2026-12-17: icpx 2026.0.0 defaults to its fast
-floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation, no signed zeros and
-approximate/reciprocal transformations), and under that default 19 of 28 ctest targets
-fail; the job's gate runs `-fp-model=precise` and passes 28 of 28 targets (0.48 s), with
-the fatal warnings still on the compile lines. A separate run with `-fp-model=precise` and
+Measured inside that container on 2026-12-17 on the 0.7.0 tree (25 suites, 28 ctest targets):
+icpx 2026.0.0 defaults to its fast floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation,
+no signed zeros and approximate/reciprocal transformations), and under that default 19 of 28
+ctest targets fail; the job's gate runs `-fp-model=precise` and passes 28 of 28 targets (0.48 s),
+with the fatal warnings still on the compile lines. A separate run with `-fp-model=precise` and
 `-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
 test passing but still fails 12 of 28 targets in subnormal-specific harness tests; it is
 not a clean suite and not the gate. The SYCL kernel compiles, links and runs on the CPU
@@ -284,9 +284,9 @@ Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries 29 after the five functor
-  specializations added for M14 L1 (27 wired functors plus 2 ADL probes), and the current
-  CPU/CUDA run answers 8/8 on all 29. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
+  of this run there were four counters; the example now carries 35 after the six functor
+  specializations added for M14 L2 (33 wired functors plus 2 ADL probes), and the current
+  CPU/CUDA run answers 8/8 on all 35. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
   answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
   across the three. Wall under 0.01 s.
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target
@@ -294,7 +294,7 @@ Two binaries ran:
   per point (`sincos` carries two); M12 added `pow`, so the source carries twenty-one
   functions and twenty-two outputs, 65,536 points per output, 1,376,256 float values per
   executor, compared bit for bit against the `CpuSerial` executor and against the same calls
-  in a plain host loop. M13's and M14 L1's new functions are exercised by the adapter wiring
+  in a plain host loop. M13's and M14's new functions are exercised by the adapter wiring
   counters in `main.cpp`; this older parity target was not widened for them.
   The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
   infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit

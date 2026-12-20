@@ -37,6 +37,7 @@
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
 #include <ulpgrad/sign.h>
@@ -142,6 +143,24 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
     {"isfinite", 1, 1, nullptr, {ulpgrad::isfinite_max_mismatches, 0},
      [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isfinite(in[0]) ? 1u : 0u; },
      {ulpgrad_reference::OutputType::kBool, ulpgrad_reference::OutputType::kBool}},
+    {"ceil", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::ceil(in[0]); },
+     {ulpgrad::ceil_max_ulp, 0}},
+    {"floor", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::floor(in[0]); },
+     {ulpgrad::floor_max_ulp, 0}},
+    {"trunc", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::trunc(in[0]); },
+     {ulpgrad::trunc_max_ulp, 0}},
+    {"round", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::round(in[0]); },
+     {ulpgrad::round_max_ulp, 0}},
+    {"lround", 1, 1, nullptr, {ulpgrad::lround_max_mismatches, 0},
+     [](const float* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::lround(in[0])));
+     },
+     {ulpgrad_reference::OutputType::kInt64, ulpgrad_reference::OutputType::kInt64}},
+    {"llround", 1, 1, nullptr, {ulpgrad::llround_max_mismatches, 0},
+     [](const float* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(in[0])));
+     },
+     {ulpgrad_reference::OutputType::kInt64, ulpgrad_reference::OutputType::kInt64}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -189,6 +208,14 @@ __global__ void apply(const float* x, float* y, std::uint64_t* raw, int n, int a
             raw[(36 * kSlotOutputs + 0) * n + i] = ulpgrad::isnan(x[i]) ? 1u : 0u;
             raw[(37 * kSlotOutputs + 0) * n + i] = ulpgrad::isinf(x[i]) ? 1u : 0u;
             raw[(38 * kSlotOutputs + 0) * n + i] = ulpgrad::isfinite(x[i]) ? 1u : 0u;
+            y[(39 * kSlotOutputs + 0) * n + i] = ulpgrad::ceil(x[i]);
+            y[(40 * kSlotOutputs + 0) * n + i] = ulpgrad::floor(x[i]);
+            y[(41 * kSlotOutputs + 0) * n + i] = ulpgrad::trunc(x[i]);
+            y[(42 * kSlotOutputs + 0) * n + i] = ulpgrad::round(x[i]);
+            raw[(43 * kSlotOutputs + 0) * n + i] = static_cast<std::uint64_t>(
+                static_cast<std::int64_t>(ulpgrad::lround(x[i])));
+            raw[(44 * kSlotOutputs + 0) * n + i] = static_cast<std::uint64_t>(
+                static_cast<std::int64_t>(ulpgrad::llround(x[i])));
         } else if (arity == 2) {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);

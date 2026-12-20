@@ -116,6 +116,7 @@ SUITES = [
     'tests/test_remainder.cpp',
     'tests/test_sign.cpp',
     'tests/test_predicates.cpp',
+    'tests/test_rounding.cpp',
     'tests/test_fma.cpp',
     'tests/test_gelu.cpp',
     'tests/test_special_cases.cpp',
@@ -582,11 +583,13 @@ def emit_markdown(data, docs, path, fp64=None):
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 '
                  'digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, '
                  'a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge '
-                 'exponent does not fit in 40), direct RNE; `fmod`, `remainder` and `fma` use exact '
-                 '`fractions.Fraction` arithmetic from the float32 bits, direct RNE; `abs`, '
-                 '`copysign` and the three predicates use bit-level references on the float32 '
-                 'pattern (sign clear, magnitude of the first argument with the sign of the '
-                 'second, IEEE-754 exponent/fraction classification), no arithmetic |')
+                 'exponent does not fit in 40), direct RNE; `fmod`, `remainder`, `fma`, `lround` '
+                 'and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, '
+                 'direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` '
+                 'and `round` use exact bit-level integer rounding on the float32 pattern, signed '
+                 'zero kept; `abs`, `copysign` and the three predicates use bit-level references on '
+                 'the float32 pattern (sign clear, magnitude of the first argument with the sign of '
+                 'the second, IEEE-754 exponent/fraction classification), no arithmetic |')
     lines.append('| the runs being measured | `tools/measure_bounds.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |')
     lines.append('| declared numbers | `include/ulpgrad/tables.h`, this file |')

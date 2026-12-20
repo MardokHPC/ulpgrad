@@ -8,7 +8,7 @@
 //
 // What is checked:
 //
-//   * every committed golden file (39) parses, with the arity, output count and
+//   * every committed golden file (45) parses, with the arity, output count and
 //     output types it says it has, and its declared point count matches its
 //     records;
 //   * the reader refuses the ways a file would lie: no schema line, an old schema
@@ -44,9 +44,9 @@ constexpr const char* kFunctions[] = {
     "log1p", "log2", "rsqrt", "sigmoid", "silu", "tanh",
 };
 
-// Every committed golden file, with the shape it must declare: 39 functions,
-// including the two- and three-argument files, the two-output sincos and the
-// three bool predicates.
+// Every committed golden file, with the shape it must declare: 45 functions,
+// including the two- and three-argument files, the two-output sincos, the three
+// bool predicates and the two int64 rounding functions.
 struct GoldenShape {
     const char* name;
     int arity;
@@ -57,19 +57,23 @@ struct GoldenShape {
 constexpr GoldenShape kCommittedFiles[] = {
     {"abs", 1, 1},       {"acos", 1, 1},     {"acosh", 1, 1},     {"asin", 1, 1},
     {"asinh", 1, 1},     {"atan", 1, 1},     {"atan2", 2, 1},     {"atanh", 1, 1},
-    {"cbrt", 1, 1},      {"copysign", 2, 1}, {"cos", 1, 1},       {"cosh", 1, 1},
-    {"erf", 1, 1},       {"erfc", 1, 1},     {"exp", 1, 1},       {"exp2", 1, 1},
-    {"expm1", 1, 1},     {"fma", 3, 1},      {"fmod", 2, 1},      {"gelu_tanh", 1, 1},
-    {"hypot", 2, 1},     {"isfinite", 1, 1, ulpgrad_reference::OutputType::kBool},
+    {"cbrt", 1, 1},      {"ceil", 1, 1},     {"copysign", 2, 1},  {"cos", 1, 1},
+    {"cosh", 1, 1},      {"erf", 1, 1},      {"erfc", 1, 1},      {"exp", 1, 1},
+    {"exp2", 1, 1},      {"expm1", 1, 1},    {"floor", 1, 1},     {"fma", 3, 1},
+    {"fmod", 2, 1},      {"gelu_tanh", 1, 1}, {"hypot", 2, 1},
+    {"isfinite", 1, 1, ulpgrad_reference::OutputType::kBool},
     {"isinf", 1, 1, ulpgrad_reference::OutputType::kBool},
     {"isnan", 1, 1, ulpgrad_reference::OutputType::kBool},
     {"log", 1, 1},       {"log10", 1, 1},    {"log1p", 1, 1},     {"log2", 1, 1},
-    {"pow", 2, 1},       {"remainder", 2, 1}, {"rsqrt", 1, 1},    {"sigmoid", 1, 1},
-    {"silu", 1, 1},      {"sin", 1, 1},      {"sincos", 1, 2},    {"sinh", 1, 1},
-    {"sqrt", 1, 1},      {"tan", 1, 1},      {"tanh", 1, 1},
+    {"lround", 1, 1, ulpgrad_reference::OutputType::kInt64},
+    {"llround", 1, 1, ulpgrad_reference::OutputType::kInt64},
+    {"pow", 2, 1},       {"remainder", 2, 1}, {"round", 1, 1},    {"rsqrt", 1, 1},
+    {"sigmoid", 1, 1},   {"silu", 1, 1},     {"sin", 1, 1},       {"sincos", 1, 2},
+    {"sinh", 1, 1},      {"sqrt", 1, 1},     {"tan", 1, 1},       {"tanh", 1, 1},
+    {"trunc", 1, 1},
 };
 
-static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 39,
+static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 45,
               "every committed golden file has a shape entry");
 
 std::string golden_path(const char* name) {

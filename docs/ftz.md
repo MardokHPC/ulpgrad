@@ -344,6 +344,24 @@ is nothing to flush: `abs` clears the sign bit, `copysign` joins the magnitude b
 argument to the sign bit of the second, and the predicates test the exponent and fraction fields.
 No mismatch on the golden sample, the subnormal sweep or any pair block.
 
+## M14 L2: ceil, floor, trunc, round, lround, llround
+
+The check covers forty-five functions and forty-six outputs since M14 L2. `ceil`, `floor`,
+`trunc` and `round` join the unary union; `lround` and `llround` join the typed unary outputs
+alongside the three predicates (five typed outputs total). On Windows (MSVC 14.44, nvcc 12.6.20,
+`sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between
+`-ftz=false` and `-ftz=true` on the thirty-three one-argument arithmetic golden files —
+301,695 points — and 0 on each of the 16,777,216 subnormal arguments of the unary sweep;
+the six pair blocks and the `fma` reduced grid remain 0; the five typed outputs (three predicates
+plus `lround`/`llround`) add golden points per output (8,546 for each predicate, 8,246 for
+`lround`, 8,579 for `llround`) and 16,777,216 sweep points each with 0 mismatches; 0 host/device
+differences; every `max_ulp` within the declared bound under the flag — `ceil`, `floor`, `trunc`,
+`round` 0, `lround`/`llround` 0 mismatches. The six functions do no fp32 arithmetic: rounding
+works on the exponent and significand bits (no operation can flush a subnormal),
+`round`/`lround`/`llround` round halfway away from zero on magnitudes, and the integer range
+checks are shifts and comparisons before returning the type's minimum. No mismatch on the golden
+sample, the subnormal sweep or any pair block.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -484,8 +502,10 @@ puts back only the flush, as `icpx -v` shows `-fdenormal-fp-math` alone.
 ### Measured result, default flags
 
 Run on 2026-12-17 inside the container above (WSL2 Docker, Ubuntu 24.04.4 LTS,
-icpx 2026.0.0, CMake 3.28.3, Ninja 1.11.1, Python 3.12.3). Under the default flags
-`ctest` passes **9 of 28** targets and fails **19**; the list below is the target and
+icpx 2026.0.0, CMake 3.28.3, Ninja 1.11.1, Python 3.12.3), on the 0.7.0 tree with 28 ctest
+targets (25 suites plus the release, self-test and minimal-example targets; M14's three later
+suites were not in that run). Under the default flags
+`ctest` passes **9 of 28** targets on that 0.7.0 tree and fails **19**; the list below is the target and
 the first failure the suite prints. This is what the probe and this table document;
 the CI gate does not run this configuration.
 
@@ -518,8 +538,8 @@ The 9 passing targets are `test_config`, `test_bits`, `test_tanh`,
 ### The CI gate: -fp-model=precise
 
 Configured exactly as the `oneapi` job does, with
-`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **28 of 28** targets in the
-same container (measured 2026-12-17, 0.48 s). Warnings remain fatal: the compile line
+`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **28 of 28** targets on that 0.7.0 tree in
+the same container (measured 2026-12-17, 0.48 s). Warnings remain fatal: the compile line
 carries `-fp-model=precise` before `-std=c++17 -Wall -Wextra -Wpedantic -Werror`,
 and the project targets build clean. No bound in `tables.h` or
 `data/error-bounds*.json` was changed.
@@ -530,7 +550,7 @@ With
 `-DCMAKE_CXX_FLAGS="-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign"`
 the probe reports `mxcsr=0x00009fc0 ftz=1 daz=1` and `icpx -v` shows only
 `-fdenormal-fp-math=preserve-sign,preserve-sign` added to the precise flags.
-`ctest` passes **16 of 28** targets and fails **12**: `test_erf`, `test_log`,
+`ctest` passes **16 of 28** targets on that 0.7.0 tree and fails **12**: `test_erf`, `test_log`,
 `test_rsqrt`, `test_roots`, `test_hypot`, `test_pow`, `test_remainder`,
 `test_fma`, `test_special_cases`, `test_fp64_bits`, `test_fp64_exp` and
 `test_fp64_log`. Every golden bound test passes; the 12 failures are the
@@ -548,7 +568,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 390,296 points; the sweep
+- **The sample, not the domain.** The golden sample is 441,437 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.

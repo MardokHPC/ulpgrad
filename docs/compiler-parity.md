@@ -11,7 +11,7 @@ that the answer depends on.
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
 M7, M8, M9, M10, M12, M13 and M14 sections at the end carry the same two pairs to
-thirty-nine float32 functions and 390,296 points, and the fp64 line to its own
+forty-five float32 functions and 441,437 points, and the fp64 line to its own
 two files and 54,202.
 
 | host | device | result |
@@ -426,9 +426,29 @@ sign bit, `copysign` joins the magnitude bits of the first argument to the sign 
 and the predicates test the exponent and fraction fields. The `-ftz=true` side is in
 [`ftz.md`](ftz.md).
 
+## M14 L2: ceil, floor, trunc, round, lround, llround
+
+The second tranche of M14 adds six exact rounding functions, so the sample is forty-five golden
+files and 441,437 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 441,437 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 441,437 points |
+
+The harness prints 13,943,496 parity comparisons and 408,502 bound comparisons (401,392 by ULP,
+7,110 bit for bit) plus 42,463 exact comparisons on this tree, zero mismatches on either question;
+the committed measurements agree per record again, with `ceil`, `floor`, `trunc` and `round` 0 ULP
+on both compilers (100 % exactly rounded, 8,576 measured points each) and `lround` (8,246 points)
+and `llround` (8,579 points) 0 mismatches. `include/ulpgrad/rounding.h` does no fp32 arithmetic on
+the four binary32 functions and uses integer shifts for the two int64 ones; `round`, `lround`
+and `llround` round halfway away from zero, signed zeros are kept, and out-of-range / `+-inf` /
+NaN returns the minimum of the return type (`LONG_MIN` on a 32-bit `long`, `LLONG_MIN`).
+The `-ftz=true` side is in [`ftz.md`](ftz.md).
+
 ## What this does not prove
 
-- **The sample, not the domain.** 390,296 points are a sample of `float32`, not
+- **The sample, not the domain.** 441,437 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself. The
   fp64 row is 54,202 points of its own files: it says nothing about the float32
@@ -443,8 +463,8 @@ and the predicates test the exponent and fraction fields. The `-ftz=true` side i
   numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
   this table does not apply to it: that is the separate measurement in
   [`ftz.md`](ftz.md), where the same functions agree bit for bit under both
-  flags on this sample and on every subnormal argument (thirty-nine functions
-  since M14 L1).
+  flags on this sample and on every subnormal argument (forty-five functions
+  since M14 L2).
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
   not promised the number in `tables.h`, and the way to change that is to commit
