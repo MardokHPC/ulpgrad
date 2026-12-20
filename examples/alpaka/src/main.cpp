@@ -7,11 +7,11 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also checks the wired adapter specializations (22 float functors, from
-// Exp and Log through Fma) against the direct call inside the kernel, and runs
-// an ADL probe: a class-typed argument whose exp/log live in its own namespace.
-// That is the one customization alpaka::math offers through the functor, and
-// it is why a float argument cannot be redirected there.
+// It also checks the wired adapter specializations (27 float functors, from
+// Exp and Log through Isfinite) against the direct call inside the kernel, and
+// runs an ADL probe: a class-typed argument whose exp/log live in its own
+// namespace. That is the one customization alpaka::math offers through the
+// functor, and it is why a float argument cannot be redirected there.
 
 #include <alpaka/alpaka.hpp>
 #include <ulpgrad/alpaka/math_impl.h>
@@ -21,8 +21,10 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/trig.h>
 
 #include <bit>
@@ -81,6 +83,11 @@ constexpr std::uint32_t kLog10OpAgrees = 1u << 20;
 constexpr std::uint32_t kFmodOpAgrees = 1u << 21;
 constexpr std::uint32_t kRemainderOpAgrees = 1u << 22;
 constexpr std::uint32_t kFmaOpAgrees = 1u << 23;
+constexpr std::uint32_t kAbsOpAgrees = 1u << 24;
+constexpr std::uint32_t kCopysignOpAgrees = 1u << 25;
+constexpr std::uint32_t kIsnanOpAgrees = 1u << 26;
+constexpr std::uint32_t kIsinfOpAgrees = 1u << 27;
+constexpr std::uint32_t kIsfiniteOpAgrees = 1u << 28;
 
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
@@ -215,6 +222,24 @@ struct ProbeKernel
                        mathImpl, x, y, y),
                    ulpgrad::fma(x, y, y)))
                 f |= kFmaOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Abs::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
+                   ulpgrad::abs(x)))
+                f |= kAbsOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Copysign::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::copysign(x, y)))
+                f |= kCopysignOpAgrees;
+            if(alpaka::math::internal::Isnan::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
+               ulpgrad::isnan(x))
+                f |= kIsnanOpAgrees;
+            if(alpaka::math::internal::Isinf::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
+               ulpgrad::isinf(x))
+                f |= kIsinfOpAgrees;
+            if(alpaka::math::internal::Isfinite::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
+               ulpgrad::isfinite(x))
+                f |= kIsfiniteOpAgrees;
             flags[i] = f;
         }
     }
@@ -374,6 +399,11 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kFmodOpAgrees, "Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fmod"},
         {kRemainderOpAgrees, "Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::remainder"},
         {kFmaOpAgrees, "Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fma"},
+        {kAbsOpAgrees, "Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::abs"},
+        {kCopysignOpAgrees, "Copysign::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::copysign"},
+        {kIsnanOpAgrees, "Isnan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isnan"},
+        {kIsinfOpAgrees, "Isinf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isinf"},
+        {kIsfiniteOpAgrees, "Isfinite::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::isfinite"},
     };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;

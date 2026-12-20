@@ -12,10 +12,11 @@
 //   other    neither end is subnormal: an intermediate was
 //
 // A point can be both in_sub and out_sub (erf of a tiny argument), so the two
-// columns are counts, not a partition. The 28 one-argument functions run on the
-// union of the golden inputs, exactly as exp_smoke.cu does; atan2, hypot, pow, fmod
-// and remainder run on their own two-argument blocks below, because the union
-// sample carries one argument. The bound is checked only against the file that
+// columns are counts, not a partition. The 29 one-argument arithmetic functions
+// run on the union of the golden inputs, exactly as exp_smoke.cu does; the three
+// typed predicates run on their bool files; atan2, hypot, pow, fmod, remainder and
+// copysign run on their own two-argument blocks below, because the union sample
+// carries one argument. The bound is checked only against the file that
 // belongs to the function, once per output, because `sincos` is a claim about two
 // numbers and one combined row would hide half of it. Then every subnormal argument
 // is tried, both signs, because the golden sample holds hundreds, not all 16.7
@@ -38,10 +39,12 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
@@ -70,6 +73,10 @@ void run_ftz_off_remainder(const float* x_in, const float* y_in, float* out, int
 void run_ftz_on_remainder(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_off_fma(const float* x_in, const float* y_in, const float* z_in, float* out, int n);
 void run_ftz_on_fma(const float* x_in, const float* y_in, const float* z_in, float* out, int n);
+void run_ftz_off_copysign(const float* mag_in, const float* sgn_in, float* out, int n);
+void run_ftz_on_copysign(const float* mag_in, const float* sgn_in, float* out, int n);
+void run_ftz_off_typed(const float* x, std::uint64_t* out, int n);
+void run_ftz_on_typed(const float* x, std::uint64_t* out, int n);
 
 namespace {
 
@@ -77,7 +84,7 @@ using ulpgrad::detail::bit_pattern_to_float;
 using ulpgrad::detail::float_to_bit_pattern;
 using ulpgrad::detail::ulp_distance;
 
-constexpr int kFunctionCount = 28;
+constexpr int kFunctionCount = 29;
 constexpr int kSlotOutputs = 2;  // the layout of ftz_kernel.h
 
 struct Function {
@@ -136,6 +143,8 @@ constexpr Function kFunctions[kFunctionCount] = {
      {ulpgrad::sinh_max_ulp, 0}},
     {"cbrt", 1, [](float x, float* out) { out[0] = ulpgrad::cbrt(x); },
      {ulpgrad::cbrt_max_ulp, 0}},
+    {"abs", 1, [](float x, float* out) { out[0] = ulpgrad::abs(x); },
+     {ulpgrad::abs_max_ulp, 0}},
 };
 
 bool is_nan_bits(std::uint32_t bits) {
@@ -337,6 +346,131 @@ bool run_pair_both(const std::vector<std::uint32_t>& ys, const std::vector<std::
     cudaFree(device_x);
     cudaFree(device_off);
     cudaFree(device_on);
+    return true;
+}
+
+// The typed unary half: the predicates return bool, so their kernel writes raw
+// 0/1 columns and the comparison is exact equality, not ULP distance.
+constexpr int kTypedOutputs = 3;
+
+bool run_typed_both(const std::vector<std::uint32_t>& inputs, std::vector<std::uint64_t>* off,
+                    std::vector<std::uint64_t>* on) {
+    const int n = static_cast<int>(inputs.size());
+    std::vector<float> floats(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        floats[i] = bit_pattern_to_float(inputs[i]);
+    }
+    const std::size_t in_bytes = floats.size() * sizeof(float);
+    const std::size_t out_count = inputs.size() * kTypedOutputs;
+    const std::size_t out_bytes = out_count * sizeof(std::uint64_t);
+    float* device_x = nullptr;
+    std::uint64_t* device_off = nullptr;
+    std::uint64_t* device_on = nullptr;
+    if (cudaMalloc(&device_x, in_bytes) != cudaSuccess ||
+        cudaMalloc(&device_off, out_bytes) != cudaSuccess ||
+        cudaMalloc(&device_on, out_bytes) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMalloc failed (typed)\n");
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    if (cudaMemcpy(device_x, floats.data(), in_bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to device failed (typed)\n");
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    run_ftz_off_typed(device_x, device_off, n);
+    const cudaError_t off_error = cudaDeviceSynchronize();
+    run_ftz_on_typed(device_x, device_on, n);
+    const cudaError_t on_error = cudaDeviceSynchronize();
+    if (off_error != cudaSuccess || on_error != cudaSuccess) {
+        std::fprintf(stderr, "kernel failed (typed): %s\n",
+                     cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    off->resize(out_count);
+    on->resize(out_count);
+    if (cudaMemcpy(off->data(), device_off, out_bytes, cudaMemcpyDeviceToHost) != cudaSuccess ||
+        cudaMemcpy(on->data(), device_on, out_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMemcpy to host failed (typed)\n");
+        cudaFree(device_x);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    cudaFree(device_x);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    return true;
+}
+
+constexpr int kTypedFunctionCount = 3;
+
+struct TypedFunction {
+    const char* name;
+    bool (*evaluate)(float);
+};
+
+constexpr TypedFunction kTypedFunctions[kTypedFunctionCount] = {
+    {"isnan", &ulpgrad::isnan},
+    {"isinf", &ulpgrad::isinf},
+    {"isfinite", &ulpgrad::isfinite},
+};
+
+struct TypedStats {
+    long long points = 0;
+    long long mismatches = 0;
+    long long host_mismatches = 0;
+    long long bound_failures = 0;
+};
+
+bool check_typed(const std::string& directory, int slot, const TypedFunction& function,
+                 TypedStats* stats) {
+    ulpgrad_reference::File file;
+    std::string error;
+    const std::string path = directory + "/" + function.name + ".csv";
+    if (!ulpgrad_reference::read(path, &file, &error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return false;
+    }
+    if (file.arity != 1 || file.outputs != 1 ||
+        file.output_type(0) != ulpgrad_reference::OutputType::kBool) {
+        std::fprintf(stderr, "error: %s is not a one-argument bool file\n", path.c_str());
+        return false;
+    }
+    std::vector<std::uint32_t> inputs(file.rows());
+    for (std::size_t row = 0; row < file.rows(); ++row) {
+        inputs[row] = file.input(row, 0);
+    }
+    std::vector<std::uint64_t> off;
+    std::vector<std::uint64_t> on;
+    if (!run_typed_both(inputs, &off, &on)) {
+        return false;
+    }
+    const std::size_t n = inputs.size();
+    for (std::size_t row = 0; row < n; ++row) {
+        const std::uint64_t off_bits = off[static_cast<std::size_t>(slot) * n + row];
+        const std::uint64_t on_bits = on[static_cast<std::size_t>(slot) * n + row];
+        ++stats->points;
+        if (off_bits != on_bits) {
+            ++stats->mismatches;
+        }
+        const std::uint64_t host_bits =
+            function.evaluate(bit_pattern_to_float(inputs[row])) ? 1u : 0u;
+        if (host_bits != on_bits) {
+            ++stats->host_mismatches;
+        }
+        const std::uint64_t expected = file.output_bool(row, 0) ? 1u : 0u;
+        if (on_bits != expected) {
+            ++stats->bound_failures;
+        }
+    }
     return true;
 }
 
@@ -999,8 +1133,10 @@ int main(int argc, char** argv) {
                 kSubnormalCount);
 
     std::vector<Stats> sweep(kFunctionCount * kSlotOutputs);
+    TypedStats typed_sweep[kTypedFunctionCount];
     std::vector<std::uint32_t> chunk_inputs;
     chunk_inputs.reserve(kChunk);
+    std::uint64_t typed_sweep_mismatch = 0;
     std::size_t index = 0;
     int chunks = 0;
     while (index < kSubnormalCount) {
@@ -1035,6 +1171,22 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        std::vector<std::uint64_t> typed_off;
+        std::vector<std::uint64_t> typed_on;
+        if (!run_typed_both(chunk_inputs, &typed_off, &typed_on)) {
+            return 1;
+        }
+        for (int p = 0; p < kTypedFunctionCount; ++p) {
+            TypedStats& stats = typed_sweep[p];
+            for (int i = 0; i < n; ++i) {
+                const std::size_t at = static_cast<std::size_t>(p) * n + i;
+                ++stats.points;
+                if (typed_off[at] != typed_on[at]) {
+                    ++stats.mismatches;
+                    ++typed_sweep_mismatch;
+                }
+            }
+        }
         ++chunks;
     }
 
@@ -1053,6 +1205,12 @@ int main(int argc, char** argv) {
     }
     std::printf("sweep: %d mismatching points between -ftz=false and -ftz=true, %d chunks\n",
                 sweep_mismatch, chunks);
+    std::printf("\ntyped unary sweep: %llu mismatching points across %d predicates\n",
+                static_cast<unsigned long long>(typed_sweep_mismatch), kTypedFunctionCount);
+    for (int p = 0; p < kTypedFunctionCount; ++p) {
+        std::printf("%-10s %9lld %9lld\n", kTypedFunctions[p].name, typed_sweep[p].points,
+                    typed_sweep[p].mismatches);
+    }
 
     const bool atan2_ok = check_pair(directory, {"atan2", ulpgrad::atan2_max_ulp, &ulpgrad::atan2,
                                                  &run_ftz_off_atan2, &run_ftz_on_atan2});
@@ -1065,18 +1223,49 @@ int main(int argc, char** argv) {
     const bool remainder_ok = check_pair(
         directory, {"remainder", ulpgrad::remainder_max_ulp, &ulpgrad::remainder,
                     &run_ftz_off_remainder, &run_ftz_on_remainder});
+    const bool copysign_ok = check_pair(
+        directory, {"copysign", ulpgrad::copysign_max_ulp, &ulpgrad::copysign,
+                    &run_ftz_off_copysign, &run_ftz_on_copysign});
     const bool fma_ok = check_fma(directory, "fma", ulpgrad::fma_max_ulp, &ulpgrad::fma,
                                   &run_ftz_off_fma, &run_ftz_on_fma);
 
+    TypedStats typed_golden[kTypedFunctionCount];
+    bool typed_ok = true;
+    for (int p = 0; p < kTypedFunctionCount; ++p) {
+        if (!check_typed(directory, p, kTypedFunctions[p], &typed_golden[p])) {
+            return 1;
+        }
+        typed_ok = typed_ok && typed_golden[p].mismatches == 0 &&
+                   typed_golden[p].host_mismatches == 0 && typed_golden[p].bound_failures == 0;
+    }
+    std::printf("\n== typed unary: golden files (isnan, isinf, isfinite)\n");
+    long long typed_golden_mismatches = 0;
+    long long typed_golden_host = 0;
+    long long typed_golden_bound = 0;
+    for (int p = 0; p < kTypedFunctionCount; ++p) {
+        const TypedStats& stats = typed_golden[p];
+        typed_golden_mismatches += stats.mismatches;
+        typed_golden_host += stats.host_mismatches;
+        typed_golden_bound += stats.bound_failures;
+        const bool row_ok = stats.mismatches == 0 && stats.host_mismatches == 0 &&
+                            stats.bound_failures == 0;
+        std::printf("%-10s %9lld %9lld %9lld %9lld  %s\n", kTypedFunctions[p].name, stats.points,
+                    stats.mismatches, stats.host_mismatches, stats.bound_failures,
+                    row_ok ? "ok" : "FAIL");
+    }
+
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
                 "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s, "
-                "fma %s\n",
+                "fma %s, copysign %s, typed %s (golden %lld, sweep %llu)\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
                 atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL",
-                fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL", fma_ok ? "ok" : "FAIL");
+                fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL", fma_ok ? "ok" : "FAIL",
+                copysign_ok ? "ok" : "FAIL", typed_ok ? "ok" : "FAIL", typed_golden_mismatches,
+                static_cast<unsigned long long>(typed_sweep_mismatch));
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
                       total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok && fmod_ok &&
-                      remainder_ok && fma_ok;
+                      remainder_ok && fma_ok && copysign_ok && typed_ok && typed_golden_host == 0 &&
+                      typed_golden_bound == 0 && typed_sweep_mismatch == 0;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

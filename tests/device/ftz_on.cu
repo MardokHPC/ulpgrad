@@ -6,4 +6,6 @@
 #define FTZ_RUN_FMOD run_ftz_on_fmod
 #define FTZ_RUN_REMAINDER run_ftz_on_remainder
 #define FTZ_RUN_FMA run_ftz_on_fma
+#define FTZ_RUN_COPYSIGN run_ftz_on_copysign
+#define FTZ_RUN_TYPED run_ftz_on_typed
 #include "ftz_kernel.h"

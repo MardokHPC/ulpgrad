@@ -19,10 +19,12 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
@@ -70,6 +72,7 @@ __global__ void apply(const float* x, float* y, int n) {
         y[(25 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
         y[(26 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
         y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
+        y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::abs(x[i]);
     }
 }
 
@@ -111,6 +114,22 @@ __global__ void apply_remainder(const float* x_in, const float* y_in, float* out
     }
 }
 
+__global__ void apply_copysign(const float* mag_in, const float* sgn_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::copysign(mag_in[i], sgn_in[i]);
+    }
+}
+
+__global__ void apply_typed(const float* x, std::uint64_t* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[(0 * n) + i] = ulpgrad::isnan(x[i]) ? 1u : 0u;
+        out[(1 * n) + i] = ulpgrad::isinf(x[i]) ? 1u : 0u;
+        out[(2 * n) + i] = ulpgrad::isfinite(x[i]) ? 1u : 0u;
+    }
+}
+
 __global__ void apply_fma(const float* x_in, const float* y_in, const float* z_in, float* out,
                           int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -147,4 +166,12 @@ void FTZ_RUN_REMAINDER(const float* x_in, const float* y_in, float* out, int n) 
 
 void FTZ_RUN_FMA(const float* x_in, const float* y_in, const float* z_in, float* out, int n) {
     apply_fma<<<(n + 255) / 256, 256>>>(x_in, y_in, z_in, out, n);
+}
+
+void FTZ_RUN_COPYSIGN(const float* mag_in, const float* sgn_in, float* out, int n) {
+    apply_copysign<<<(n + 255) / 256, 256>>>(mag_in, sgn_in, out, n);
+}
+
+void FTZ_RUN_TYPED(const float* x, std::uint64_t* out, int n) {
+    apply_typed<<<(n + 255) / 256, 256>>>(x, out, n);
 }

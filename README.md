@@ -6,7 +6,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#build-and-test)
 [![Header-only](https://img.shields.io/badge/header--only-yes-brightgreen.svg)](#integration)
 
-`ulpgrad` is a header-only C++17 library of approximate `float32` math functions — thirty-four
+`ulpgrad` is a header-only C++17 library of approximate `float32` math functions — thirty-nine
 of them — that compiles unchanged for the CPU and for CUDA device code. One header per function
 family, no link dependencies, and no CUDA header in `include/`.
 
@@ -141,49 +141,56 @@ the method are in [`docs/error-tables.md`](docs/error-tables.md), and where each
 is in [`docs/functions.md`](docs/functions.md). `sincos` has one generated bound per output;
 the table shows both.
 
-| Function | Header | Max error (ULP) |
+| Function | Header | Max error |
 |---|---|---:|
-| `acos` | `ulpgrad/inverse_trig.h` | 1 |
-| `acosh` | `ulpgrad/inverse_hyperbolic.h` | 2 |
-| `asin` | `ulpgrad/inverse_trig.h` | 2 |
-| `asinh` | `ulpgrad/inverse_hyperbolic.h` | 2 |
-| `atan` | `ulpgrad/inverse_trig.h` | 2 |
-| `atan2` | `ulpgrad/inverse_trig.h` | 2 |
-| `atanh` | `ulpgrad/inverse_hyperbolic.h` | 2 |
-| `cbrt` | `ulpgrad/roots.h` | 1 |
-| `cos` | `ulpgrad/trig.h` | 1 |
-| `cosh` | `ulpgrad/hyperbolic.h` | 1 |
-| `erf` | `ulpgrad/erf.h` | 2 |
-| `erfc` | `ulpgrad/erf.h` | 3 |
-| `exp` | `ulpgrad/exp.h` | 1 |
-| `exp2` | `ulpgrad/exp.h` | 1 |
-| `expm1` | `ulpgrad/exp.h` | 1 |
-| `fma` | `ulpgrad/fma.h` | 0 |
-| `fmod` | `ulpgrad/remainder.h` | 0 |
-| `gelu_tanh` | `ulpgrad/gelu.h` | 4 |
-| `hypot` | `ulpgrad/hypot.h` | 2 |
-| `log` | `ulpgrad/log.h` | 1 |
-| `log10` | `ulpgrad/log.h` | 1 |
-| `log1p` | `ulpgrad/log.h` | 1 |
-| `log2` | `ulpgrad/log.h` | 1 |
-| `pow` | `ulpgrad/pow.h` | 1 |
-| `remainder` | `ulpgrad/remainder.h` | 0 |
-| `rsqrt` | `ulpgrad/rsqrt.h` | 1 |
-| `sigmoid` | `ulpgrad/sigmoid.h` | 2 |
-| `silu` | `ulpgrad/silu.h` | 2 |
-| `sin` | `ulpgrad/trig.h` | 1 |
-| `sincos` | `ulpgrad/trig.h` | 1 / 1 |
-| `sinh` | `ulpgrad/hyperbolic.h` | 1 |
-| `sqrt` | `ulpgrad/roots.h` | 0 |
-| `tan` | `ulpgrad/trig.h` | 3 |
-| `tanh` | `ulpgrad/tanh.h` | 2 |
-| `fp64::exp` (opt-in) | `ulpgrad/fp64/exp.h` | 1 |
-| `fp64::log` (opt-in) | `ulpgrad/fp64/log.h` | 1 |
+| `abs` | `ulpgrad/sign.h` | 0 ULP |
+| `acos` | `ulpgrad/inverse_trig.h` | 1 ULP |
+| `acosh` | `ulpgrad/inverse_hyperbolic.h` | 2 ULP |
+| `asin` | `ulpgrad/inverse_trig.h` | 2 ULP |
+| `asinh` | `ulpgrad/inverse_hyperbolic.h` | 2 ULP |
+| `atan` | `ulpgrad/inverse_trig.h` | 2 ULP |
+| `atan2` | `ulpgrad/inverse_trig.h` | 2 ULP |
+| `atanh` | `ulpgrad/inverse_hyperbolic.h` | 2 ULP |
+| `cbrt` | `ulpgrad/roots.h` | 1 ULP |
+| `copysign` | `ulpgrad/sign.h` | 0 ULP |
+| `cos` | `ulpgrad/trig.h` | 1 ULP |
+| `cosh` | `ulpgrad/hyperbolic.h` | 1 ULP |
+| `erf` | `ulpgrad/erf.h` | 2 ULP |
+| `erfc` | `ulpgrad/erf.h` | 3 ULP |
+| `exp` | `ulpgrad/exp.h` | 1 ULP |
+| `exp2` | `ulpgrad/exp.h` | 1 ULP |
+| `expm1` | `ulpgrad/exp.h` | 1 ULP |
+| `fma` | `ulpgrad/fma.h` | 0 ULP |
+| `fmod` | `ulpgrad/remainder.h` | 0 ULP |
+| `gelu_tanh` | `ulpgrad/gelu.h` | 4 ULP |
+| `hypot` | `ulpgrad/hypot.h` | 2 ULP |
+| `isfinite` | `ulpgrad/predicates.h` | 0 mismatches |
+| `isinf` | `ulpgrad/predicates.h` | 0 mismatches |
+| `isnan` | `ulpgrad/predicates.h` | 0 mismatches |
+| `log` | `ulpgrad/log.h` | 1 ULP |
+| `log10` | `ulpgrad/log.h` | 1 ULP |
+| `log1p` | `ulpgrad/log.h` | 1 ULP |
+| `log2` | `ulpgrad/log.h` | 1 ULP |
+| `pow` | `ulpgrad/pow.h` | 1 ULP |
+| `remainder` | `ulpgrad/remainder.h` | 0 ULP |
+| `rsqrt` | `ulpgrad/rsqrt.h` | 1 ULP |
+| `sigmoid` | `ulpgrad/sigmoid.h` | 2 ULP |
+| `silu` | `ulpgrad/silu.h` | 2 ULP |
+| `sin` | `ulpgrad/trig.h` | 1 ULP |
+| `sincos` | `ulpgrad/trig.h` | 1 ULP / 1 ULP |
+| `sinh` | `ulpgrad/hyperbolic.h` | 1 ULP |
+| `sqrt` | `ulpgrad/roots.h` | 0 ULP |
+| `tan` | `ulpgrad/trig.h` | 3 ULP |
+| `tanh` | `ulpgrad/tanh.h` | 2 ULP |
+| `fp64::exp` (opt-in) | `ulpgrad/fp64/exp.h` | 1 ULP |
+| `fp64::log` (opt-in) | `ulpgrad/fp64/log.h` | 1 ULP |
 
-A declared bound of 0 ULP means every sampled result was the correctly rounded one. `silu` is
-`x * sigmoid(x)`; `gelu_tanh` is the tanh approximation, not the exact GELU. Softmax needs no
-function: per element it is `exp2((x - max) * log2 e)`, with the max subtraction left to the
-caller. The opt-in `float64` line has its own headers, golden files, measurement and table
+A declared bound of 0 ULP means every sampled result was the correctly rounded one. `abs` and
+`copysign` are bit-level operations on the sign; `isnan`, `isinf` and `isfinite` are exact bool
+comparisons (`0 mismatches`, not a ULP figure), carried as `ExactBound` rows in `tables.h`.
+`silu` is `x * sigmoid(x)`; `gelu_tanh` is the tanh approximation, not the exact GELU. Softmax
+needs no function: per element it is `exp2((x - max) * log2 e)`, with the max subtraction left to
+the caller. The opt-in `float64` line has its own headers, golden files, measurement and table
 (`include/ulpgrad/fp64/tables64.h`); no `float32` header includes it, and there is no
 `fp64::pow`.
 
@@ -193,25 +200,29 @@ The golden reference in `data/reference/` (and `data/reference64/` for fp64) is 
 `mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`, `tan`, `atan`, `atan2`, `asin`,
 `acos`, `hypot`, `pow` and the fp64 line) and rounded directly to `float32` or `binary64` by
 round-to-nearest-even, never through a wider cast. `fma`, `fmod` and `remainder` use exact
-`Fraction` arithmetic from the float32 inputs with no mpmath step. `tools/measure_bounds.cpp`
+`Fraction` arithmetic from the float32 inputs with no mpmath step; `abs`, `copysign` and the
+three predicates use bit-level references (no arithmetic). `tools/measure_bounds.cpp`
 runs the headers against the reference and writes the JSON; `tools/gen_table.py` derives
 `tables.h`, `tables64.h` and `docs/error-tables.md`. `tests/test_table_freshness.cpp` fails if
 the generated header and either committed measurement disagree.
 
-- **Host suites:** 25 host suites, 293 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 27 host suites, 311 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
-  point of the thirty-four float32 golden files — 347,384 points — that the device result
-  equals the host result bit for bit and stays within `tables.h`; the bound side counts 356,912
-  points because `sincos` has two outputs. `fp64_smoke.cu` does the same for the two fp64
-  functions on 54,202 points. The harness is told the file's arity, so two- and three-argument
-  functions never read a column that was not uploaded.
+  point of the thirty-nine float32 golden files — 390,296 points — that the device result
+  equals the host result bit for bit and stays within `tables.h`; the bound side counts 399,824
+  points (374,186 float checks — 367,088 by ULP, 7,098 bit for bit — plus 25,638 exact bool
+  comparisons; `sincos` has two outputs).
+  `fp64_smoke.cu` does the same for the two fp64 functions on 54,202 points. The harness is told
+  the file's arity, so two- and three-argument functions never read a column that was not
+  uploaded.
 - **FTZ check:** `tests/device/ftz_check.cu` compiles the same headers with `-ftz=false` and
-  `-ftz=true` and compares bits on the golden sample (347,384 points), on every float32
-  subnormal argument (16,777,216 per one-argument function), on 201,326,592 companion pairs per
-  two-argument function and on the 704,643,072-point reduced ternary grid of `fma`; the bound
-  is checked under `-ftz=true`.
+  `-ftz=true` and compares bits on the golden sample, on every float32 subnormal argument
+  (16,777,216 per one-argument function, 29 unary functions), on 201,326,592 companion pairs
+  per two-argument function (six blocks, including `copysign`), on the 704,643,072-point
+  reduced ternary grid of `fma`, and on the typed unary predicates over every subnormal; the
+  bound is checked under `-ftz=true`.
 - **Release hygiene:** `python tools/check_release.py` checks the version, the README tag, the
   case count, the quoted counts, the structure tree, the minimal example and the call-sheet
   example, and that no personal path ships.
@@ -271,15 +282,16 @@ generated table `include/ulpgrad/fp64/tables64.h`. No `float32` header includes 
 `fp64::pow`, no `expm1`, no `log1p`, no vectors, no `half` and no alpaka adapter for the line.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
-`include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 26 of alpaka's 41 functors
+`include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 31 of alpaka's 41 functors
 for `float` — `Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `Cosh`, `Asinh`,
 `Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`,
-`Pow`, `Fmod`, `Remainder`, `Fma` — covering 26 of `ulpgrad`'s 34 float32 functions. The other
-eight (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh`, `hypot`) have no
-`alpaka::math` counterpart and are called directly. It is off by default
-(`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays C++17, CMake 3.18 and free of
-alpaka headers. The example runs on CPU and CUDA backends in WSL2; Windows is blocked inside
-alpaka. Pinned commit, flags and output: [`docs/alpaka.md`](docs/alpaka.md).
+`Pow`, `Fmod`, `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite` — covering 31
+of `ulpgrad`'s 39 float32 functions. The other eight (`exp2`, `expm1`, `log1p`, `erfc`,
+`sigmoid`, `silu`, `gelu_tanh`, `hypot`) have no `alpaka::math` counterpart and are called
+directly. It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
+C++17, CMake 3.18 and free of alpaka headers. The example runs on CPU and CUDA backends in
+WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
+[`docs/alpaka.md`](docs/alpaka.md).
 
 ## Benchmarks
 
@@ -299,7 +311,7 @@ instruction-issue case.
 ## Limitations
 
 - **Measured, not proven.** The declared bounds are measured on the committed golden sample
-  (347,384 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
+  (390,296 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
   subnormal sweep behind the FTZ claim, the `gelu_tanh` tail scan — are in
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
@@ -309,7 +321,8 @@ instruction-issue case.
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;
   `pow` uses binary64 arithmetic internally, so it needs binary64 hardware on the device;
-  `sqrt`, `fmod`, `remainder` and `fma` declare 0 ULP on the sample.
+  `sqrt`, `fmod`, `remainder` and `fma` declare 0 ULP on the sample; `abs`, `copysign` and the
+  three predicates are exact.
 - **The CPU is not where it wins.** Platform `expf` is already 1 ULP on this sample; the reason
   to use ulpgrad is the flat bound, identical host/device bits and the FTZ guarantee. It is not
   faster than `__expf`. The per-function reasons behind these numbers are in
