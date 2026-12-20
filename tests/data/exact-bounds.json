@@ -1,0 +1,44 @@
+{
+  "schema": 3,
+  "generated_by": "tests/data fixture",
+  "date": "Jan 1 2000",
+  "machine": {
+    "os": "none",
+    "arch": "none",
+    "cpu": "none",
+    "compiler": "compiler A"
+  },
+  "functions": [
+    {
+      "name": "predicate",
+      "output": 0,
+      "output_type": "bool",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "exact fixture",
+      "seed": "0x00000000",
+      "points": 10,
+      "mismatches": 1,
+      "worst_input": "0x00000000",
+      "buckets": [
+        {"range": "[0, 1)", "points": 10, "mismatches": 1}
+      ]
+    },
+    {
+      "name": "rounded",
+      "output": 0,
+      "output_type": "int64",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "exact fixture",
+      "seed": "0x00000000",
+      "points": 20,
+      "mismatches": 3,
+      "worst_input": "0x00000000",
+      "buckets": [
+        {"range": "[0, 1)", "points": 10, "mismatches": 1},
+        {"range": "[1, 2)", "points": 10, "mismatches": 2}
+      ]
+    }
+  ]
+}

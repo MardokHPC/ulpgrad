@@ -204,14 +204,109 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
+        EXPECT_EQ(function->output_type, "binary32") << name << " declares a typed output";
         EXPECT_GT(function->buckets.size(), 0u) << name << " has no buckets";
     }
 }
 
-TEST(TableFreshness, MeasurementFilesDeclareSchemaTwo) {
-    // The declared table is generated from these files; a schema-1 file read by a
-    // schema-2 generator would silently lose the output index and fold a second
-    // result into the first (M6).
+TEST(TableFreshness, ExactMeasurementFixtureReadsTypedRecords) {
+    std::string error;
+    const std::vector<ParsedFunction> functions =
+        ulpgrad_json::read_json(std::string(ULPGRAD_SOURCE_DIR) +
+                                    "/tests/data/exact-bounds.json",
+                                &error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* predicate = find(functions, "predicate");
+    const ParsedFunction* rounded = find(functions, "rounded");
+    ASSERT_NE(predicate, nullptr);
+    ASSERT_NE(rounded, nullptr);
+    EXPECT_EQ(predicate->output_type, "bool");
+    EXPECT_EQ(rounded->output_type, "int64");
+    EXPECT_EQ(predicate->points, 10);
+    EXPECT_EQ(predicate->mismatches, 1);
+    EXPECT_EQ(predicate->buckets[0].mismatches, 1);
+    EXPECT_EQ(rounded->points, 20);
+    EXPECT_EQ(rounded->mismatches, 3);
+    ASSERT_EQ(rounded->buckets.size(), 2u);
+    EXPECT_EQ(rounded->buckets[0].range, "[0, 1)");
+    EXPECT_EQ(rounded->buckets[0].points, 10);
+    EXPECT_EQ(rounded->buckets[0].mismatches, 1);
+    EXPECT_EQ(rounded->buckets[1].range, "[1, 2)");
+    EXPECT_EQ(rounded->buckets[1].points, 10);
+    EXPECT_EQ(rounded->buckets[1].mismatches, 2);
+
+    std::string bad_error;
+    const std::vector<ParsedFunction> bad =
+        ulpgrad_json::read_json(std::string(ULPGRAD_SOURCE_DIR) +
+                                    "/tests/data/exact-bounds-wrong-bucket.json",
+                                &bad_error);
+    EXPECT_NE(bad_error.find("mismatches"), std::string::npos) << bad_error;
+}
+
+TEST(TableFreshness, ExactMeasurementMergeKeepsTheWorstMismatches) {
+    std::string error;
+    std::vector<ParsedFunction> base =
+        ulpgrad_json::read_json(std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/exact-bounds.json",
+                                &error);
+    ASSERT_TRUE(error.empty()) << error;
+    std::vector<ParsedFunction> other = base;
+    ParsedFunction* rounded = nullptr;
+    for (ParsedFunction& function : other) {
+        if (function.name == "rounded") {
+            rounded = &function;
+        }
+    }
+    ASSERT_NE(rounded, nullptr);
+    rounded->mismatches = 5;
+    rounded->buckets[0].mismatches = 0;
+    rounded->buckets[1].mismatches = 4;
+    ASSERT_TRUE(ulpgrad_json::merge_into(&base, other, "other.json", &error)) << error;
+    const ParsedFunction* merged = find(base, "rounded");
+    ASSERT_NE(merged, nullptr);
+    EXPECT_EQ(merged->mismatches, 5);
+    EXPECT_EQ(merged->buckets[0].mismatches, 1);
+    EXPECT_EQ(merged->buckets[1].mismatches, 4);
+
+    // The reverse direction: a worse canonical record is not lowered by the other one.
+    std::vector<ParsedFunction> canonical =
+        ulpgrad_json::read_json(std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/exact-bounds.json",
+                                &error);
+    ASSERT_TRUE(error.empty()) << error;
+    std::vector<ParsedFunction> lower = canonical;
+    ParsedFunction* lower_rounded = nullptr;
+    for (ParsedFunction& function : lower) {
+        if (function.name == "rounded") {
+            lower_rounded = &function;
+        }
+    }
+    ASSERT_NE(lower_rounded, nullptr);
+    lower_rounded->mismatches = 1;
+    lower_rounded->buckets[0].mismatches = 0;
+    lower_rounded->buckets[1].mismatches = 0;
+    ASSERT_TRUE(ulpgrad_json::merge_into(&canonical, lower, "lower.json", &error)) << error;
+    const ParsedFunction* kept = find(canonical, "rounded");
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(kept->mismatches, 3);
+    EXPECT_EQ(kept->buckets[0].mismatches, 1);
+    EXPECT_EQ(kept->buckets[1].mismatches, 2);
+}
+
+TEST(TableFreshness, ExactMeasurementMergeRefusesAMismatchedOutputType) {
+    std::string error;
+    std::vector<ParsedFunction> base =
+        ulpgrad_json::read_json(std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/exact-bounds.json",
+                                &error);
+    ASSERT_TRUE(error.empty()) << error;
+    std::vector<ParsedFunction> other = base;
+    other[0].output_type = "int64";
+    EXPECT_FALSE(ulpgrad_json::merge_into(&base, other, "other.json", &error));
+    EXPECT_NE(error.find("output_type"), std::string::npos) << error;
+}
+
+TEST(TableFreshness, MeasurementFilesDeclareSchemaThree) {
+    // The declared table is generated from these files; a schema-2 file read by a
+    // schema-3 generator would silently lose the output type and fold an exact
+    // result into the ULP layout.
     const std::string directory = ULPGRAD_TEST_DATA_DIR;
     for (const char* name : kMeasurements) {
         const std::string path = directory + "/" + name;
@@ -223,7 +318,7 @@ TEST(TableFreshness, MeasurementFilesDeclareSchemaTwo) {
             if (line.find("\"schema\": ") == std::string::npos) {
                 continue;
             }
-            EXPECT_EQ(integer_after(line, "\"schema\": "), 2) << path;
+            EXPECT_EQ(integer_after(line, "\"schema\": "), 3) << path;
             found = true;
             break;
         }

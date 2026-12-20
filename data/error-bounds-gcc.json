@@ -1,7 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "generated_by": "tools/measure_bounds.cpp",
-  "date": "Dec 17 2026",
+  "date": "Dec 20 2026",
   "machine": {
     "os": "Linux",
     "arch": "x64",
@@ -12,6 +12,7 @@
     {
       "name": "acos",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -38,6 +39,7 @@
     {
       "name": "acosh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -64,6 +66,7 @@
     {
       "name": "asin",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -90,6 +93,7 @@
     {
       "name": "asinh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -116,6 +120,7 @@
     {
       "name": "atan",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -142,6 +147,7 @@
     {
       "name": "atan2",
       "output": 0,
+      "output_type": "binary32",
       "arity": 2,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -168,6 +174,7 @@
     {
       "name": "atanh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -194,6 +201,7 @@
     {
       "name": "cbrt",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -220,6 +228,7 @@
     {
       "name": "cos",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -246,6 +255,7 @@
     {
       "name": "cosh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -272,6 +282,7 @@
     {
       "name": "erf",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -298,6 +309,7 @@
     {
       "name": "erfc",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -324,6 +336,7 @@
     {
       "name": "exp",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -350,6 +363,7 @@
     {
       "name": "exp2",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -376,6 +390,7 @@
     {
       "name": "expm1",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -402,6 +417,7 @@
     {
       "name": "fma",
       "output": 0,
+      "output_type": "binary32",
       "arity": 3,
       "outputs": 1,
       "reference": "exact fractions.Fraction arithmetic from the float32 inputs, direct round-to-nearest-even to float32",
@@ -428,6 +444,7 @@
     {
       "name": "fmod",
       "output": 0,
+      "output_type": "binary32",
       "arity": 2,
       "outputs": 1,
       "reference": "exact fractions.Fraction arithmetic from the float32 inputs, direct round-to-nearest-even to float32",
@@ -454,6 +471,7 @@
     {
       "name": "gelu_tanh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -480,6 +498,7 @@
     {
       "name": "hypot",
       "output": 0,
+      "output_type": "binary32",
       "arity": 2,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -506,6 +525,7 @@
     {
       "name": "log",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -532,6 +552,7 @@
     {
       "name": "log10",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -558,6 +579,7 @@
     {
       "name": "log1p",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -584,6 +606,7 @@
     {
       "name": "log2",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -610,6 +633,7 @@
     {
       "name": "pow",
       "output": 0,
+      "output_type": "binary32",
       "arity": 2,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -636,6 +660,7 @@
     {
       "name": "remainder",
       "output": 0,
+      "output_type": "binary32",
       "arity": 2,
       "outputs": 1,
       "reference": "exact fractions.Fraction arithmetic from the float32 inputs, nearest-even integer quotient, direct round-to-nearest-even to float32",
@@ -662,6 +687,7 @@
     {
       "name": "rsqrt",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -688,6 +714,7 @@
     {
       "name": "sigmoid",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -714,6 +741,7 @@
     {
       "name": "silu",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -740,6 +768,7 @@
     {
       "name": "sin",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -766,6 +795,7 @@
     {
       "name": "sincos",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 2,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -792,6 +822,7 @@
     {
       "name": "sincos",
       "output": 1,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 2,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -818,6 +849,7 @@
     {
       "name": "sinh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -844,6 +876,7 @@
     {
       "name": "sqrt",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",
@@ -870,6 +903,7 @@
     {
       "name": "tan",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32",
@@ -896,6 +930,7 @@
     {
       "name": "tanh",
       "output": 0,
+      "output_type": "binary32",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 40 decimal digits, direct round-to-nearest-even to float32",

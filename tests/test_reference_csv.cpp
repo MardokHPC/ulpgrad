@@ -731,3 +731,52 @@ TEST(Measurement, BucketsByTheLargestArgument) {
         EXPECT_EQ(output.buckets[bucket].points, 0) << "bucket " << bucket;
     }
 }
+
+TEST(Measurement, ReadsBoolAndInt64OutputsRawAndCountsMismatches) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: service\n"
+        "# arity: 1\n"
+        "# outputs: 2\n"
+        "# output_types: bool,int64\n"
+        "# points: 2\n"
+        "# columns: input1_bits_hex,output1_bool_hex,output2_int64_hex\n"
+        "3f800000,0,000000003f800000\n"
+        "bf800000,1,ffffffffbf800000\n";
+    ulpgrad_reference::File file;
+    ASSERT_TRUE(parse_text(text, &file));
+
+    ulpgrad_measure::Result result;
+    ASSERT_TRUE(ulpgrad_measure::measure(
+        file, nullptr,
+        [](const float* in, std::uint64_t* out) {
+            const std::uint32_t bits = ulpgrad::detail::float_to_bit_pattern(in[0]);
+            const bool negative = (bits & 0x80000000u) != 0u;
+            out[0] = negative ? 1u : 0u;
+            out[1] = (negative ? 0xFFFFFFFF00000000ull : 0ull) | bits;
+        },
+        &result));
+    EXPECT_EQ(result.points, 2);
+    for (int o = 0; o < 2; ++o) {
+        EXPECT_EQ(result.output[o].mismatches, 0) << "output " << o;
+        EXPECT_EQ(result.output[o].measured, 0) << "output " << o;
+        EXPECT_EQ(bucket_points(result.output[o]), 2) << "output " << o;
+    }
+
+    ulpgrad_measure::Result damaged;
+    ASSERT_TRUE(ulpgrad_measure::measure(
+        file, nullptr,
+        [](const float* in, std::uint64_t* out) {
+            const std::uint32_t bits = ulpgrad::detail::float_to_bit_pattern(in[0]);
+            const bool negative = (bits & 0x80000000u) != 0u;
+            out[0] = negative ? 0u : 1u;
+            out[1] = (negative ? 0xFFFFFFFF00000000ull : 0ull) | bits;
+        },
+        &damaged));
+    EXPECT_EQ(damaged.output[0].mismatches, 2);
+    EXPECT_EQ(damaged.output[1].mismatches, 0);
+
+    ulpgrad_measure::Result missing;
+    EXPECT_FALSE(ulpgrad_measure::measure(file, nullptr, nullptr, &missing));
+    EXPECT_FALSE(ulpgrad_measure::measure(file, nullptr, &missing));
+}

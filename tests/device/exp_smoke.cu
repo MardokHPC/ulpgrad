@@ -43,6 +43,7 @@
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
 
+#include <cstdint>
 #include <cstdio>
 
 namespace {
@@ -181,7 +182,8 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
     }
 }
 
-void launch(const float* x, float* y, int n, int arity) {
+void launch(const float* x, float* y, std::uint64_t* raw, int n, int arity) {
+    (void)raw;  // every shipped function here is binary32
     apply<<<(n + 255) / 256, 256>>>(x, y, n, arity);
 }
 

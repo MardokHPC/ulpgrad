@@ -7,7 +7,8 @@ rem
 rem   (no flag)      the golden parity and bound check: host against device,
 rem                  bit for bit, on every point of the committed CSV files;
 rem                  then harness_selfcheck, the same driver on a two-argument,
-rem                  two-output function, which is the path atan2 and sincos take.
+rem                  two-output function, a three-argument function and a typed
+rem                  bool/int64 fixture with its mutation control.
 rem   --ftz          ftz_check: the same headers compiled -ftz=false and
 rem                  -ftz=true in one process, compared bit for bit on the
 rem                  golden sample and on every float32 subnormal argument.
