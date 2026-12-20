@@ -15,7 +15,7 @@ Every function declares its maximum error in ULP. The bound lives in
 measurements in `data/error-bounds.json` and `data/error-bounds-gcc.json` against the golden
 reference in `data/reference/`, and the tests fail if code, measurement and table disagree.
 
-Status: **v0.7.0**. `float32` is the product; `ulpgrad::fp64::exp` and `ulpgrad::fp64::log`
+Status: **v0.8.0**. `float32` is the product; `ulpgrad::fp64::exp` and `ulpgrad::fp64::log`
 are a separate opt-in line on `double`.
 
 ## When to use it
@@ -115,7 +115,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.7.0)
+    GIT_TAG v0.8.0)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
