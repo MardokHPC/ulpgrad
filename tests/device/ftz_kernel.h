@@ -18,6 +18,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -126,6 +127,20 @@ __global__ void apply_copysign(const float* mag_in, const float* sgn_in, float* 
     }
 }
 
+__global__ void apply_min(const float* x_in, const float* y_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::min(x_in[i], y_in[i]);
+    }
+}
+
+__global__ void apply_max(const float* x_in, const float* y_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        out[i] = ulpgrad::max(x_in[i], y_in[i]);
+    }
+}
+
 __global__ void apply_typed(const float* x, std::uint64_t* out, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
@@ -179,6 +194,14 @@ void FTZ_RUN_FMA(const float* x_in, const float* y_in, const float* z_in, float*
 
 void FTZ_RUN_COPYSIGN(const float* mag_in, const float* sgn_in, float* out, int n) {
     apply_copysign<<<(n + 255) / 256, 256>>>(mag_in, sgn_in, out, n);
+}
+
+void FTZ_RUN_MIN(const float* x_in, const float* y_in, float* out, int n) {
+    apply_min<<<(n + 255) / 256, 256>>>(x_in, y_in, out, n);
+}
+
+void FTZ_RUN_MAX(const float* x_in, const float* y_in, float* out, int n) {
+    apply_max<<<(n + 255) / 256, 256>>>(x_in, y_in, out, n);
 }
 
 void FTZ_RUN_TYPED(const float* x, std::uint64_t* out, int n) {

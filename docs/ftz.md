@@ -362,6 +362,23 @@ works on the exponent and significand bits (no operation can flush a subnormal),
 checks are shifts and comparisons before returning the type's minimum. No mismatch on the golden
 sample, the subnormal sweep or any pair block.
 
+## M14 L3: min, max
+
+The check covers forty-seven functions and forty-eight outputs since M14 L3. `min` and `max` join
+the two-argument blocks, which are eight now (`atan2`, `hypot`, `pow`, `fmod`, `remainder`,
+`copysign`, `min`, `max`), each with its own 201,326,592-point subnormal companion sweep. On Windows
+(MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching
+points between `-ftz=false` and `-ftz=true` on the union of the thirty-three one-argument arithmetic
+golden files — 301,695 points — and 0 on each of the 16,777,216 subnormal arguments of the unary
+sweep; the six older pair blocks and the `fma` reduced grid remain 0; `min` and `max` add 11,863
+golden pairs each and 201,326,592 companion pairs each (every subnormal in either position, six
+companions each) with 0 mismatches; the five typed outputs are unchanged with 0 mismatches; 0
+host/device differences; every `max_ulp` within the declared bound under the flag — `min` and `max`
+0 ULP. Both functions compare and select on the bit patterns: NaN selection (one NaN yields the
+other operand, both NaN the first argument), signed zeros and the order of subnormals and
+infinities depend only on bits and no fp32 operation can flush them. No mismatch on the golden
+sample, the subnormal sweep or any pair block.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -568,7 +585,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 441,437 points; the sweep
+- **The sample, not the domain.** The golden sample is 465,163 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.

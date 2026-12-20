@@ -7,6 +7,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -86,6 +87,8 @@ static_assert(noexcept(ulpgrad::trunc(1.0f)), "trunc cannot fail, so it cannot t
 static_assert(noexcept(ulpgrad::round(1.0f)), "round cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::lround(1.0f)), "lround cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::llround(1.0f)), "llround cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::min(1.0f, 1.0f)), "min cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::max(1.0f, 1.0f)), "max cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -105,9 +108,9 @@ void expect_bits(float actual, std::uint32_t expected) {
 // SpecialCases
 // ----------------------------------------------------------------------------- //
 
-TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
-    // A NaN argument is returned unchanged, bit for bit: sign, quiet/signalling
-    // bit and payload all survive, which is more than "the result is a NaN".
+TEST(SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
+    // A NaN argument keeps its payload on unary functions and min/max select the
+    // other operand; both are stronger than "the result is a NaN".
     const std::uint32_t patterns[] = {
         0x7FC00000u,  // quiet NaN, zero payload
         0x7FC00001u,  // quiet NaN, non-zero payload
@@ -162,6 +165,10 @@ TEST(SpecialCases, NanReturnsItsOwnPayloadFromBothFunctions) {
         expect_bits(ulpgrad::floor(from_bits(bits)), bits);
         expect_bits(ulpgrad::trunc(from_bits(bits)), bits);
         expect_bits(ulpgrad::round(from_bits(bits)), bits);
+        expect_bits(ulpgrad::min(from_bits(bits), from_bits(kOne)), kOne);
+        expect_bits(ulpgrad::min(from_bits(kOne), from_bits(bits)), kOne);
+        expect_bits(ulpgrad::max(from_bits(bits), from_bits(kOne)), kOne);
+        expect_bits(ulpgrad::max(from_bits(kOne), from_bits(bits)), kOne);
     }
 }
 

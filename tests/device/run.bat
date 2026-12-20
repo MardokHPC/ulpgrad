@@ -70,7 +70,7 @@ if not "%RC%"=="0" (
 )
 
 rem The fp64 line is a separate translation unit: two binary64 functions cost the
-rem device more registers than the forty-five float32 ones, and they are opt-in.
+rem device more registers than the forty-seven float32 ones, and they are opt-in.
 "%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_smoke.exe fp64_smoke.cu
 if errorlevel 1 exit /b 1
 

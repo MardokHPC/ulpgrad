@@ -33,6 +33,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -376,6 +377,26 @@ struct Llround::Op<ulpgrad::alpaka::MathImpl, float>
     ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> long long
     {
         return ulpgrad::llround(x);
+    }
+};
+
+template<>
+struct Min::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& a,
+                               float const& b) const noexcept -> float
+    {
+        return ulpgrad::min(a, b);
+    }
+};
+
+template<>
+struct Max::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& a,
+                               float const& b) const noexcept -> float
+    {
+        return ulpgrad::max(a, b);
     }
 };
 

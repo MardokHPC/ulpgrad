@@ -41,13 +41,13 @@ reaches 2^128. 40 digits are about 133 bits, which would make the reference itse
 the thing being measured; those files are written at 70 digits (about 232 bits),
 and a sum of two squares is exact there before it is rooted.
 
-``hypot`` is also the one function whose special cases break the payload-first
-rule of ``reference_row``: IEEE 754-2019 9.2 makes ``hypot(+-inf, NaN)`` an
-infinity, so its entry in ``FUNCTIONS`` carries a sixth field and the reference
-decides the infinity before the NaN. ``pow`` is the second: its 9.2.1 table makes
-``pow(x, +-0)``, ``pow(1, y)`` and ``pow(-1, +-inf)`` equal to one even with a
-NaN in the other position, so its entry carries a special-case callback that runs
-before the generic payload shortcut.
+``hypot`` breaks the payload-first rule of ``reference_row``: IEEE 754-2019 9.2
+makes ``hypot(+-inf, NaN)`` an infinity, so its entry in ``FUNCTIONS`` carries a
+sixth field and the reference decides the infinity before the NaN. ``pow``,
+``min`` and ``max`` carry a special-case callback instead: ``pow`` applies its
+9.2.1 table (``pow(x, +-0)``, ``pow(1, y)`` and ``pow(-1, +-inf)`` equal to one)
+and ``min``/``max`` select one operand when the other is a NaN, both before the
+generic payload shortcut.
 
 The sample is stratified so that the bucket table in ``data/error-bounds.json``
 can fail in the ranges where it is cheapest to fail:
@@ -468,6 +468,32 @@ def llround_special_bits(bits_list, rounding):
     return None
 
 
+def ref_min(x, y):
+    """std::fmin: one NaN -> other operand (the hook handles NaN bits), min(+-0) = -0."""
+    if x == 0.0 and y == 0.0:
+        return -0.0 if (math.copysign(1.0, x) < 0.0 or math.copysign(1.0, y) < 0.0) else 0.0
+    return x if x < y else y
+
+
+def ref_max(x, y):
+    """std::fmax: one NaN -> other operand (the hook handles NaN bits), max(+-0) = +0."""
+    if x == 0.0 and y == 0.0:
+        return -0.0 if (math.copysign(1.0, x) < 0.0 and math.copysign(1.0, y) < 0.0) else 0.0
+    return x if x > y else y
+
+
+def minmax_special_bits(bits_list, rounding):
+    """IEEE special table for min/max: NaN selection on the bit patterns."""
+    x = int(bits_list[0])
+    y = int(bits_list[1])
+    x_nan = (x & 0x7F800000) == 0x7F800000 and (x & 0x007FFFFF) != 0
+    y_nan = (y & 0x7F800000) == 0x7F800000 and (y & 0x007FFFFF) != 0
+    if x_nan:
+        return [x if y_nan else y]
+    if y_nan:
+        return [x]
+    return None
+
 
 # --------------------------------------------------------------------------- #
 # samples
@@ -615,10 +641,10 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precisi
     for a NaN the header is not allowed to return. With the flag the reference
     function decides, and it decides an infinity first.
 
-    `special` is the hook `pow` needs for its 9.2.1 table: a callable taking the
-    raw bit patterns and returning result patterns when a special case applies
-    (including the three rules that return one before NaN propagation), or None
-    to fall through to the numeric reference.
+    `special` is the hook `pow`, `min` and `max` need: a callable taking the raw
+    bit patterns and returning result patterns when a special case applies
+    (including the rules that return one before NaN propagation), or None to fall
+    through to the numeric reference.
 
     `precision` selects the word size of both the arguments and the results; the
     fp64 line is 64 and nothing about the float32 path changes.
@@ -2881,6 +2907,47 @@ def llround_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     return rounding_sample(seed, uniform_dense, uniform_wide, subnormal_points)
 
 
+def minmax_borders():
+    """Adjacent and strided pairs across the rounding ladder: all bucket edges."""
+    base = rounding_borders()
+    n = base.size
+    out = []
+    for i in range(n):
+        out.append((int(base[i]), int(base[(i + 1) % n])))
+        out.append((int(base[i]), int(base[(i * 37 + 11) % n])))
+    return np.array(out, dtype=np.uint32)
+
+
+def minmax_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Pairs for std::fmin/fmax semantics: both signs, zeros, NaN pairs, all buckets."""
+    x_dense = uniform_bits(uniform_dense, seed, -100.0, 100.0)
+    y_dense = uniform_bits(uniform_dense, seed ^ 0xA5A5A5A5, -100.0, 100.0)
+    x_wide = uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -1e30, 1e30)
+    y_wide = uniform_bits(uniform_wide, seed ^ 0x7E57C0DE, -1e30, 1e30)
+    sub = subnormal_bits(subnormal_points, seed ^ 0x51ED270B)
+    cycle = np.array([0x00000000, 0x80000000, 0x3F800000, 0xBF800000,
+                      0x3F000000, 0xBF000000, 0x7F800000, 0xFF800000,
+                      0x00000001, 0x80000001], dtype=np.uint32)
+    sub_pairs = np.stack([sub, cycle[np.arange(sub.size) % cycle.size]], axis=1)
+    specials = np.array([
+        0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007FFFFF, 0x807FFFFF,
+        0x00800000, 0x80800000, 0x3F000000, 0xBF000000, 0x3F800000, 0xBF800000,
+        0x40000000, 0xC0000000, 0x40800000, 0xC0800000, 0x41000000, 0xC1000000,
+        0x41800000, 0xC1800000, 0x42000000, 0xC2000000, 0x427C0000, 0xC27C0000,
+        0x42800000, 0xC2800000, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000,
+        0x7FC00000, 0x7FC00001, 0x7F800001, 0xFFC00000, 0xFFA12345,
+    ], dtype=np.uint32)
+    special_pairs = np.stack([np.repeat(specials, specials.size),
+                              np.tile(specials, specials.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', np.stack([x_dense, y_dense], axis=1)),
+        ('wide', np.stack([x_wide, y_wide], axis=1)),
+        ('borders', minmax_borders()),
+        ('subnormal', sub_pairs),
+        ('specials', special_pairs),
+    ]
+
+
 FUNCTIONS = {
     'acosh': (ref_acosh, acosh_sample, 1, 1, HYPERBOLIC_DPS),
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -2927,6 +2994,8 @@ FUNCTIONS = {
     'round': (ref_round, rounding_sample, 1, 1, 40),
     'lround': (ref_lround, lround_sample, 1, 1, 40),
     'llround': (ref_llround, llround_sample, 1, 1, 40, llround_special_bits),
+    'min': (ref_min, minmax_sample, 2, 1, 40, minmax_special_bits),
+    'max': (ref_max, minmax_sample, 2, 1, 40, minmax_special_bits),
 }
 
 # The result type of each output, per function; a missing entry is all binary32
@@ -2968,6 +3037,8 @@ EXACT_REFERENCE_NOTES = {
     'round': 'bit-level exact rounding halfway away from zero on the binary32 pattern, signed zero kept',
     'lround': 'exact Fraction(x) rounded halfway away from zero, common range [-2^31, 2^31)',
     'llround': 'exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN',
+    'min': 'exact bit-level fmin selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, min(+-0) = -0',
+    'max': 'exact bit-level fmax selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, max(+-0) = +0',
 }
 
 

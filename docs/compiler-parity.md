@@ -11,7 +11,7 @@ that the answer depends on.
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
 M7, M8, M9, M10, M12, M13 and M14 sections at the end carry the same two pairs to
-forty-five float32 functions and 441,437 points, and the fp64 line to its own
+forty-seven float32 functions and 465,163 points, and the fp64 line to its own
 two files and 54,202.
 
 | host | device | result |
@@ -446,9 +446,27 @@ and `llround` round halfway away from zero, signed zeros are kept, and out-of-ra
 NaN returns the minimum of the return type (`LONG_MIN` on a 32-bit `long`, `LLONG_MIN`).
 The `-ftz=true` side is in [`ftz.md`](ftz.md).
 
+## M14 L3: min, max
+
+The third tranche of M14 adds two bit-level selection functions, so the sample is forty-seven golden
+files and 465,163 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 465,163 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 465,163 points |
+
+The harness prints 14,302,926 parity comparisons and 432,228 bound comparisons (424,468 by ULP,
+7,760 bit for bit) plus 42,463 exact comparisons on this tree, zero mismatches on either question;
+the committed measurements agree per record again, with `min` and `max` 0 ULP on both compilers
+(100 % exactly rounded, 11,538 measured points each, 325 NaN inputs each checked bit for bit).
+`include/ulpgrad/minmax.h` does no fp32 arithmetic and has no free product: both compare and
+select on the bit patterns (one NaN yields the other operand, both NaN the first argument's bits,
+signed zeros pick `-0` for `min` and `+0` for `max`). The `-ftz=true` side is in [`ftz.md`](ftz.md).
+
 ## What this does not prove
 
-- **The sample, not the domain.** 441,437 points are a sample of `float32`, not
+- **The sample, not the domain.** 465,163 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself. The
   fp64 row is 54,202 points of its own files: it says nothing about the float32
@@ -463,8 +481,8 @@ The `-ftz=true` side is in [`ftz.md`](ftz.md).
   numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
   this table does not apply to it: that is the separate measurement in
   [`ftz.md`](ftz.md), where the same functions agree bit for bit under both
-  flags on this sample and on every subnormal argument (forty-five functions
-  since M14 L2).
+  flags on this sample and on every subnormal argument (forty-seven functions
+  since M14 L3).
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
   not promised the number in `tables.h`, and the way to change that is to commit

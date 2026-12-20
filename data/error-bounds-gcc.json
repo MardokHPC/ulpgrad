@@ -1225,6 +1225,60 @@
         {"range": "[32, 64)", "points": 640, "mismatches": 0},
         {"range": "[64, inf)", "points": 2999, "mismatches": 0}
       ]
+    },
+    {
+      "name": "min",
+      "output": 0,
+      "output_type": "binary32",
+      "arity": 2,
+      "outputs": 1,
+      "reference": "exact bit-level fmin selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, min(+-0) = -0",
+      "seed": "0x5EED0003",
+      "points": 11863,
+      "measured_points": 11538,
+      "nan_inputs": 325,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000 0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 742, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 187, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 124, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 195, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 393, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 903, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 2643, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 6351, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"}
+      ]
+    },
+    {
+      "name": "max",
+      "output": 0,
+      "output_type": "binary32",
+      "arity": 2,
+      "outputs": 1,
+      "reference": "exact bit-level fmax selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, max(+-0) = +0",
+      "seed": "0x5EED0003",
+      "points": 11863,
+      "measured_points": 11538,
+      "nan_inputs": 325,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000 0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 742, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 187, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 124, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 195, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 393, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 903, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 2643, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 6351, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"}
+      ]
     }
   ]
 }

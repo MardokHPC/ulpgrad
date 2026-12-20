@@ -12,6 +12,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -25,7 +26,7 @@
 #include <ulpgrad/trig.h>
 
 float all_of_them(float x, float y) {
-    // float32: forty-five functions, every header compiles for host and device
+    // float32: forty-seven functions, every header compiles for host and device
     float ex   = ulpgrad::exp(x);        // 1 ULP flat, and the same bound under -ftz=true
     float ex2  = ulpgrad::exp2(x);       // the binary one: the reduction is exact, so less work
     float exm1 = ulpgrad::expm1(x);      // e^x - 1 without cancellation: 1e-30 comes back exact
@@ -72,6 +73,8 @@ float all_of_them(float x, float y) {
     float rn   = ulpgrad::round(x);      // halfway away from zero
     long  lr   = ulpgrad::lround(x);     // exact in range, LONG_MIN outside/NaN/inf
     long long llr = ulpgrad::llround(x); // exact in range, LLONG_MIN outside/NaN/inf
+    float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
+    float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
     // float64, opt-in: two functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
@@ -82,11 +85,11 @@ float all_of_them(float x, float y) {
            ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
            pw + fm + rm + fm2 + ab + csg + static_cast<float>(inan) + static_cast<float>(iinf) +
            static_cast<float>(ifin) + cl + fl + tc + rn + static_cast<float>(lr) +
-           static_cast<float>(llr) + static_cast<float>(dex) + static_cast<float>(dlg);
+           static_cast<float>(llr) + mn + mx + static_cast<float>(dex) + static_cast<float>(dlg);
 }
 
 int main() {
-    std::printf("sum of the forty-eight results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the fifty results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

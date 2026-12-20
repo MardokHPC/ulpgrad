@@ -43,6 +43,7 @@
 #include "ulpgrad/inverse_hyperbolic.h"
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
+#include "ulpgrad/minmax.h"
 #include "ulpgrad/pow.h"
 #include "ulpgrad/predicates.h"
 #include "ulpgrad/remainder.h"
@@ -143,6 +144,8 @@ constexpr struct {
          out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(in[0])));
      },
      "int64"},
+    {"min", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::min(in[0], in[1]); }},
+    {"max", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::max(in[0], in[1]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

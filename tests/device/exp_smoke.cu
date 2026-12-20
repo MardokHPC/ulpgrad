@@ -33,6 +33,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -161,6 +162,12 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
          out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(in[0])));
      },
      {ulpgrad_reference::OutputType::kInt64, ulpgrad_reference::OutputType::kInt64}},
+    {"min", 2, 1,
+     [](const float* in, float* out) { out[0] = ulpgrad::min(in[0], in[1]); },
+     {ulpgrad::min_max_ulp, 0}},
+    {"max", 2, 1,
+     [](const float* in, float* out) { out[0] = ulpgrad::max(in[0], in[1]); },
+     {ulpgrad::max_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -223,6 +230,8 @@ __global__ void apply(const float* x, float* y, std::uint64_t* raw, int n, int a
             y[(31 * kSlotOutputs + 0) * n + i] = ulpgrad::fmod(x[i], x[1 * n + i]);
             y[(32 * kSlotOutputs + 0) * n + i] = ulpgrad::remainder(x[i], x[1 * n + i]);
             y[(35 * kSlotOutputs + 0) * n + i] = ulpgrad::copysign(x[i], x[1 * n + i]);
+            y[(45 * kSlotOutputs + 0) * n + i] = ulpgrad::min(x[i], x[1 * n + i]);
+            y[(46 * kSlotOutputs + 0) * n + i] = ulpgrad::max(x[i], x[1 * n + i]);
         } else {
             y[(33 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fma(x[i], x[1 * n + i], x[2 * n + i]);

@@ -117,6 +117,7 @@ SUITES = [
     'tests/test_sign.cpp',
     'tests/test_predicates.cpp',
     'tests/test_rounding.cpp',
+    'tests/test_minmax.cpp',
     'tests/test_fma.cpp',
     'tests/test_gelu.cpp',
     'tests/test_special_cases.cpp',
@@ -587,7 +588,10 @@ def emit_markdown(data, docs, path, fp64=None):
                  'and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, '
                  'direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` '
                  'and `round` use exact bit-level integer rounding on the float32 pattern, signed '
-                 'zero kept; `abs`, `copysign` and the three predicates use bit-level references on '
+                 'zero kept; `min` and `max` use exact bit-level `std::fmin`/`std::fmax` selection '
+                 'on the float32 pair (one NaN yields the other operand, both NaN the first '
+                 'argument bits, signed zeros pick -0 for min and +0 for max); `abs`, `copysign` '
+                 'and the three predicates use bit-level references on '
                  'the float32 pattern (sign clear, magnitude of the first argument with the sign of '
                  'the second, IEEE-754 exponent/fraction classification), no arithmetic |')
     lines.append('| the runs being measured | `tools/measure_bounds.cpp`, this build |')
