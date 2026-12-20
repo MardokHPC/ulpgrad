@@ -16,10 +16,10 @@ runs the binaries, on hardware this machine does not have. The measurements in t
 section are from the thirty-four-function tree at `a76285a`; the compile matrices are from the
 twenty-function tree at `21c60d9`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
 M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`),
-M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`) and M14 L2 (`ceil`,
-`floor`, `trunc`, `round`, `lround`, `llround`). The current device checks cover forty-five
-functions, 441,437 golden points, 13,943,496 parity comparisons and 450,965 bound comparisons; the
-parity count is in `docs/compiler-parity.md`, the other two also in `README.md`.
+M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2 (`ceil`,
+`floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
+cover forty-seven functions, 465,163 golden points, 14,302,926 parity comparisons and 474,691 bound
+comparisons; the parity count is in `docs/compiler-parity.md`, the other two also in `README.md`.
 
 ## Machine and toolchains
 
@@ -284,9 +284,9 @@ Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries 35 after the six functor
-  specializations added for M14 L2 (33 wired functors plus 2 ADL probes), and the current
-  CPU/CUDA run answers 8/8 on all 35. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
+  of this run there were four counters; the example now carries 37 after the functor
+  specializations added for M14 L1, L2 and L3 (35 wired functors plus 2 ADL probes), and the
+  current CPU/CUDA run answers 8/8 on all 37. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
   answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
   across the three. Wall under 0.01 s.
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target

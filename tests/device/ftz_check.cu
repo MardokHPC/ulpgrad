@@ -15,8 +15,8 @@
 // columns are counts, not a partition. The 33 one-argument arithmetic functions
 // run on the union of the golden inputs, exactly as exp_smoke.cu does; the five
 // typed outputs (three predicates and lround/llround) run on their own files;
-// atan2, hypot, pow, fmod, remainder and copysign run on their own two-argument
-// blocks below, because the union sample carries one argument. The bound is checked only against the file that
+// atan2, hypot, pow, fmod, remainder, copysign, min and max run on their own
+// two-argument blocks below, because the union sample carries one argument. The bound is checked only against the file that
 // belongs to the function, once per output, because `sincos` is a claim about two
 // numbers and one combined row would hide half of it. Then every subnormal argument
 // is tried, both signs, because the golden sample holds hundreds, not all 16.7
@@ -38,6 +38,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -76,6 +77,10 @@ void run_ftz_off_fma(const float* x_in, const float* y_in, const float* z_in, fl
 void run_ftz_on_fma(const float* x_in, const float* y_in, const float* z_in, float* out, int n);
 void run_ftz_off_copysign(const float* mag_in, const float* sgn_in, float* out, int n);
 void run_ftz_on_copysign(const float* mag_in, const float* sgn_in, float* out, int n);
+void run_ftz_off_min(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_on_min(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_off_max(const float* x_in, const float* y_in, float* out, int n);
+void run_ftz_on_max(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_off_typed(const float* x, std::uint64_t* out, int n);
 void run_ftz_on_typed(const float* x, std::uint64_t* out, int n);
 
@@ -1249,6 +1254,12 @@ int main(int argc, char** argv) {
     const bool copysign_ok = check_pair(
         directory, {"copysign", ulpgrad::copysign_max_ulp, &ulpgrad::copysign,
                     &run_ftz_off_copysign, &run_ftz_on_copysign});
+    const bool min_ok = check_pair(
+        directory, {"min", ulpgrad::min_max_ulp, &ulpgrad::min,
+                    &run_ftz_off_min, &run_ftz_on_min});
+    const bool max_ok = check_pair(
+        directory, {"max", ulpgrad::max_max_ulp, &ulpgrad::max,
+                    &run_ftz_off_max, &run_ftz_on_max});
     const bool fma_ok = check_fma(directory, "fma", ulpgrad::fma_max_ulp, &ulpgrad::fma,
                                   &run_ftz_off_fma, &run_ftz_on_fma);
 
@@ -1279,16 +1290,18 @@ int main(int argc, char** argv) {
 
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
                 "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s, "
-                "fma %s, copysign %s, typed %s (golden %lld, sweep %llu)\n",
+                "fma %s, copysign %s, min %s, max %s, typed %s (golden %lld, sweep %llu)\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
                 atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL",
                 fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL", fma_ok ? "ok" : "FAIL",
-                copysign_ok ? "ok" : "FAIL", typed_ok ? "ok" : "FAIL", typed_golden_mismatches,
+                copysign_ok ? "ok" : "FAIL", min_ok ? "ok" : "FAIL", max_ok ? "ok" : "FAIL",
+                typed_ok ? "ok" : "FAIL", typed_golden_mismatches,
                 static_cast<unsigned long long>(typed_sweep_mismatch));
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
                       total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok && fmod_ok &&
-                      remainder_ok && fma_ok && copysign_ok && typed_ok && typed_golden_host == 0 &&
-                      typed_golden_bound == 0 && typed_sweep_mismatch == 0;
+                      remainder_ok && fma_ok && copysign_ok && min_ok && max_ok && typed_ok &&
+                      typed_golden_host == 0 && typed_golden_bound == 0 &&
+                      typed_sweep_mismatch == 0;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

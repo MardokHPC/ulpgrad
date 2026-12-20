@@ -7,8 +7,8 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also checks the wired adapter specializations (33 float functors, from
-// Exp and Log through Llround) against the direct call inside the kernel, and
+// It also checks the wired adapter specializations (35 float functors, from
+// Exp and Log through Max) against the direct call inside the kernel, and
 // runs an ADL probe: a class-typed argument whose exp/log live in its own
 // namespace. That is the one customization alpaka::math offers through the
 // functor, and it is why a float argument cannot be redirected there.
@@ -20,6 +20,7 @@
 #include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
 #include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
@@ -95,6 +96,8 @@ constexpr std::uint64_t kTruncOpAgrees = 1ull << 31;
 constexpr std::uint64_t kRoundOpAgrees = 1ull << 32;
 constexpr std::uint64_t kLroundOpAgrees = 1ull << 33;
 constexpr std::uint64_t kLlroundOpAgrees = 1ull << 34;
+constexpr std::uint64_t kMinOpAgrees = 1ull << 35;
+constexpr std::uint64_t kMaxOpAgrees = 1ull << 36;
 
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
@@ -269,6 +272,16 @@ struct ProbeKernel
             if(alpaka::math::internal::Llround::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x) ==
                ulpgrad::llround(x))
                 f |= kLlroundOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Min::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::min(x, y)))
+                f |= kMinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Max::Op<ulpgrad::alpaka::MathImpl, float, float>{}(
+                       mathImpl, x, y),
+                   ulpgrad::max(x, y)))
+                f |= kMaxOpAgrees;
             flags[i] = f;
         }
     }
@@ -439,6 +452,8 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kRoundOpAgrees, "Round::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::round"},
         {kLroundOpAgrees, "Lround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::lround"},
         {kLlroundOpAgrees, "Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::llround"},
+        {kMinOpAgrees, "Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::min"},
+        {kMaxOpAgrees, "Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::max"},
     };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;

@@ -133,7 +133,7 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
     // consumer of `ulpgrad/exp.h` compile binary64 code it never asked for.
     const std::string source = ULPGRAD_SOURCE_DIR;
     const char* headers[] = {"exp.h",  "fma.h",  "log.h",  "erf.h",  "gelu.h", "hyperbolic.h",
-                             "hypot.h", "inverse_hyperbolic.h", "pow.h", "predicates.h",
+                             "hypot.h", "inverse_hyperbolic.h", "minmax.h", "pow.h", "predicates.h",
                              "remainder.h", "roots.h", "rounding.h", "rsqrt.h", "sigmoid.h",
                              "sign.h", "silu.h", "tanh.h", "trig.h", "inverse_trig.h",
                              "detail/pow_coefficients.h"};

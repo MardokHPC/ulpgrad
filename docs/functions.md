@@ -335,6 +335,19 @@ by per-platform tests, while `llround`'s file includes out-of-range and NaN patt
 with 0 ULP for the four binary32 functions and 0 mismatches for the two int64 ones, on both
 compilers and on the device under both `-ftz` flags.
 
+## `min`, `max`
+
+Two bit-level selection functions in `include/ulpgrad/minmax.h`, both 0 ULP on their samples
+(100 % exactly rounded). The contract is `std::fmin`/`std::fmax`: with one NaN argument the
+other operand comes back, with two NaNs the first argument's bits come back, and `min(±0)` is
+`-0` while `max(±0)` is `+0` independently of argument order. Every other pair is ordered on
+the bits through `monotone_key`, so subnormals and infinities compare exactly as on the real
+line. The work is integer manipulation on the two patterns — no fp32 operation takes or
+produces a subnormal and `-ftz=true` has nothing to flush. The golden files have 11,863 points
+each (3,500 uniform, 2,500 wide, 4,138 borders, 500 subnormal and 1,225 special pairs), 11,538
+measured, 325 NaN inputs checked bit for bit, all eight buckets populated, on both compilers
+and on the device under both `-ftz` flags.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
@@ -346,7 +359,7 @@ just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add u
 near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
 1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
 just above one), `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP) and `cbrt` at `0xC0E65E66`
-(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder`, `fma`, `abs`, `copysign`, `ceil`, `floor`,
-`trunc` and `round` have no worst input because every measured point is exact; the three
-predicates and the two integer rounding functions have none either because every comparison is
-exact. No bucket grows with the argument.
+(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder`, `fma`, `abs`, `copysign`, `min`, `max`,
+`ceil`, `floor`, `trunc` and `round` have no worst input because every measured point is exact;
+the three predicates and the two integer rounding functions have none either because every
+comparison is exact. No bucket grows with the argument.

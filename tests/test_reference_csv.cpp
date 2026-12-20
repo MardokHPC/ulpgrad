@@ -8,7 +8,7 @@
 //
 // What is checked:
 //
-//   * every committed golden file (45) parses, with the arity, output count and
+//   * every committed golden file (47) parses, with the arity, output count and
 //     output types it says it has, and its declared point count matches its
 //     records;
 //   * the reader refuses the ways a file would lie: no schema line, an old schema
@@ -44,7 +44,7 @@ constexpr const char* kFunctions[] = {
     "log1p", "log2", "rsqrt", "sigmoid", "silu", "tanh",
 };
 
-// Every committed golden file, with the shape it must declare: 45 functions,
+// Every committed golden file, with the shape it must declare: 47 functions,
 // including the two- and three-argument files, the two-output sincos, the three
 // bool predicates and the two int64 rounding functions.
 struct GoldenShape {
@@ -67,13 +67,13 @@ constexpr GoldenShape kCommittedFiles[] = {
     {"log", 1, 1},       {"log10", 1, 1},    {"log1p", 1, 1},     {"log2", 1, 1},
     {"lround", 1, 1, ulpgrad_reference::OutputType::kInt64},
     {"llround", 1, 1, ulpgrad_reference::OutputType::kInt64},
-    {"pow", 2, 1},       {"remainder", 2, 1}, {"round", 1, 1},    {"rsqrt", 1, 1},
-    {"sigmoid", 1, 1},   {"silu", 1, 1},     {"sin", 1, 1},       {"sincos", 1, 2},
-    {"sinh", 1, 1},      {"sqrt", 1, 1},     {"tan", 1, 1},       {"tanh", 1, 1},
-    {"trunc", 1, 1},
+    {"max", 2, 1},       {"min", 2, 1},      {"pow", 2, 1},       {"remainder", 2, 1},
+    {"round", 1, 1},     {"rsqrt", 1, 1},    {"sigmoid", 1, 1},   {"silu", 1, 1},
+    {"sin", 1, 1},       {"sincos", 1, 2},   {"sinh", 1, 1},      {"sqrt", 1, 1},
+    {"tan", 1, 1},       {"tanh", 1, 1},     {"trunc", 1, 1},
 };
 
-static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 45,
+static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 47,
               "every committed golden file has a shape entry");
 
 std::string golden_path(const char* name) {

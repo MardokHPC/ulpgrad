@@ -7,8 +7,8 @@
   modal run tools/modal_device_check.py --confirm --only sm_100,sm_120 --timeout 600
   python tools/modal_device_check.py --dry-run --skip sm_120 --run-seconds 60
 
-Each container compiles exp_smoke (45 float32 functions, arity 1 to 3), harness_selfcheck
-(pair, triple and typed), fp64_smoke and ftz_check (golden sample, every float32 subnormal, six
+Each container compiles exp_smoke (47 float32 functions, arity 1 to 3), harness_selfcheck
+(pair, triple and typed), fp64_smoke and ftz_check (golden sample, every float32 subnormal, eight
 two-argument blocks, five typed outputs and the fma ternary grid) with
 `-arch=sm_XX -cudart=static`, runs them
 against data/reference and data/reference64 as tests/device/run.sh does, and prints the GPU,
