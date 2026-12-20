@@ -1,20 +1,22 @@
 // The golden reference format and the measurement built on it.
 //
 // M6 gave the harness the two numbers trig needs before trig exists: how many
-// arguments a point carries and how many results it has. Neither is exercised by
-// the 13 shipped functions, so the suites that own them are here rather than in
+// arguments a point carries and how many results it has; schema 4 adds the type
+// of each result. The fixtures and the refusal cases live here rather than in
 // tests/test_exp.cpp: a path only a future function would call is a path nobody
 // has run.
 //
 // What is checked:
 //
-//   * every committed golden file parses, with the arity and output count it says
-//     it has, and its declared point count matches its records -- the 13 functions
-//     keep arity 1 and one output;
-//   * the reader refuses the ways a file would lie: no schema line, an arity past
-//     the limit, a column list that disagrees with the counts, a record with the
-//     wrong number of fields, a point count that does not match, an unknown header
-//     field;
+//   * every committed golden file (34) parses, with the arity, output count and
+//     output types it says it has, and its declared point count matches its
+//     records;
+//   * the reader refuses the ways a file would lie: no schema line, an old schema
+//     number, an arity past the limit, a column list that disagrees with the
+//     counts or with the declared output types, a missing or unknown output type,
+//     a bool that is not 0 or 1, an int64 past 16 digits, a record with the wrong
+//     number of fields, a point count that does not match, an unknown or duplicate
+//     header field;
 //   * a two-argument, two-result file reads back in order (tests/data/pair.csv);
 //   * the measurement counts each output separately and sees one ULP of damage --
 //     the mutation control: without it, a measurement that returned zero for
@@ -35,12 +37,35 @@
 
 namespace {
 
-// The committed golden files, by stem. The same list tests/test_table_freshness.cpp
-// uses: one entry per shipped function.
+// The thirteen files of the FTZ sample, by stem: the same list
+// tests/test_table_freshness.cpp and tools/check_release.py use for 112,813.
 constexpr const char* kFunctions[] = {
     "erf", "erfc", "exp", "exp2", "expm1", "gelu_tanh", "log",
     "log1p", "log2", "rsqrt", "sigmoid", "silu", "tanh",
 };
+
+// Every committed golden file, with the shape it must declare: 34 functions,
+// including the two- and three-argument files and the two-output sincos.
+struct GoldenShape {
+    const char* name;
+    int arity;
+    int outputs;
+};
+
+constexpr GoldenShape kCommittedFiles[] = {
+    {"acos", 1, 1},     {"acosh", 1, 1},     {"asin", 1, 1},      {"asinh", 1, 1},
+    {"atan", 1, 1},     {"atan2", 2, 1},     {"atanh", 1, 1},     {"cbrt", 1, 1},
+    {"cos", 1, 1},      {"cosh", 1, 1},      {"erf", 1, 1},       {"erfc", 1, 1},
+    {"exp", 1, 1},      {"exp2", 1, 1},      {"expm1", 1, 1},     {"fma", 3, 1},
+    {"fmod", 2, 1},     {"gelu_tanh", 1, 1}, {"hypot", 2, 1},     {"log", 1, 1},
+    {"log10", 1, 1},    {"log1p", 1, 1},     {"log2", 1, 1},      {"pow", 2, 1},
+    {"remainder", 2, 1}, {"rsqrt", 1, 1},    {"sigmoid", 1, 1},   {"silu", 1, 1},
+    {"sin", 1, 1},      {"sincos", 1, 2},    {"sinh", 1, 1},      {"sqrt", 1, 1},
+    {"tan", 1, 1},      {"tanh", 1, 1},
+};
+
+static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 34,
+              "every committed golden file has a shape entry");
 
 std::string golden_path(const char* name) {
     return std::string(ULPGRAD_TEST_DATA_DIR) + "/reference/" + name + ".csv";
@@ -91,15 +116,19 @@ long long bucket_points(const ulpgrad_measure::OutputResult& output) {
 // ----------------------------------------------------------------------------- //
 
 TEST(ReferenceCsv, EveryCommittedGoldenFileParses) {
-    for (const char* name : kFunctions) {
-        const std::string path = golden_path(name);
+    for (const GoldenShape& shape : kCommittedFiles) {
+        const std::string path = golden_path(shape.name);
         ulpgrad_reference::File file;
         std::string error;
         ASSERT_TRUE(ulpgrad_reference::read(path, &file, &error)) << error;
-        EXPECT_EQ(file.schema, 2) << path;
-        EXPECT_EQ(file.function, name) << path;
-        EXPECT_EQ(file.arity, 1) << path << " is not a one-argument function";
-        EXPECT_EQ(file.outputs, 1) << path << " is not a one-result function";
+        EXPECT_EQ(file.schema, ulpgrad_reference::kSchema) << path;
+        EXPECT_EQ(file.function, shape.name) << path;
+        EXPECT_EQ(file.arity, shape.arity) << path;
+        EXPECT_EQ(file.outputs, shape.outputs) << path;
+        for (int o = 0; o < file.outputs; ++o) {
+            EXPECT_EQ(file.output_type(o), ulpgrad_reference::OutputType::kBinary32)
+                << path << " output " << o;
+        }
         EXPECT_EQ(static_cast<long long>(file.rows()), file.declared_points) << path;
         EXPECT_GT(file.rows(), 1000u) << path << ": a sample that small is not the measurement";
         EXPECT_FALSE(file.reference.empty()) << path << " says nothing about its arithmetic";
@@ -125,8 +154,8 @@ TEST(ReferenceCsv, TheThirteenFilesStillHold112813Points) {
 // ----------------------------------------------------------------------------- //
 
 TEST(ReferenceCsv, RefusesAFileWithoutTheSchemaLine) {
-    // Schema 1 had no arity and no outputs: reading it as schema 2 would take the
-    // second column of a two-argument file as its result.
+    // Schema 1 and 2 had no output_types: reading one as schema 4 would take a
+    // column for the wrong kind of result.
     const std::string text =
         "# generated by experiments/m3_fit/gen_golden.py\n"
         "# function: exp\n"
@@ -139,10 +168,11 @@ TEST(ReferenceCsv, RefusesAFileWithoutTheSchemaLine) {
 
 TEST(ReferenceCsv, RefusesAnArityPastTheLimit) {
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: quad\n"
         "# arity: 4\n"
         "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,input2_bits_hex,input3_bits_hex,input4_bits_hex,"
         "output1_bits_hex\n"
@@ -155,10 +185,11 @@ TEST(ReferenceCsv, RefusesColumnsThatDisagreeWithTheCounts) {
     // The column list is derived from arity and outputs; a file that keeps the old
     // one is a file written against the old schema.
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: exp\n"
         "# arity: 1\n"
         "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# points: 1\n"
         "# columns: input_bits_hex,output_bits_hex\n"
         "3f800000,402df854\n";
@@ -168,10 +199,11 @@ TEST(ReferenceCsv, RefusesColumnsThatDisagreeWithTheCounts) {
 
 TEST(ReferenceCsv, RefusesARecordWithTooFewFields) {
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: pair\n"
         "# arity: 2\n"
         "# outputs: 2\n"
+        "# output_types: binary32,binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,input2_bits_hex,output1_bits_hex,output2_bits_hex\n"
         "3f800000,3f800000,40000000\n";
@@ -181,10 +213,11 @@ TEST(ReferenceCsv, RefusesARecordWithTooFewFields) {
 
 TEST(ReferenceCsv, RefusesARecordWithTooManyFields) {
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: exp\n"
         "# arity: 1\n"
         "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,output1_bits_hex\n"
         "3f800000,402df854,00000000\n";
@@ -196,10 +229,11 @@ TEST(ReferenceCsv, RefusesAPointCountThatDoesNotMatch) {
     // A truncated file is the failure a bound would silently absorb: the declared
     // count is the only thing that says how many points the sample has.
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: exp\n"
         "# arity: 1\n"
         "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# points: 2\n"
         "# columns: input1_bits_hex,output1_bits_hex\n"
         "3f800000,402df854\n";
@@ -211,15 +245,329 @@ TEST(ReferenceCsv, RefusesAnUnknownHeaderField) {
     // An ignored field is a field that can lie: a typo such as `# output: 2` must
     // not be read as "no outputs declared, take one".
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: exp\n"
         "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# output: 1\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,output1_bits_hex\n"
         "3f800000,402df854\n";
     const std::string error = expect_parse_error(text);
     EXPECT_NE(error.find("output"), std::string::npos) << error;
+}
+
+// ----------------------------------------------------------------------------- //
+// Schema 4: output types
+// ----------------------------------------------------------------------------- //
+
+TEST(ReferenceCsv, RefusesSchema2) {
+    // The old schema had no `# output_types:`. Reading one as schema 4 would take
+    // a result column for a type it never declared.
+    const std::string text =
+        "# schema: 2\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("schema 4"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RequiresAnOutputTypesLine) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("output_types"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesAnOutputTypesCountMismatch) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: pair\n"
+        "# arity: 2\n"
+        "# outputs: 2\n"
+        "# output_types: binary32\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,input2_bits_hex,output1_bits_hex,output2_bits_hex\n"
+        "3f800000,3f800000,40000000,40000000\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("output_types"), std::string::npos) << error;
+    EXPECT_NE(error.find("outputs is 2"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesAnUnknownOutputType) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary64\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("unknown output type"), std::string::npos) << error;
+    EXPECT_NE(error.find("binary64"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesABoolOutputThatIsNotZeroOrOne) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: predicate\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: bool\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bool_hex\n"
+        "3f800000,2\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("bool"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesAnInt64OutputLongerThanSixteenDigits) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: integer\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: int64\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_int64_hex\n"
+        "3f800000,10000000000000000\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("int64"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesColumnsThatIgnoreTheDeclaredOutputType) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: predicate\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: bool\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,1\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("columns"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, ReadsBoolAndInt64Outputs) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: service\n"
+        "# arity: 1\n"
+        "# outputs: 2\n"
+        "# output_types: bool,int64\n"
+        "# points: 2\n"
+        "# columns: input1_bits_hex,output1_bool_hex,output2_int64_hex\n"
+        "3f800000,1,ffffffffffffffff\n"
+        "40000000,0,7fffffffffffffff\n";
+    ulpgrad_reference::File file;
+    ASSERT_TRUE(parse_text(text, &file));
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBool);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kInt64);
+    EXPECT_TRUE(file.output_bool(0, 0));
+    EXPECT_FALSE(file.output_bool(1, 0));
+    EXPECT_EQ(file.output_int64(0, 1), -1);
+    EXPECT_EQ(file.output_int64(1, 1), INT64_MAX);
+    EXPECT_EQ(file.output_raw(0, 1), 0xFFFFFFFFFFFFFFFFull);
+    EXPECT_EQ(file.output_raw(1, 1), 0x7FFFFFFFFFFFFFFFull);
+}
+
+TEST(ReferenceCsv, ReadsMixedBinary32AndBoolOutputs) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: mixed\n"
+        "# arity: 1\n"
+        "# outputs: 2\n"
+        "# output_types: binary32,bool\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex,output2_bool_hex\n"
+        "3f800000,40490fdb,1\n";
+    ulpgrad_reference::File file;
+    ASSERT_TRUE(parse_text(text, &file));
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary32);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kBool);
+    EXPECT_EQ(file.output_bits(0, 0), 0x40490FDBu);
+    EXPECT_TRUE(file.output_bool(0, 1));
+}
+
+TEST(ReferenceCsv, ReadsSchema3WithoutOutputTypes) {
+    const std::string text =
+        "# schema: 3\n"
+        "# function: binary64\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3ff0000000000000,4000000000000000\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::parse64(text, "inline", &file, &error)) << error;
+    EXPECT_EQ(file.schema, ulpgrad_reference::kSchema64);
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary64);
+    EXPECT_EQ(file.output(0, 0), 0x4000000000000000ull);
+    EXPECT_EQ(file.output_bits(0, 0), 0x4000000000000000ull);
+}
+
+TEST(ReferenceCsv, RefusesOutputTypesInASchema3File) {
+    const std::string text =
+        "# schema: 3\n"
+        "# function: binary64\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary64\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3ff0000000000000,4000000000000000\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    EXPECT_FALSE(ulpgrad_reference::parse64(text, "inline", &file, &error));
+    EXPECT_NE(error.find("output_types"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesSchema3InTheFloat32Reader) {
+    const std::string text =
+        "# schema: 3\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3ff0000000000000,4000000000000000\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("schema 4"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesMalformedOutputTypeLists) {
+    struct Case {
+        const char* list;
+        const char* expected;
+    };
+    const Case cases[] = {
+        {"binary32, binary32", "unknown output type"},
+        {"binary32,", "unknown output type"},
+        {",binary32", "unknown output type"},
+        {"", "output_types is empty"},
+    };
+    for (const Case& item : cases) {
+        const std::string text = std::string(
+                                     "# schema: 4\n"
+                                     "# function: exp\n"
+                                     "# arity: 1\n"
+                                     "# outputs: 1\n"
+                                     "# output_types: ") +
+                                 item.list +
+                                 "\n"
+                                 "# points: 1\n"
+                                 "# columns: input1_bits_hex,output1_bits_hex\n"
+                                 "3f800000,402df854\n";
+        const std::string error = expect_parse_error(text);
+        EXPECT_NE(error.find(item.expected), std::string::npos)
+            << "list '" << item.list << "': " << error;
+    }
+}
+
+TEST(ReferenceCsv, RefusesTooManyOutputTypes) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32,binary32\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("output_types lists 2 types"), std::string::npos) << error;
+    EXPECT_NE(error.find("outputs is 1"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesADuplicateOutputTypesLine) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32\n"
+        "# output_types: bool\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("duplicate"), std::string::npos) << error;
+    EXPECT_NE(error.find("output_types"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesADuplicateFunctionLine) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# function: log\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("duplicate"), std::string::npos) << error;
+    EXPECT_NE(error.find("function"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, AcceptsOutputTypesBeforeOutputs) {
+    const std::string text =
+        "# schema: 4\n"
+        "# output_types: bool\n"
+        "# function: predicate\n"
+        "# columns: input1_bits_hex,output1_bool_hex\n"
+        "# outputs: 1\n"
+        "# arity: 1\n"
+        "# points: 1\n"
+        "3f800000,1\n";
+    ulpgrad_reference::File file;
+    ASSERT_TRUE(parse_text(text, &file));
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBool);
+    EXPECT_TRUE(file.output_bool(0, 0));
+}
+
+TEST(ReferenceCsv, RefusesAHeaderLineAfterTheFirstRecord) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32\n"
+        "# points: 2\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n"
+        "# seed: 0x00000000\n"
+        "40000000,40300000\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("header line after the first record"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RequiresOutputTypesEvenWithoutRecords) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 0\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("no '# output_types:' line"), std::string::npos) << error;
 }
 
 // ----------------------------------------------------------------------------- //
@@ -232,6 +580,8 @@ TEST(ReferenceCsv, ReadsTwoArgumentsAndTwoResults) {
     ASSERT_TRUE(ulpgrad_reference::read(pair_path(), &file, &error)) << error;
     EXPECT_EQ(file.arity, 2);
     EXPECT_EQ(file.outputs, 2);
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary32);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kBinary32);
     ASSERT_EQ(file.rows(), 6u);
 
     // The first record, column by column: 1.5 + 2.25 = 3.75 and 1.5 * 2.25 = 3.375,
@@ -255,6 +605,7 @@ TEST(ReferenceCsv, ReadsThreeArguments) {
     ASSERT_TRUE(ulpgrad_reference::read(triple_path(), &file, &error)) << error;
     EXPECT_EQ(file.arity, 3);
     EXPECT_EQ(file.outputs, 1);
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary32);
     ASSERT_EQ(file.rows(), 6u);
 
     EXPECT_EQ(file.input(0, 0), 0x3FC00000u);
@@ -309,10 +660,11 @@ TEST(Measurement, ComparesANaNArgumentBitForBitInEveryOutput) {
     // patterns. The evaluator passes the argument through: no arithmetic, so this
     // measures the harness and not what the FPU does with a NaN.
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: passthrough\n"
         "# arity: 1\n"
         "# outputs: 2\n"
+        "# output_types: binary32,binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,output1_bits_hex,output2_bits_hex\n"
         "7fc00000,7fc00000,7fc00000\n";
@@ -358,10 +710,11 @@ TEST(Measurement, BucketsByTheLargestArgument) {
     // x1 is 1000.0, so the point belongs to [64, inf) and not to [0, 1). The
     // expected result is exact, so only the bucket assignment is being read.
     const std::string text =
-        "# schema: 2\n"
+        "# schema: 4\n"
         "# function: sum\n"
         "# arity: 2\n"
         "# outputs: 1\n"
+        "# output_types: binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,input2_bits_hex,output1_bits_hex\n"
         "3f800000,447a0000,447a4000\n";
