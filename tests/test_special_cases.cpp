@@ -8,10 +8,12 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
@@ -71,6 +73,12 @@ static_assert(noexcept(ulpgrad::asinh(1.0f)), "asinh cannot fail, so it cannot t
 static_assert(noexcept(ulpgrad::acosh(1.0f)), "acosh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::atanh(1.0f)), "atanh cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::cbrt(1.0f)), "cbrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::abs(1.0f)), "abs cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::copysign(1.0f, 1.0f)),
+              "copysign cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::isnan(1.0f)), "isnan cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::isinf(1.0f)), "isinf cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::isfinite(1.0f)), "isfinite cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -1165,4 +1173,62 @@ TEST(Remainder, TiesSignsSubnormalsAndSpecialTable) {
     expect_bits(ulpgrad::remainder(-1.0f, from_bits(0x00000003u)), kMinSubnormal);
     expect_bits(ulpgrad::remainder(from_bits(kMinSubnormal), from_bits(0x00000003u)),
                 kMinSubnormal);
+}
+
+// ----------------------------------------------------------------------------- //
+// abs, copysign and the predicates
+// ----------------------------------------------------------------------------- //
+
+TEST(Sign, AbsClearsSignAndKeepsPayloadAndSubnormals) {
+    expect_bits(ulpgrad::abs(0.0f), kPosZero);
+    expect_bits(ulpgrad::abs(from_bits(kNegZero)), kPosZero);
+    expect_bits(ulpgrad::abs(from_bits(kOne | 0x80000000u)), kOne);
+    expect_bits(ulpgrad::abs(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::abs(from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::abs(from_bits(kMinSubnormal)), kMinSubnormal);
+    expect_bits(ulpgrad::abs(from_bits(kMinSubnormal | 0x80000000u)), kMinSubnormal);
+    expect_bits(ulpgrad::abs(from_bits(kQuietNan)), kQuietNan);
+    expect_bits(ulpgrad::abs(from_bits(0xFFC00000u)), 0x7FC00000u);
+    expect_bits(ulpgrad::abs(from_bits(0xFFA12345u)), 0x7FA12345u);
+    expect_bits(ulpgrad::abs(from_bits(0xFF800001u)), 0x7F800001u);
+}
+
+TEST(Sign, CopysignTakesMagnitudePayloadAndSign) {
+    expect_bits(ulpgrad::copysign(from_bits(kOne), from_bits(kNegZero)), kOne | 0x80000000u);
+    expect_bits(ulpgrad::copysign(from_bits(kOne | 0x80000000u), from_bits(kPosZero)), kOne);
+    expect_bits(ulpgrad::copysign(from_bits(kNegZero), from_bits(kPosZero)), kPosZero);
+    expect_bits(ulpgrad::copysign(from_bits(kPosZero), from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::copysign(from_bits(kNegInf), 1.0f), kPosInf);
+    expect_bits(ulpgrad::copysign(from_bits(kPosInf), from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::copysign(from_bits(kMinSubnormal | 0x80000000u), 1.0f),
+                kMinSubnormal);
+    expect_bits(ulpgrad::copysign(from_bits(0x7FA12345u), from_bits(kNegInf)), 0xFFA12345u);
+    expect_bits(ulpgrad::copysign(from_bits(0xFFA12345u), from_bits(kPosInf)), 0x7FA12345u);
+    expect_bits(ulpgrad::copysign(from_bits(kOne), from_bits(0x7FC00001u)), kOne);
+    expect_bits(ulpgrad::copysign(from_bits(kOne), from_bits(0xFFC00001u)), kOne | 0x80000000u);
+}
+
+TEST(Predicates, IsnanIsinfIsfiniteClassifyEverySpecialPattern) {
+    for (const std::uint32_t bits : {0x7FC00000u, 0x7FC00001u, 0x7F800001u, 0xFFC00000u,
+                                     0xFFA12345u}) {
+        const float x = from_bits(bits);
+        EXPECT_TRUE(ulpgrad::isnan(x)) << "0x" << std::hex << bits;
+        EXPECT_FALSE(ulpgrad::isinf(x)) << "0x" << std::hex << bits;
+        EXPECT_FALSE(ulpgrad::isfinite(x)) << "0x" << std::hex << bits;
+    }
+    for (const std::uint32_t bits : {kPosInf, kNegInf}) {
+        const float x = from_bits(bits);
+        EXPECT_FALSE(ulpgrad::isnan(x));
+        EXPECT_TRUE(ulpgrad::isinf(x));
+        EXPECT_FALSE(ulpgrad::isfinite(x));
+    }
+    for (const std::uint32_t bits : {kPosZero, kNegZero, kMinSubnormal,
+                                     kMinSubnormal | 0x80000000u, kMinNormal,
+                                     kMinNormal | 0x80000000u, kOne, kOne | 0x80000000u,
+                                     kLargestFinite, kLargestFinite | 0x80000000u}) {
+        const float x = from_bits(bits);
+        EXPECT_FALSE(ulpgrad::isnan(x)) << "0x" << std::hex << bits;
+        EXPECT_FALSE(ulpgrad::isinf(x)) << "0x" << std::hex << bits;
+        EXPECT_TRUE(ulpgrad::isfinite(x)) << "0x" << std::hex << bits;
+    }
 }

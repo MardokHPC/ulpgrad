@@ -327,6 +327,23 @@ exponent range keeps the product normal, and the result is finite normal; subnor
 results, zero and infinite results and cancellations take the exact integer path, so no subnormal
 passes through `fma.rn.ftz.f32`.
 
+## M14 L1: abs, copysign, isnan, isinf, isfinite
+
+The check covers thirty-nine functions and forty outputs since M14 L1. `abs` joins the unary union;
+`copysign` is the sixth two-argument block; `isnan`, `isinf` and `isfinite` are bool outputs checked
+as typed unary rows. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc
+12.4.131, `sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the
+twenty-nine one-argument arithmetic golden files — 267,379 points — and 0 on the 16,777,216
+arguments of the unary sweep; `copysign` adds 8,728 golden pairs and 201,326,592 companion pairs
+(every subnormal in either position, six companions each) with 0 mismatches; the three predicates
+add 8,546 golden points each and 16,777,216 typed sweep points each with 0 mismatches; the five
+existing pair blocks (`atan2`, `hypot`, `pow`, `fmod`, `remainder`) and the `fma` reduced grid
+remain 0; 0 host/device differences; every `max_ulp` within the declared bound under the flag —
+`abs` 0, `copysign` 0, predicates 0 mismatches. Bit-level functions do no fp32 arithmetic, so there
+is nothing to flush: `abs` clears the sign bit, `copysign` joins the magnitude bits of the first
+argument to the sign bit of the second, and the predicates test the exponent and fraction fields.
+No mismatch on the golden sample, the subnormal sweep or any pair block.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -531,7 +548,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 347,384 points; the sweep
+- **The sample, not the domain.** The golden sample is 390,296 points; the sweep
   is exhaustive over subnormal arguments and silent about the other 4 billion
   normal floats. A normal argument is covered because the golden files contain
   one, not because anything enumerates them.
@@ -555,7 +572,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ```bash
 # WSL2, Ubuntu, the consumer pair
-bash tests/device/run.sh --ftz            # 28 one-argument golden files + the subnormal sweeps
+bash tests/device/run.sh --ftz            # golden sample, sweeps, pair blocks and fma grid
 bash tests/device/run.sh                  # M4 parity and bound, -ftz=false
 
 # Windows, MSVC host

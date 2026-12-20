@@ -49,6 +49,22 @@ void expect_matches(const ParsedFunction& parsed, const ulpgrad::ErrorBound* bou
     }
 }
 
+void expect_exact_matches(const ParsedFunction& parsed, const ulpgrad::ExactBound* bounds,
+                          int count, int declared_max_mismatches) {
+    EXPECT_EQ(parsed.mismatches, declared_max_mismatches)
+        << parsed.name << ": the declared exact bound and data/error-bounds.json disagree";
+    ASSERT_EQ(static_cast<int>(parsed.buckets.size()), count)
+        << parsed.name << ": bucket count differs from data/error-bounds.json";
+    for (int i = 0; i < count; ++i) {
+        EXPECT_EQ(parsed.buckets[i].range, bounds[i].range)
+            << parsed.name << " bucket " << i << ": range differs";
+        EXPECT_EQ(parsed.buckets[i].mismatches, bounds[i].max_mismatches)
+            << parsed.name << " bucket " << bounds[i].range << ": mismatches differ";
+        EXPECT_EQ(parsed.buckets[i].points, bounds[i].points)
+            << parsed.name << " bucket " << bounds[i].range << ": point count differs";
+    }
+}
+
 // ----------------------------------------------------------------------------- //
 // The declared bound is the maximum over the compilers measured
 // ----------------------------------------------------------------------------- //
@@ -196,15 +212,19 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const char* expected[] = {"acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt",
-                              "cos", "cosh", "erf", "erfc", "exp", "exp2", "expm1", "fma", "fmod",
-                              "gelu_tanh", "hypot", "log", "log10", "log1p", "log2", "pow",
-                              "remainder", "rsqrt", "sigmoid", "silu", "sin", "sincos", "sinh",
-                              "sqrt", "tan", "tanh"};
+    const char* expected[] = {"abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh",
+                              "cbrt", "copysign", "cos", "cosh", "erf", "erfc", "exp", "exp2",
+                              "expm1", "fma", "fmod", "gelu_tanh", "hypot", "isfinite", "isinf",
+                              "isnan", "log", "log10", "log1p", "log2", "pow", "remainder",
+                              "rsqrt", "sigmoid", "silu", "sin", "sincos", "sinh", "sqrt", "tan",
+                              "tanh"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
-        EXPECT_EQ(function->output_type, "binary32") << name << " declares a typed output";
+        const bool exact = std::strcmp(name, "isfinite") == 0 || std::strcmp(name, "isinf") == 0 ||
+                           std::strcmp(name, "isnan") == 0;
+        EXPECT_EQ(function->output_type, exact ? "bool" : "binary32")
+            << name << " declares the wrong output type";
         EXPECT_GT(function->buckets.size(), 0u) << name << " has no buckets";
     }
 }
@@ -350,10 +370,11 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 35u) << "a compiler measurement is missing or has fewer "
-                                        "functions than the canonical one";
+    EXPECT_EQ(functions.size(), 40u) << "a compiler measurement is missing or has fewer "
+                                         "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
+        const bool exact = function.output_type == "bool" || function.output_type == "int64";
         // asin, acos, acosh and atanh have a bounded domain: the buckets with no
         // real result there are empty, and the table says so with 0 points.
         const bool bounded_domain = function.name == "acos" || function.name == "asin" ||
@@ -362,9 +383,15 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
             if (!bounded_domain) {
                 EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
             }
-            EXPECT_LE(bucket.max_ulp, function.max_ulp)
-                << function.name << " " << bucket.range
-                << ": a bucket declares more than the function it belongs to";
+            if (exact) {
+                EXPECT_LE(bucket.mismatches, function.mismatches)
+                    << function.name << " " << bucket.range
+                    << ": a bucket declares more than the function it belongs to";
+            } else {
+                EXPECT_LE(bucket.max_ulp, function.max_ulp)
+                    << function.name << " " << bucket.range
+                    << ": a bucket declares more than the function it belongs to";
+            }
         }
     }
 }
@@ -782,6 +809,66 @@ TEST(TableFreshness, TanBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("tan");
     expect_matches(*function, ulpgrad::tan_error_bounds, ulpgrad::tan_error_bounds_count,
                    ulpgrad::tan_max_ulp);
+}
+
+TEST(TableFreshness, AbsBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "abs");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no abs entry";
+
+    SCOPED_TRACE("abs");
+    expect_matches(*function, ulpgrad::abs_error_bounds, ulpgrad::abs_error_bounds_count,
+                   ulpgrad::abs_max_ulp);
+}
+
+TEST(TableFreshness, CopysignBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "copysign");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no copysign entry";
+
+    SCOPED_TRACE("copysign");
+    expect_matches(*function, ulpgrad::copysign_error_bounds,
+                   ulpgrad::copysign_error_bounds_count, ulpgrad::copysign_max_ulp);
+}
+
+TEST(TableFreshness, IsnanBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "isnan");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no isnan entry";
+
+    SCOPED_TRACE("isnan");
+    expect_exact_matches(*function, ulpgrad::isnan_exact_bounds,
+                         ulpgrad::isnan_exact_bounds_count, ulpgrad::isnan_max_mismatches);
+}
+
+TEST(TableFreshness, IsinfBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "isinf");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no isinf entry";
+
+    SCOPED_TRACE("isinf");
+    expect_exact_matches(*function, ulpgrad::isinf_exact_bounds,
+                         ulpgrad::isinf_exact_bounds_count, ulpgrad::isinf_max_mismatches);
+}
+
+TEST(TableFreshness, IsfiniteBoundsMatchTheMeasuredJson) {
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    const ParsedFunction* function = find(functions, "isfinite");
+    ASSERT_NE(function, nullptr) << "data/error-bounds.json has no isfinite entry";
+
+    SCOPED_TRACE("isfinite");
+    expect_exact_matches(*function, ulpgrad::isfinite_exact_bounds,
+                         ulpgrad::isfinite_exact_bounds_count, ulpgrad::isfinite_max_mismatches);
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {

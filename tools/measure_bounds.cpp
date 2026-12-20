@@ -44,10 +44,12 @@
 #include "ulpgrad/inverse_trig.h"
 #include "ulpgrad/log.h"
 #include "ulpgrad/pow.h"
+#include "ulpgrad/predicates.h"
 #include "ulpgrad/remainder.h"
 #include "ulpgrad/roots.h"
 #include "ulpgrad/rsqrt.h"
 #include "ulpgrad/sigmoid.h"
+#include "ulpgrad/sign.h"
 #include "ulpgrad/silu.h"
 #include "ulpgrad/tanh.h"
 #include "ulpgrad/trig.h"
@@ -115,6 +117,17 @@ constexpr struct {
     {"sqrt", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::sqrt(in[0]); }},
     {"tan", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tan(in[0]); }},
     {"tanh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::tanh(in[0]); }},
+    {"abs", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::abs(in[0]); }},
+    {"copysign", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::copysign(in[0], in[1]); }},
+    {"isnan", 1, 1, nullptr,
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isnan(in[0]) ? 1u : 0u; },
+     "bool"},
+    {"isinf", 1, 1, nullptr,
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isinf(in[0]) ? 1u : 0u; },
+     "bool"},
+    {"isfinite", 1, 1, nullptr,
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isfinite(in[0]) ? 1u : 0u; },
+     "bool"},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

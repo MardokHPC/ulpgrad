@@ -10,8 +10,9 @@ that the answer depends on.
 ## The claim, per pair of compilers
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
-M7, M8, M9, M10, M12 and M13 sections at the end carry the same two pairs to thirty-four
-float32 functions and 347,384 points, and the fp64 line to its own two files and 54,202.
+M7, M8, M9, M10, M12, M13 and M14 sections at the end carry the same two pairs to
+thirty-nine float32 functions and 390,296 points, and the fp64 line to its own
+two files and 54,202.
 
 | host | device | result |
 |---|---|---|
@@ -405,9 +406,29 @@ fallback and guards its `ULPGRAD_FMA` fast path on normal operands, a normal pro
 and a finite normal result; the forced fallback covers subnormal operands/results, zero, infinity and
 cancellation. The `-ftz=true` side and reduced ternary grid are in [`ftz.md`](ftz.md).
 
+## M14 L1: abs, copysign, isnan, isinf, isfinite
+
+The first tranche of M14 adds five bit-level functions, so the sample is thirty-nine golden files
+and 390,296 points, and the same two pairs were run on it:
+
+| host | device | result |
+|---|---|---|
+| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 390,296 points |
+| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 390,296 points |
+
+The harness prints 10,190,895 parity comparisons and 374,186 bound comparisons (367,088 by ULP,
+7,098 bit for bit) plus 25,638 exact comparisons on this tree, zero mismatches on either question;
+the committed measurements agree per record again, with `abs` and `copysign` 0 ULP on both
+compilers (100 % exactly rounded) and the three predicates 0 mismatches; measured points are 8,539
+(`abs`), 8,075 (`copysign`) and 8,546 each for the predicates. `include/ulpgrad/sign.h` and
+`include/ulpgrad/predicates.h` do no fp32 arithmetic and have no free product: `abs` clears the
+sign bit, `copysign` joins the magnitude bits of the first argument to the sign bit of the second,
+and the predicates test the exponent and fraction fields. The `-ftz=true` side is in
+[`ftz.md`](ftz.md).
+
 ## What this does not prove
 
-- **The sample, not the domain.** 206,658 points are a sample of `float32`, not
+- **The sample, not the domain.** 390,296 points are a sample of `float32`, not
   a proof over it. A point no golden file contains can still differ, and no
   argument here rules it out; the same sentence applies to the bound itself. The
   fp64 row is 54,202 points of its own files: it says nothing about the float32
@@ -422,8 +443,8 @@ cancellation. The `-ftz=true` side and reduced ternary grid are in [`ftz.md`](ft
   numbers were taken with. Under `-ftz=true` the device flushes subnormals, so
   this table does not apply to it: that is the separate measurement in
   [`ftz.md`](ftz.md), where the same functions agree bit for bit under both
-  flags on this sample and on every subnormal argument (twenty-one functions
-  since M12).
+  flags on this sample and on every subnormal argument (thirty-nine functions
+  since M14 L1).
 - **Add a compiler, re-derive.** The declared bound is the maximum over the
   compilers in `data/error-bounds*.json`. A toolchain that is not one of them is
   not promised the number in `tables.h`, and the way to change that is to commit

@@ -357,6 +357,31 @@ def ref_erfc(x):
     return mpmath.erfc(mpmath.mpf(x))
 
 
+def ref_abs(x):
+    """|x|: bit-level sign clear (the special hook always supplies the bits)."""
+    return abs(x)
+
+
+def ref_copysign(mag, sgn):
+    """copysign: bit-level magnitude and sign (the special hook supplies the bits)."""
+    return math.copysign(mag, sgn)
+
+
+def ref_isnan(x):
+    """isnan: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
+def ref_isinf(x):
+    """isinf: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
+def ref_isfinite(x):
+    """isfinite: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
 
 # --------------------------------------------------------------------------- #
 # samples
@@ -403,6 +428,38 @@ def special_bits():
         F32_MIN_SUB,  # smallest positive subnormal
         0x80000001,   # smallest negative subnormal
     ], dtype=np.uint32)
+
+
+def sign_specials():
+    """The sign-service specials: both NaN signs, both infinities, both zeros."""
+    base = list(special_bits())
+    base.extend([0x7FC00000, 0xFF800001, 0x7FA12345, 0xFFA12345])
+    return dedupe(base)
+
+
+def abs_special_bits(bits_list, rounding):
+    """Exact bit-level abs: clear the sign, preserve payload and subnormals."""
+    return [int(bits_list[0]) & 0x7FFFFFFF]
+
+
+def copysign_special_bits(bits_list, rounding):
+    """Exact bit-level copysign: magnitude of arg 0, sign of arg 1."""
+    return [(int(bits_list[0]) & 0x7FFFFFFF) | (int(bits_list[1]) & 0x80000000)]
+
+
+def isnan_special_bits(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if ((bits & 0x7F800000) == 0x7F800000 and (bits & 0x007FFFFF) != 0) else 0]
+
+
+def isinf_special_bits(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if (bits & 0x7FFFFFFF) == 0x7F800000 else 0]
+
+
+def isfinite_special_bits(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if (bits & 0x7F800000) != 0x7F800000 else 0]
 
 
 def reference_one(xbits, func):
@@ -636,6 +693,48 @@ def structural_positive_sample():
     exps = np.arange(1, 255, dtype=np.uint32)
     fracs = np.array([0x000000, 0x200000, 0x400000, 0x600000], dtype=np.uint32)
     return ((exps[:, None] << np.uint32(23)) | fracs[None, :]).ravel().astype(np.uint32)
+
+
+def unary_sign_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared sample for abs and the three predicates: both signs, every bucket."""
+    structural = structural_positive_sample()
+    structural = np.concatenate([structural, structural | np.uint32(0x80000000)])
+    return [
+        ('uniform', uniform_bits(uniform_dense, seed, -100.0, 100.0)),
+        ('wide', uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -1e30, 1e30)),
+        ('structural', structural.astype(np.uint32)),
+        ('subnormal', subnormal_bits(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', sign_specials()),
+    ]
+
+
+def copysign_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Pairs (magnitude, sign): every magnitude bucket and sign source exercised."""
+    magnitudes = uniform_bits(uniform_dense, seed, -100.0, 100.0)
+    sign_values = uniform_bits(uniform_dense, seed ^ 0xA5A5A5A5, -1e30, 1e30)
+    uniform = np.stack([magnitudes, sign_values], axis=1).astype(np.uint32)
+    wide = np.stack([uniform_bits(uniform_wide, seed ^ 0x9E3779B9, -1e30, 1e30),
+                     uniform_bits(uniform_wide, seed ^ 0x7E57C0DE, -1e30, 1e30)], axis=1)
+    structural = structural_positive_sample()
+    structural = np.concatenate([structural, structural | np.uint32(0x80000000)])
+    cycle = np.array([0x00000000, 0x80000000, 0x3F800000, 0xBF800000,
+                      0x7FC00001, 0xFFC00000, 0x7F800000, 0xFF800000,
+                      0x00000001, 0x80000001], dtype=np.uint32)
+    signs = cycle[np.arange(structural.size) % cycle.size]
+    structural_pairs = np.stack([structural, signs], axis=1).astype(np.uint32)
+    sub = subnormal_bits(subnormal_points, seed ^ 0x51ED270B)
+    sub_signs = cycle[np.arange(sub.size) % cycle.size]
+    subnormal_pairs = np.stack([sub, sub_signs], axis=1).astype(np.uint32)
+    specials = sign_specials()
+    special_pairs = np.stack([np.repeat(specials, specials.size),
+                              np.tile(specials, specials.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide.astype(np.uint32)),
+        ('structural', structural_pairs),
+        ('subnormal', subnormal_pairs),
+        ('specials', special_pairs),
+    ]
 
 
 def around(bits, reach):
@@ -2657,6 +2756,19 @@ FUNCTIONS = {
     'sin': (ref_sin, trig_sample, 1, 1, TRIG_DPS),
     'sincos': (ref_sincos, trig_sample, 1, 2, TRIG_DPS),
     'tan': (ref_tan, tan_sample, 1, 1, TRIG_DPS),
+    'abs': (ref_abs, unary_sign_sample, 1, 1, 40, abs_special_bits),
+    'copysign': (ref_copysign, copysign_sample, 2, 1, 40, copysign_special_bits),
+    'isfinite': (ref_isfinite, unary_sign_sample, 1, 1, 40, isfinite_special_bits),
+    'isinf': (ref_isinf, unary_sign_sample, 1, 1, 40, isinf_special_bits),
+    'isnan': (ref_isnan, unary_sign_sample, 1, 1, 40, isnan_special_bits),
+}
+
+# The result type of each output, per function; a missing entry is all binary32
+# (or binary64 on the fp64 line). Only the predicates change the output kind.
+OUTPUT_TYPES = {
+    'isfinite': ('bool',),
+    'isinf': ('bool',),
+    'isnan': ('bool',),
 }
 
 # The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)
@@ -2676,6 +2788,12 @@ EXACT_REFERENCE_NOTES = {
                  'integer quotient, direct round-to-nearest-even to float32',
     'fma': 'exact fractions.Fraction arithmetic from the float32 inputs, direct '
            'round-to-nearest-even to float32',
+    'abs': 'bit-level reference: sign bit cleared, payload and subnormals preserved',
+    'copysign': 'bit-level reference: magnitude bits of the first argument, sign bit of the '
+                'second',
+    'isfinite': 'bit-level IEEE-754 classification: exponent not all-ones',
+    'isinf': 'bit-level IEEE-754 classification: exponent all-ones and zero fraction',
+    'isnan': 'bit-level IEEE-754 classification: exponent all-ones and non-zero fraction',
 }
 
 
@@ -2705,13 +2823,17 @@ def columns(arity, output_types):
     return ','.join(names)
 
 
-def write_csv(path, name, xbits, ref, seed, reference_note, precision=32):
+def write_csv(path, name, xbits, ref, seed, reference_note, precision=32, output_types=None):
     rounding = PRECISIONS[precision]
     xcols = xbits.reshape(xbits.shape[0], -1)
     rcols = ref.reshape(ref.shape[0], -1)
     arity = xcols.shape[1]
     outputs = rcols.shape[1]
-    output_types = [rounding['output_kind']] * outputs
+    if output_types is None:
+        output_types = [rounding['output_kind']] * outputs
+    if len(output_types) != outputs:
+        raise SystemExit('%s: %d output types for %d outputs'
+                         % (name, len(output_types), outputs))
     lines = [
         '# schema: %d' % rounding['schema'],
         '# generated by experiments/m3_fit/gen_golden.py',
@@ -2728,7 +2850,19 @@ def write_csv(path, name, xbits, ref, seed, reference_note, precision=32):
         '# columns: %s' % columns(arity, output_types),
     ]
     field = '%0' + str(rounding['width']) + 'x'
-    body = [','.join(field % value for value in row)
+    kinds = [rounding['output_kind']] * arity + list(output_types)
+
+    def render(value, kind):
+        value = int(value)
+        if kind == 'bool':
+            if value not in (0, 1):
+                raise SystemExit('%s: bool output is %r, expected 0 or 1' % (name, value))
+            return '1' if value else '0'
+        if kind == 'int64':
+            return '%016x' % (value & 0xFFFFFFFFFFFFFFFF)
+        return field % value
+
+    body = [','.join(render(value, kind) for value, kind in zip(row, kinds))
             for row in np.concatenate([xcols, rcols], axis=1).tolist()]
     with open(path, 'w', encoding='ascii', newline='\n') as handle:
         handle.write('\n'.join(lines) + '\n')
@@ -2802,7 +2936,8 @@ def main(argv=None):
         elapsed = time.perf_counter() - start
 
         path = os.path.join(out_dir, name + '.csv')
-        write_csv(path, name, xbits, ref, args.seed, reference_note, precision)
+        output_types = OUTPUT_TYPES.get(name)
+        write_csv(path, name, xbits, ref, args.seed, reference_note, precision, output_types)
         print('%-5s %6d points  %.1f s  categories: %s'
               % (name, xbits.shape[0], elapsed,
                  ', '.join('%s=%d' % (label, block.shape[0]) for label, block in categories)))

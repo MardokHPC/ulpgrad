@@ -34,10 +34,12 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tables.h>
 #include <ulpgrad/tanh.h>
@@ -126,6 +128,20 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
     {"fma", 3, 1,
      [](const float* in, float* out) { out[0] = ulpgrad::fma(in[0], in[1], in[2]); },
      {ulpgrad::fma_max_ulp, 0}},
+    {"abs", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::abs(in[0]); },
+     {ulpgrad::abs_max_ulp, 0}},
+    {"copysign", 2, 1,
+     [](const float* in, float* out) { out[0] = ulpgrad::copysign(in[0], in[1]); },
+     {ulpgrad::copysign_max_ulp, 0}},
+    {"isnan", 1, 1, nullptr, {ulpgrad::isnan_max_mismatches, 0},
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isnan(in[0]) ? 1u : 0u; },
+     {ulpgrad_reference::OutputType::kBool, ulpgrad_reference::OutputType::kBool}},
+    {"isinf", 1, 1, nullptr, {ulpgrad::isinf_max_mismatches, 0},
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isinf(in[0]) ? 1u : 0u; },
+     {ulpgrad_reference::OutputType::kBool, ulpgrad_reference::OutputType::kBool}},
+    {"isfinite", 1, 1, nullptr, {ulpgrad::isfinite_max_mismatches, 0},
+     [](const float* in, std::uint64_t* out) { out[0] = ulpgrad::isfinite(in[0]) ? 1u : 0u; },
+     {ulpgrad_reference::OutputType::kBool, ulpgrad_reference::OutputType::kBool}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -133,7 +149,7 @@ constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
 // `arity` is the number of input columns the file being run carries: a slot that
 // needs two arguments cannot be evaluated on a one-argument file, and reading the
 // second column anyway would read past the upload.
-__global__ void apply(const float* x, float* y, int n, int arity) {
+__global__ void apply(const float* x, float* y, std::uint64_t* raw, int n, int arity) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
         if (arity == 1) {
@@ -169,12 +185,17 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
             y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::cosh(x[i]);
             y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::sinh(x[i]);
             y[(30 * kSlotOutputs + 0) * n + i] = ulpgrad::cbrt(x[i]);
+            y[(34 * kSlotOutputs + 0) * n + i] = ulpgrad::abs(x[i]);
+            raw[(36 * kSlotOutputs + 0) * n + i] = ulpgrad::isnan(x[i]) ? 1u : 0u;
+            raw[(37 * kSlotOutputs + 0) * n + i] = ulpgrad::isinf(x[i]) ? 1u : 0u;
+            raw[(38 * kSlotOutputs + 0) * n + i] = ulpgrad::isfinite(x[i]) ? 1u : 0u;
         } else if (arity == 2) {
             y[(18 * kSlotOutputs + 0) * n + i] = ulpgrad::atan2(x[i], x[1 * n + i]);
             y[(19 * kSlotOutputs + 0) * n + i] = ulpgrad::hypot(x[i], x[1 * n + i]);
             y[(20 * kSlotOutputs + 0) * n + i] = ulpgrad::pow(x[i], x[1 * n + i]);
             y[(31 * kSlotOutputs + 0) * n + i] = ulpgrad::fmod(x[i], x[1 * n + i]);
             y[(32 * kSlotOutputs + 0) * n + i] = ulpgrad::remainder(x[i], x[1 * n + i]);
+            y[(35 * kSlotOutputs + 0) * n + i] = ulpgrad::copysign(x[i], x[1 * n + i]);
         } else {
             y[(33 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fma(x[i], x[1 * n + i], x[2 * n + i]);
@@ -183,8 +204,7 @@ __global__ void apply(const float* x, float* y, int n, int arity) {
 }
 
 void launch(const float* x, float* y, std::uint64_t* raw, int n, int arity) {
-    (void)raw;  // every shipped function here is binary32
-    apply<<<(n + 255) / 256, 256>>>(x, y, n, arity);
+    apply<<<(n + 255) / 256, 256>>>(x, y, raw, n, arity);
 }
 
 }  // namespace

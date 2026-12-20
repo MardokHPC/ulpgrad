@@ -953,6 +953,126 @@
         {"range": "[32, 64)", "max_ulp": 0, "points": 4, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
         {"range": "[64, inf)", "max_ulp": 0, "points": 315, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"}
       ]
+    },
+    {
+      "name": "abs",
+      "output": 0,
+      "output_type": "binary32",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "bit-level reference: sign bit cleared, payload and subnormals preserved",
+      "seed": "0x5EED0003",
+      "points": 8546,
+      "measured_points": 8539,
+      "nan_inputs": 7,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 1553, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 44, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 78, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 140, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 306, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 554, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 1080, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 4784, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000"}
+      ]
+    },
+    {
+      "name": "copysign",
+      "output": 0,
+      "output_type": "binary32",
+      "arity": 2,
+      "outputs": 1,
+      "reference": "bit-level reference: magnitude bits of the first argument, sign bit of the second",
+      "seed": "0x5EED0003",
+      "points": 8728,
+      "measured_points": 8075,
+      "nan_inputs": 653,
+      "nan_outputs": 0,
+      "nan_mismatches": 0,
+      "max_ulp": 0,
+      "worst_input": "0x00000000 0x00000000",
+      "exactly_rounded_pct": 100.00,
+      "buckets": [
+        {"range": "[0, 1)", "max_ulp": 0, "points": 620, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[1, 2)", "max_ulp": 0, "points": 306, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[2, 4)", "max_ulp": 0, "points": 4, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[4, 8)", "max_ulp": 0, "points": 6, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[8, 16)", "max_ulp": 0, "points": 4, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[16, 32)", "max_ulp": 0, "points": 6, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[32, 64)", "max_ulp": 0, "points": 4, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"},
+        {"range": "[64, inf)", "max_ulp": 0, "points": 7125, "exactly_rounded_pct": 100.00, "worst_input": "0x00000000 0x00000000"}
+      ]
+    },
+    {
+      "name": "isnan",
+      "output": 0,
+      "output_type": "bool",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "bit-level IEEE-754 classification: exponent all-ones and non-zero fraction",
+      "seed": "0x5EED0003",
+      "points": 8546,
+      "mismatches": 0,
+      "worst_input": "0x00000000",
+      "buckets": [
+        {"range": "[0, 1)", "points": 1553, "mismatches": 0},
+        {"range": "[1, 2)", "points": 44, "mismatches": 0},
+        {"range": "[2, 4)", "points": 78, "mismatches": 0},
+        {"range": "[4, 8)", "points": 140, "mismatches": 0},
+        {"range": "[8, 16)", "points": 306, "mismatches": 0},
+        {"range": "[16, 32)", "points": 554, "mismatches": 0},
+        {"range": "[32, 64)", "points": 1080, "mismatches": 0},
+        {"range": "[64, inf)", "points": 4791, "mismatches": 0}
+      ]
+    },
+    {
+      "name": "isinf",
+      "output": 0,
+      "output_type": "bool",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "bit-level IEEE-754 classification: exponent all-ones and zero fraction",
+      "seed": "0x5EED0003",
+      "points": 8546,
+      "mismatches": 0,
+      "worst_input": "0x00000000",
+      "buckets": [
+        {"range": "[0, 1)", "points": 1553, "mismatches": 0},
+        {"range": "[1, 2)", "points": 44, "mismatches": 0},
+        {"range": "[2, 4)", "points": 78, "mismatches": 0},
+        {"range": "[4, 8)", "points": 140, "mismatches": 0},
+        {"range": "[8, 16)", "points": 306, "mismatches": 0},
+        {"range": "[16, 32)", "points": 554, "mismatches": 0},
+        {"range": "[32, 64)", "points": 1080, "mismatches": 0},
+        {"range": "[64, inf)", "points": 4791, "mismatches": 0}
+      ]
+    },
+    {
+      "name": "isfinite",
+      "output": 0,
+      "output_type": "bool",
+      "arity": 1,
+      "outputs": 1,
+      "reference": "bit-level IEEE-754 classification: exponent not all-ones",
+      "seed": "0x5EED0003",
+      "points": 8546,
+      "mismatches": 0,
+      "worst_input": "0x00000000",
+      "buckets": [
+        {"range": "[0, 1)", "points": 1553, "mismatches": 0},
+        {"range": "[1, 2)", "points": 44, "mismatches": 0},
+        {"range": "[2, 4)", "points": 78, "mismatches": 0},
+        {"range": "[4, 8)", "points": 140, "mismatches": 0},
+        {"range": "[8, 16)", "points": 306, "mismatches": 0},
+        {"range": "[16, 32)", "points": 554, "mismatches": 0},
+        {"range": "[32, 64)", "points": 1080, "mismatches": 0},
+        {"range": "[64, inf)", "points": 4791, "mismatches": 0}
+      ]
     }
   ]
 }

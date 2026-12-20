@@ -34,9 +34,11 @@
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rsqrt.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
 
@@ -300,6 +302,52 @@ struct Fma::Op<ulpgrad::alpaka::MathImpl, float, float, float>
                                float const& z) const noexcept -> float
     {
         return ulpgrad::fma(x, y, z);
+    }
+};
+
+template<>
+struct Abs::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> float
+    {
+        return ulpgrad::abs(x);
+    }
+};
+
+template<>
+struct Copysign::Op<ulpgrad::alpaka::MathImpl, float, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& mag,
+                               float const& sgn) const noexcept -> float
+    {
+        return ulpgrad::copysign(mag, sgn);
+    }
+};
+
+template<>
+struct Isnan::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> bool
+    {
+        return ulpgrad::isnan(x);
+    }
+};
+
+template<>
+struct Isinf::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> bool
+    {
+        return ulpgrad::isinf(x);
+    }
+};
+
+template<>
+struct Isfinite::Op<ulpgrad::alpaka::MathImpl, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& x) const noexcept -> bool
+    {
+        return ulpgrad::isfinite(x);
     }
 };
 

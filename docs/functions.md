@@ -306,6 +306,18 @@ The worst point is `0.5^150 = 2^-150`, the exact tie between zero and the smalle
 double approximation lands on the min-subnormal side where the correctly rounded reference is zero,
 which is 1 ULP and 99.97 % exactly rounded overall.
 
+## `abs`, `copysign`, `isnan`, `isinf`, `isfinite`
+
+Five bit-level functions, no fp32 arithmetic and no rounding: `abs` clears the sign bit of `x` and
+keeps its payload and subnormals, `copysign` takes the magnitude bits of the first argument and the
+sign bit of the second, and `isnan`, `isinf`, `isfinite` classify on the exponent and fraction
+fields (IEEE 754: exponent all ones with non-zero fraction for `isnan`, exponent all ones with zero
+fraction for `isinf`, exponent not all ones for `isfinite`). All five declare 0 ULP (`abs`,
+`copysign`) or 0 mismatches (predicates) on their golden files — 8,546 points each, 8,728 for
+`copysign`, NaN inputs checked bit for bit — and agree with the reference on both compilers and on
+the device under `-ftz=false` and `-ftz=true`. The predicates return `bool` (written as a raw 0/1
+column), so the check is exact equality, not a ULP distance.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
@@ -317,5 +329,6 @@ just above `tan(pi/8)`, where the `pi/4` fold and the polynomial roundings add u
 near a pole), `sinh` at `0xC07A952D` (`-3.91535`, 1 ULP), `cosh` at `0xC05468C0` (`-3.31889`,
 1 ULP), `asinh` at `0xBE749F92` (`-0.23889`, 2 ULP), `acosh` at `0x3F803E60` (`1.00190353`, 2 ULP,
 just above one), `atanh` at `0xBEE64919` (`-0.449776`, 2 ULP) and `cbrt` at `0xC0E65E66`
-(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder` and `fma` have no worst input because every
-measured point is exact. No bucket grows with the argument.
+(`-7.19902325`, 1 ULP). `sqrt`, `fmod`, `remainder`, `fma`, `abs` and `copysign` have no worst
+input because every measured point is exact; the three predicates have none either because every
+comparison is exact. No bucket grows with the argument.
