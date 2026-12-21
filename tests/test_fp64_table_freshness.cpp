@@ -59,6 +59,16 @@ constexpr UlpFunction kUlpFunctions[] = {
      ulpgrad::fp64::fmod_max_ulp},
     {"remainder", ulpgrad::fp64::remainder_error_bounds,
      ulpgrad::fp64::remainder_error_bounds_count, ulpgrad::fp64::remainder_max_ulp},
+    {"sqrt", ulpgrad::fp64::sqrt_error_bounds, ulpgrad::fp64::sqrt_error_bounds_count,
+     ulpgrad::fp64::sqrt_max_ulp},
+    {"rsqrt", ulpgrad::fp64::rsqrt_error_bounds, ulpgrad::fp64::rsqrt_error_bounds_count,
+     ulpgrad::fp64::rsqrt_max_ulp},
+    {"cbrt", ulpgrad::fp64::cbrt_error_bounds, ulpgrad::fp64::cbrt_error_bounds_count,
+     ulpgrad::fp64::cbrt_max_ulp},
+    {"log2", ulpgrad::fp64::log2_error_bounds, ulpgrad::fp64::log2_error_bounds_count,
+     ulpgrad::fp64::log2_max_ulp},
+    {"log10", ulpgrad::fp64::log10_error_bounds, ulpgrad::fp64::log10_error_bounds_count,
+     ulpgrad::fp64::log10_max_ulp},
 };
 
 struct ExactFunction {
@@ -150,7 +160,7 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 18u);
+    EXPECT_EQ(functions.size(), 23u);
     for (const UlpFunction& function : kUlpFunctions) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name

@@ -3540,6 +3540,123 @@ def fma_sample64(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+def ref_sqrt64(x):
+    """sqrt(x): -0 keeps its sign, a negative argument is a NaN, +inf stays."""
+    if x == 0.0:
+        return x
+    if x < 0.0:
+        return mpmath.nan
+    if math.isinf(x):
+        return x
+    return mpmath.sqrt(mpmath.mpf(x))
+
+
+def ref_rsqrt64(x):
+    """1/sqrt(x): +-inf at +-0, a NaN for a negative argument, 0 at +inf."""
+    if x == 0.0:
+        return mpmath.inf if math.copysign(1.0, x) > 0.0 else mpmath.ninf
+    if x < 0.0:
+        return mpmath.nan
+    if math.isinf(x):
+        return 0.0
+    return 1 / mpmath.sqrt(mpmath.mpf(x))
+
+
+def ref_cbrt64(x):
+    """cbrt(x): odd, +-0 keeps its sign, +-inf stays."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return x
+    sign = -1 if x < 0 else 1
+    value = mpmath.cbrt(mpmath.mpf(abs(x)))
+    return -value if sign < 0 else value
+
+
+def ref_log2_64(x):
+    """log2(x): -inf at +-0, a NaN for a negative argument, +inf at +inf."""
+    if x == 0.0:
+        return mpmath.ninf
+    if x < 0.0:
+        return mpmath.nan
+    if math.isinf(x):
+        return mpmath.inf
+    return mpmath.log(mpmath.mpf(x)) / mpmath.log(2)
+
+
+def ref_log10_64(x):
+    """log10(x): -inf at +-0, a NaN for a negative argument, +inf at +inf."""
+    if x == 0.0:
+        return mpmath.ninf
+    if x < 0.0:
+        return mpmath.nan
+    if math.isinf(x):
+        return mpmath.inf
+    return mpmath.log(mpmath.mpf(x)) / mpmath.log(10)
+
+
+def root64_borders():
+    """Powers of two across the range (both signs), the edges and the subnormal floor."""
+    out = []
+    for bits in (0x0000000000000000, 0x8000000000000000, 0x0000000000000001,
+                 0x8000000000000001, 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000, 0x3FF0000000000000,
+                 0xBFF0000000000000, 0x4000000000000000, 0xC000000000000000,
+                 0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF):
+        out.extend(around64(bits, 4))
+    for exponent in range(-1074, 1024, 37):
+        center = gr.float64_to_bits(math.ldexp(1.0, exponent))
+        out.extend(around64(center, 2))
+        out.extend(around64(center | 0x8000000000000000, 2))
+    return dedupe64(out)
+
+
+def sqrt64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 sqrt: positives, negatives, every bucket, edges."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, 0.01, 100.0)),
+        ('wide', log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('buckets', log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -4, 12)),
+        ('negative', uniform_bits64(500, seed ^ 0xDEADBEEF, -100.0, -0.01)),
+        ('borders', root64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B) &
+                      np.uint64(0x7FFFFFFFFFFFFFFF)),
+        ('specials', special_bits64()),
+    ]
+
+
+def rsqrt64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 rsqrt: the same positive range, subnormal and negative."""
+    return sqrt64_sample(seed, uniform_dense, uniform_wide, subnormal_points)
+
+
+def cbrt64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 cbrt: both signs, every bucket, edges, subnormals."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -100.0, 100.0)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('buckets', signed_log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -4, 12)),
+        ('borders', root64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def log64_scaled_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for log2/log10: dense, wide, near one, every bucket, subnormal, borders."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, 0.5, 8.0)),
+        ('wide', log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('near-one', uniform_bits64(uniform_dense, seed ^ 0x0BADF00D, 1.0 - 1.0e-6,
+                                    1.0 + 1.0e-6)),
+        ('buckets', log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -4, 12)),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B) &
+                      np.uint64(0x7FFFFFFFFFFFFFFF)),
+        ('borders', log64_borders()),
+        ('specials', special_bits64()),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -3736,6 +3853,11 @@ FP64_FUNCTIONS = {
     'fmod': (ref_fmod64, fmod_remainder_sample64, 2, 1, F64_DPS, modulo_special_bits64),
     'remainder': (ref_remainder64, fmod_remainder_sample64, 2, 1, F64_DPS,
                   modulo_special_bits64),
+    'sqrt': (ref_sqrt64, sqrt64_sample, 1, 1, F64_DPS),
+    'rsqrt': (ref_rsqrt64, rsqrt64_sample, 1, 1, F64_DPS),
+    'cbrt': (ref_cbrt64, cbrt64_sample, 1, 1, F64_DPS),
+    'log2': (ref_log2_64, log64_scaled_sample, 1, 1, F64_DPS),
+    'log10': (ref_log10_64, log64_scaled_sample, 1, 1, F64_DPS),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any

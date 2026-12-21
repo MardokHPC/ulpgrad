@@ -216,6 +216,8 @@ if(ULPGRAD_BUILD_TESTS)
     ulpgrad_add_test(test_fp64_special_cases tests/test_fp64_special_cases.cpp)
     ulpgrad_add_test(test_fp64_fma tests/test_fp64_fma.cpp)
     ulpgrad_add_test(test_fp64_remainder tests/test_fp64_remainder.cpp)
+    ulpgrad_add_test(test_fp64_roots tests/test_fp64_roots.cpp)
+    ulpgrad_add_test(test_fp64_log_scaled tests/test_fp64_log_scaled.cpp)
     ulpgrad_add_test(test_fp64_table_freshness tests/test_fp64_table_freshness.cpp)
 
     # Release hygiene: the version in VERSION, in what project() reads, in the

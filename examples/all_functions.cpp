@@ -10,7 +10,9 @@
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
 #include <ulpgrad/fp64/remainder.h>
+#include <ulpgrad/fp64/roots.h>
 #include <ulpgrad/fp64/rounding.h>
+#include <ulpgrad/fp64/rsqrt.h>
 #include <ulpgrad/fp64/sign.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
@@ -82,7 +84,7 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // float64, opt-in: eighteen functions, their own table
+    // float64, opt-in: twenty-three functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
     double dab = ulpgrad::fp64::abs(-0.5);  // bit-level sign clear, payload preserved
@@ -101,6 +103,11 @@ float all_of_them(float x, float y) {
     double dfm = ulpgrad::fp64::fma(1.0, 2.0, 3.0);  // one rounding on the exact 106-bit product
     double dfd = ulpgrad::fp64::fmod(7.0, 3.0);  // exact remainder, sign of the first argument
     double drm = ulpgrad::fp64::remainder(7.0, 3.0);  // nearest-even quotient on the bits
+    double dsq = ulpgrad::fp64::sqrt(9.0);  // the hardware step, exponent split on the bits
+    double drs = ulpgrad::fp64::rsqrt(4.0);  // bit-trick guess and four Newton steps
+    double dcb = ulpgrad::fp64::cbrt(8.0);  // exponent mod 3, one fit and one Newton step
+    double dlg2 = ulpgrad::fp64::log2(8.0);  // the log series scaled by log2(e) with hi+lo
+    double dlg10 = ulpgrad::fp64::log10(100.0);  // the same series scaled by log10(e)
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
@@ -113,11 +120,12 @@ float all_of_them(float x, float y) {
            static_cast<float>(dfl) + static_cast<float>(dtc) + static_cast<float>(drn) +
            static_cast<float>(dlr) + static_cast<float>(dllr) + static_cast<float>(dmn) +
            static_cast<float>(dmx) + static_cast<float>(dfm) + static_cast<float>(dfd) +
-           static_cast<float>(drm);
+           static_cast<float>(drm) + static_cast<float>(dsq) + static_cast<float>(drs) +
+           static_cast<float>(dcb) + static_cast<float>(dlg2) + static_cast<float>(dlg10);
 }
 
 int main() {
-    std::printf("sum of the sixty-six results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the seventy-one results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }
