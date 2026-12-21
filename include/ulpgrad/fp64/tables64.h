@@ -291,5 +291,59 @@ constexpr ErrorBound max_error_bounds[] = {
 
 constexpr int max_error_bounds_count = 8;
 
+// Declared bound for fp64 fma, 11,619 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int fma_max_ulp = 0;
+
+constexpr ErrorBound fma_error_bounds[] = {
+    {"[0, 1)", 0, 2378LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 398LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 378LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 157LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 159LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 164LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 180LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7805LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int fma_error_bounds_count = 8;
+
+// Declared bound for fp64 fmod, 15,369 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int fmod_max_ulp = 0;
+
+constexpr ErrorBound fmod_error_bounds[] = {
+    {"[0, 1)", 0, 5408LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 735LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 774LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 411LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 412LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 6799LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int fmod_error_bounds_count = 8;
+
+// Declared bound for fp64 remainder, 15,369 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int remainder_max_ulp = 0;
+
+constexpr ErrorBound remainder_error_bounds[] = {
+    {"[0, 1)", 0, 5408LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 735LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 774LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 411LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 412LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 6799LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int remainder_error_bounds_count = 8;
+
 }  // namespace fp64
 }  // namespace ulpgrad

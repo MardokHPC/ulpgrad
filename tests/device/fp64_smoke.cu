@@ -2,7 +2,7 @@
 // declared bound against the committed golden reference.
 //
 // A separate translation unit on purpose. The float32 smoke file compiles
-// forty-seven functions for `sm_75`; adding fifteen binary64 ones there would put
+// forty-seven functions for `sm_75`; adding eighteen binary64 ones there would put
 // the slowest device code in the way of the one every run pays for, and the fp64
 // line is opt-in anyway. The driver is tests/device/harness64.h, the binary64
 // counterpart of tests/device/harness.h: same arity rules, same typed-output
@@ -23,9 +23,11 @@
 #include "harness64.h"
 
 #include <ulpgrad/fp64/exp.h>
+#include <ulpgrad/fp64/fma.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
+#include <ulpgrad/fp64/remainder.h>
 #include <ulpgrad/fp64/rounding.h>
 #include <ulpgrad/fp64/sign.h>
 #include <ulpgrad/fp64/tables64.h>
@@ -92,6 +94,19 @@ constexpr ulpgrad_harness64::Slot kSlots[] = {
     {"max", 2, 1,
      [](const double* in, double* out) { out[0] = ulpgrad::fp64::max(in[0], in[1]); },
      {ulpgrad::fp64::max_max_ulp, 0}},
+    {"fma", 3, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::fma(in[0], in[1], in[2]);
+     },
+     {ulpgrad::fp64::fma_max_ulp, 0}},
+    {"fmod", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::fmod(in[0], in[1]); },
+     {ulpgrad::fp64::fmod_max_ulp, 0}},
+    {"remainder", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::remainder(in[0], in[1]);
+     },
+     {ulpgrad::fp64::remainder_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -121,6 +136,12 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
             y[(3 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::copysign(x[i], x[1 * n + i]);
             y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::min(x[i], x[1 * n + i]);
             y[(14 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::max(x[i], x[1 * n + i]);
+            y[(16 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::fmod(x[i], x[1 * n + i]);
+            y[(17 * kSlotOutputs + 0) * n + i] =
+                ulpgrad::fp64::remainder(x[i], x[1 * n + i]);
+        } else {
+            y[(15 * kSlotOutputs + 0) * n + i] =
+                ulpgrad::fp64::fma(x[i], x[1 * n + i], x[2 * n + i]);
         }
     }
 }

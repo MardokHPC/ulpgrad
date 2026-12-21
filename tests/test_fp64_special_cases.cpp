@@ -1,8 +1,10 @@
 #include <ulpgrad/fp64/detail/fp64_bits.h>
 #include <ulpgrad/fp64/exp.h>
+#include <ulpgrad/fp64/fma.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
+#include <ulpgrad/fp64/remainder.h>
 #include <ulpgrad/fp64/rounding.h>
 #include <ulpgrad/fp64/sign.h>
 
@@ -46,6 +48,10 @@ static_assert(noexcept(ulpgrad::fp64::lround(1.0)), "lround cannot fail, so it c
 static_assert(noexcept(ulpgrad::fp64::llround(1.0)), "llround cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::fp64::min(1.0, 1.0)), "min cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::fp64::max(1.0, 1.0)), "max cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::fma(1.0, 1.0, 1.0)), "fma cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::fmod(1.0, 1.0)), "fmod cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::remainder(1.0, 1.0)),
+              "remainder cannot fail, so it cannot throw");
 
 TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
     const std::uint64_t patterns[] = {

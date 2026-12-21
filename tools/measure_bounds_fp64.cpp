@@ -26,9 +26,11 @@
 #include "reference_csv.h"
 
 #include "ulpgrad/fp64/exp.h"
+#include "ulpgrad/fp64/fma.h"
 #include "ulpgrad/fp64/log.h"
 #include "ulpgrad/fp64/minmax.h"
 #include "ulpgrad/fp64/predicates.h"
+#include "ulpgrad/fp64/remainder.h"
 #include "ulpgrad/fp64/rounding.h"
 #include "ulpgrad/fp64/sign.h"
 
@@ -88,6 +90,16 @@ constexpr struct {
      [](const double* in, double* out) { out[0] = ulpgrad::fp64::min(in[0], in[1]); }},
     {"max", 2, 1,
      [](const double* in, double* out) { out[0] = ulpgrad::fp64::max(in[0], in[1]); }},
+    {"fma", 3, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::fma(in[0], in[1], in[2]);
+     }},
+    {"fmod", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::fmod(in[0], in[1]); }},
+    {"remainder", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::remainder(in[0], in[1]);
+     }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);
