@@ -1,4 +1,4 @@
-// The measurement of the fp64 line: one schema-3 golden file in, the ULP
+// The measurement of the fp64 line: one schema-4 golden file in, the ULP
 // statistics of every output out, with the distance taken on 64-bit keys.
 //
 // Split from tools/measure_bounds_fp64.cpp for the same reason
@@ -10,7 +10,8 @@
 // can land 2^60 patterns away and a narrower type would report a small number for
 // a large error. The bucket layout is the float32 one, read from
 // tools/measurement.h so the two tables are comparable row by row and there is
-// one owner of the label list.
+// one owner of the label list. Outputs declared `bool` or `int64` are compared raw
+// on every point, as in the float32 measurement.
 
 #pragma once
 
@@ -25,6 +26,7 @@ namespace ulpgrad_measure64 {
 
 using ulpgrad::fp64::detail::bit_pattern_to_double;
 using ulpgrad::fp64::detail::double_to_bit_pattern;
+using ulpgrad::fp64::detail::is_nan_bits;
 using ulpgrad::fp64::detail::ulp_distance64;
 
 constexpr int kBucketCount = ulpgrad_measure::kBucketCount;
@@ -46,23 +48,20 @@ inline int bucket_of(std::uint64_t magnitude) {
     return index < kBucketCount ? index : kBucketCount - 1;
 }
 
-inline bool is_nan_bits(std::uint64_t bits) {
-    return (bits & 0x7FF0000000000000ull) == 0x7FF0000000000000ull &&
-           (bits & 0x000FFFFFFFFFFFFFull) != 0ull;
-}
-
 struct Bucket {
     std::uint64_t max_ulp = 0;
     long long points = 0;
     long long exact = 0;
+    long long mismatches = 0;
     std::uint64_t worst_inputs[kMaxArity] = {};
 };
 
 // The statistics of one output of one function.
 struct OutputResult {
-    long long measured = 0;       // points that carry a ULP distance
+    long long measured = 0;       // binary64 points that carry a ULP distance
     long long nan_results = 0;    // a NaN result for an argument that is not a NaN
     long long nan_mismatches = 0; // either end was a NaN and the bits differ
+    long long mismatches = 0;     // exact outputs: raw mismatches over the sample
     std::uint64_t max_ulp = 0;
     long long exact = 0;
     std::uint64_t worst_inputs[kMaxArity] = {};
@@ -78,18 +77,36 @@ struct Result {
     OutputResult output[kMaxOutputs];
 };
 
-// `evaluate` takes `arity` doubles and writes `outputs` results, from the same
-// files the float32 side reads, with the schema-3 reader behind it.
-inline void measure(const ulpgrad_reference::File64& file, void (*evaluate)(const double*, double*),
-                    Result* out) {
+// `evaluate` takes `arity` doubles and writes `outputs` results; `evaluate_exact`
+// is the raw-result evaluator for `bool`/`int64` outputs and may be null when the
+// file has none. Called once per record; a function whose arity or output count
+// disagrees with the file must be rejected by the caller before it gets here.
+// Returns false when a required evaluator is missing.
+inline bool measure(const ulpgrad_reference::File64& file,
+                    void (*evaluate)(const double*, double*),
+                    void (*evaluate_exact)(const double*, std::uint64_t*), Result* out) {
     *out = Result();
     out->arity = file.arity;
     out->outputs = file.outputs;
     out->points = static_cast<long long>(file.rows());
 
+    bool need_binary64 = false;
+    bool need_exact = false;
+    for (int o = 0; o < file.outputs; ++o) {
+        if (file.output_type(o) == ulpgrad_reference::OutputType::kBinary64) {
+            need_binary64 = true;
+        } else {
+            need_exact = true;
+        }
+    }
+    if ((need_binary64 && evaluate == nullptr) || (need_exact && evaluate_exact == nullptr)) {
+        return false;
+    }
+
     for (std::size_t row = 0; row < file.rows(); ++row) {
         double arguments[kMaxArity] = {};
         double results[kMaxOutputs] = {};
+        std::uint64_t exact_results[kMaxOutputs] = {};
         bool argument_is_nan = false;
         std::uint64_t magnitude = 0;
         for (int a = 0; a < file.arity; ++a) {
@@ -102,14 +119,33 @@ inline void measure(const ulpgrad_reference::File64& file, void (*evaluate)(cons
         if (argument_is_nan) {
             ++out->nan_arguments;
         }
-        evaluate(arguments, results);
+        if (need_binary64) {
+            evaluate(arguments, results);
+        }
+        if (need_exact) {
+            evaluate_exact(arguments, exact_results);
+        }
         const int bucket = bucket_of(magnitude);
 
         for (int o = 0; o < file.outputs; ++o) {
             OutputResult& stats = out->output[o];
+            if (file.output_type(o) != ulpgrad_reference::OutputType::kBinary64) {
+                const std::uint64_t expected_raw = file.output_raw(row, o);
+                const std::uint64_t got_raw = exact_results[o];
+                Bucket& range = stats.buckets[bucket];
+                ++range.points;
+                if (got_raw != expected_raw) {
+                    ++stats.mismatches;
+                    ++range.mismatches;
+                    for (int a = 0; a < file.arity; ++a) {
+                        stats.worst_inputs[a] = file.input(row, a);
+                    }
+                }
+                continue;
+            }
             const std::uint64_t expected_bits = file.output(row, o);
             const std::uint64_t got_bits = double_to_bit_pattern(results[o]);
-            if (argument_is_nan || is_nan_bits(expected_bits)) {
+            if (argument_is_nan || is_nan_bits(expected_bits) || is_nan_bits(got_bits)) {
                 if (!argument_is_nan) {
                     ++stats.nan_results;
                 }
@@ -145,6 +181,12 @@ inline void measure(const ulpgrad_reference::File64& file, void (*evaluate)(cons
             }
         }
     }
+    return true;
+}
+
+inline bool measure(const ulpgrad_reference::File64& file,
+                    void (*evaluate)(const double*, double*), Result* out) {
+    return measure(file, evaluate, nullptr, out);
 }
 
 }  // namespace ulpgrad_measure64

@@ -17,10 +17,10 @@ holds only where we happened to run it.
 A measurement record is one (function, output) pair, because a bound is a claim
 about one number: `sincos` has two results and therefore two constants,
 `sincos_out0_max_ulp` and `sincos_out1_max_ulp`. A function with a single output
-keeps the unsuffixed name (`exp_max_ulp`). Schema 3 float32 records declare
-`output_type`; `binary32` records carry ULP bounds, while `bool`/`int64` records
-are exact comparisons and emit `ExactBound` / `_max_mismatches` constants in the
-same table.
+keeps the unsuffixed name (`exp_max_ulp`). Schema 3 records declare
+`output_type`; `binary32`/`binary64` records carry ULP bounds, while `bool`/`int64`
+records are exact comparisons and emit `ExactBound` / `_max_mismatches` constants
+in the same table.
 
 Outputs, two views of the same numbers:
 
@@ -71,9 +71,9 @@ CANONICAL64 = os.path.join(REPO, 'data', 'error-bounds-fp64.json')
 DEFAULT_COMPARE64 = [os.path.join(REPO, 'data', 'error-bounds-fp64-gcc.json')]
 
 SCHEMA = 3
-SCHEMA64 = 2
+SCHEMA64 = 3
 
-# The result kinds schema 3 declares per output. `binary32` carries ULP
+# The result kinds schema 3 declares per output. `binary32`/`binary64` carry ULP
 # statistics (`max_ulp`); `bool` and `int64` are exact comparisons (`mismatches`).
 EXACT_TYPES = ('bool', 'int64')
 
@@ -125,6 +125,15 @@ SUITES = [
 ]
 
 
+SUITES64 = [
+    'tests/test_fp64_bits.cpp',
+    'tests/test_fp64_exp.cpp',
+    'tests/test_fp64_log.cpp',
+    'tests/test_fp64_table_freshness.cpp',
+    'tests/test_reference_csv.cpp',
+]
+
+
 # --------------------------------------------------------------------------- #
 # merging
 # --------------------------------------------------------------------------- #
@@ -135,44 +144,40 @@ def is_exact(record):
     return record.get('output_type') in EXACT_TYPES
 
 
-def load(path, schema=SCHEMA):
+def load(path, schema=SCHEMA, binary_type='binary32'):
     with open(path, 'r', encoding='ascii') as handle:
         data = json.load(handle)
     if data.get('schema') != schema:
         raise SystemExit('%s: unexpected schema %r, this generator expects schema %d'
                          % (path, data.get('schema'), schema))
+    allowed = (binary_type,) + EXACT_TYPES
     for record in data['functions']:
         for key in ('name', 'output', 'arity', 'outputs'):
             if key not in record:
                 raise SystemExit('%s: a record has no %r' % (path, key))
-        if schema == SCHEMA:
-            kind = record.get('output_type')
-            if kind not in ('binary32',) + EXACT_TYPES:
-                raise SystemExit('%s: %s output %d has no valid output_type: %r'
-                                 % (path, record['name'], record['output'], kind))
-        elif 'output_type' in record:
-            raise SystemExit('%s: schema %d records do not declare output_type'
-                             % (path, schema))
+        kind = record.get('output_type')
+        if kind not in allowed:
+            raise SystemExit('%s: %s output %d has no valid output_type: %r'
+                             % (path, record['name'], record['output'], kind))
         if not record['buckets']:
             raise SystemExit('%s: %s has no buckets' % (path, record['name']))
         if not 0 <= record['output'] < record['outputs']:
             raise SystemExit('%s: %s declares output %r of %r'
                              % (path, record['name'], record['output'], record['outputs']))
-        if schema == SCHEMA:
-            if is_exact(record):
-                if 'mismatches' not in record:
-                    raise SystemExit('%s: %s output %d has no mismatches'
-                                     % (path, record['name'], record['output']))
-                bucket_key = 'mismatches'
-            else:
-                if 'max_ulp' not in record:
-                    raise SystemExit('%s: %s output %d has no max_ulp'
-                                     % (path, record['name'], record['output']))
-                bucket_key = 'max_ulp'
-            for bucket in record['buckets']:
-                if bucket_key not in bucket:
-                    raise SystemExit('%s: %s output %d bucket has no %s'
-                                     % (path, record['name'], record['output'], bucket_key))
+        if is_exact(record):
+            if 'mismatches' not in record:
+                raise SystemExit('%s: %s output %d has no mismatches'
+                                 % (path, record['name'], record['output']))
+            bucket_key = 'mismatches'
+        else:
+            if 'max_ulp' not in record:
+                raise SystemExit('%s: %s output %d has no max_ulp'
+                                 % (path, record['name'], record['output']))
+            bucket_key = 'max_ulp'
+        for bucket in record['buckets']:
+            if bucket_key not in bucket:
+                raise SystemExit('%s: %s output %d bucket has no %s'
+                                 % (path, record['name'], record['output'], bucket_key))
     return data
 
 
@@ -379,9 +384,40 @@ def emit_header64(data, docs, path):
     lines.append('    int max_ulp;')
     lines.append('    long long points;')
     lines.append('};')
+    if any(is_exact(record) for record in data['functions']):
+        lines.append('')
+        lines.append('// One row of a declared exact comparison: an |x| bucket, mismatches and points.')
+        lines.append('struct ExactBound {')
+        lines.append('    const char* range;')
+        lines.append('    int max_mismatches;')
+        lines.append('    long long points;')
+        lines.append('};')
     lines.append('')
     for record in data['functions']:
         name = base_name(record)
+        if is_exact(record):
+            lines.append('// Declared exact comparison for fp64 %s, %s points, %d mismatches in the'
+                         ' worst measurement.'
+                         % (name, format(record['points'], ','), record['mismatches']))
+            for compiler, mismatches, _ in exact_per_compiler(docs, record):
+                lines.append('//   %s: %d mismatches' % (compiler, mismatches))
+            lines.append('constexpr int %s_max_mismatches = %d;' % (name, record['mismatches']))
+            lines.append('')
+            lines.append('constexpr ExactBound %s_exact_bounds[] = {' % name)
+            for index, bucket in enumerate(record['buckets']):
+                measured = ', '.join(
+                    '%s %d' % (compiler,
+                               function_of(doc, record['name'], record['output'])['buckets'][index]
+                               ['mismatches'])
+                    for compiler, doc in zip(compilers_of(docs), docs))
+                lines.append('    {"%s", %d, %dLL},  // %s'
+                             % (bucket['range'], bucket['mismatches'], bucket['points'], measured))
+            lines.append('};')
+            lines.append('')
+            lines.append('constexpr int %s_exact_bounds_count = %d;' %
+                         (name, len(record['buckets'])))
+            lines.append('')
+            continue
         lines.append('// Declared bound for fp64 %s, %s points, %.2f%% exactly rounded in the'
                      ' worst measurement.'
                      % (name, format(record['measured_points'], ','),
@@ -520,12 +556,15 @@ def fp64_section(data, docs):
     lines.append('')
     lines.append('A separate, opt-in line in the same repository: its own headers under')
     lines.append('`include/ulpgrad/fp64/`, its own table (`include/ulpgrad/fp64/tables64.h`),')
-    lines.append('its own golden files in `data/reference64/`, whose rows carry the third schema')
-    lines.append('(70 decimal digits, read by `kSchema64`), and its own measurement')
-    lines.append('(`tools/measure_bounds_fp64.cpp`), which writes the float32 measurement\'s JSON')
-    lines.append('layout, schema 2, into `data/error-bounds-fp64.json`. No float32 header includes')
-    lines.append('it, and `pow` is not part of it: it is the most expensive table of special cases')
-    lines.append('in the library and it is not in this milestone.')
+    lines.append('its own golden files in `data/reference64/`, whose rows carry schema 4')
+    lines.append('(16 hexadecimal digits per field and `# output_types:`; 70 decimal digits for')
+    lines.append('the analytic functions, read by `kSchema64`), and its own measurement')
+    lines.append('(`tools/measure_bounds_fp64.cpp`), which writes schema 3 into')
+    lines.append('`data/error-bounds-fp64.json` with one `output_type` per record. Every binary64')
+    lines.append('output carries ULP statistics; `bool` and `int64` outputs are exact comparisons')
+    lines.append('with `mismatches`, emitted as `ExactBound` constants like the float32 ones. No')
+    lines.append('float32 header includes it, and `pow` is not part of it: it is the most')
+    lines.append('expensive table of special cases in the library and it is not in this milestone.')
     lines.append('')
     lines.append('The distance is taken on `ulp_distance64`, the unsigned 64-bit image of the')
     lines.append('double: from -inf to +inf are 1.8e19 positions, more than an `int64` can hold,')
@@ -541,13 +580,15 @@ def fp64_section(data, docs):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference64/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`,'
-                 ' mpmath at 70 digits, direct RNE to binary64 |')
+                 ' mpmath at 70 digits (direct RNE to binary64) for `exp`/`log`, bit-level'
+                 ' and exact `fractions.Fraction` references on the binary64 patterns for the'
+                 ' service functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds-fp64.json`,'
                  ' `data/error-bounds-fp64-gcc.json` |')
     lines.append('| declared numbers | `include/ulpgrad/fp64/tables64.h`, this file |')
-    lines.append('| tests that keep them honest | `tests/test_fp64_exp.cpp`,'
-                 ' `tests/test_fp64_log.cpp`, `tests/test_fp64_table_freshness.cpp` |')
+    lines.append('| tests that keep them honest | %s |'
+                 % ', '.join('`%s`' % name for name in SUITES64))
     lines.append('')
     lines.append('| compiler | date | OS / arch | CPU |')
     lines.append('|---|---|---|---|')
@@ -844,8 +885,7 @@ def self_test():
         # compile both into one table, and `exp_max_ulp` would mean two things.
         def binary64_record(record, name):
             copy_record = dict(record)
-            copy_record.pop('output_type', None)
-            copy_record.update(name=name, output=0, outputs=1)
+            copy_record.update(name=name, output=0, outputs=1, output_type='binary64')
             return copy_record
 
         base64 = fake_measurement('compiler A', [1, 1], 500)['functions'][0]
@@ -871,6 +911,36 @@ def self_test():
                          'data/error-bounds-fp64.json'):
             if expected not in markdown64_text:
                 failures.append('error-tables.md has no %r in the fp64 section' % expected)
+
+        # Typed fp64 records: bool/int64 outputs emit ExactBound in tables64.h and
+        # the exact block of the fp64 markdown section, with output_type validated
+        # against binary64 rather than binary32.
+        exact64_records = []
+        for name, kind in (('isnan', 'bool'), ('lround', 'int64')):
+            record = fake_exact_measurement('compiler A', 2, name, kind)['functions'][0]
+            exact64_records.append(record)
+        fake64_exact = {'schema': SCHEMA64, 'precision': 'float64', 'generated_by': 'self-test',
+                        'date': 'Jan 1 2000',
+                        'machine': {'os': 'none', 'arch': 'none', 'cpu': 'none',
+                                    'compiler': 'compiler A'},
+                        'functions': exact64_records}
+        with open(canonical_path, 'w', encoding='ascii') as handle:
+            json.dump(fake64_exact, handle)
+        loaded64 = load(canonical_path, SCHEMA64, 'binary64')
+        emit_header64(loaded64, [loaded64], header64)
+        emit_markdown(fake64, docs64, markdown, (loaded64, [loaded64]))
+        with open(header64, 'r', encoding='ascii') as handle:
+            exact_header64 = handle.read()
+        with open(markdown, 'r', encoding='ascii') as handle:
+            exact_markdown64 = handle.read()
+        for expected in ('struct ExactBound {', 'constexpr int isnan_max_mismatches = 2;',
+                         'constexpr ExactBound isnan_exact_bounds[] = {',
+                         'constexpr int lround_exact_bounds_count = 8;'):
+            if expected not in exact_header64:
+                failures.append('tables64.h has no %r' % expected)
+        for expected in ('## `isnan` (fp64)', '## `lround` (fp64)', 'An exact comparison'):
+            if expected not in exact_markdown64:
+                failures.append('fp64 error-tables.md has no %r for an exact record' % expected)
 
     for failure in failures:
         print('self-test: ' + failure)
@@ -925,7 +995,8 @@ def main(argv=None):
     # The fp64 line: its own files, the same merge. A tree without the fp64
     # measurement is a tree from before M10, and the generator says so instead of
     # writing a table without the line it belongs to.
-    fp64_docs = [load(path, SCHEMA64) for path in [args.input64] + args.compare64]
+    fp64_docs = [load(path, SCHEMA64, 'binary64')
+                 for path in [args.input64] + args.compare64]
     fp64_data = copy.deepcopy(fp64_docs[0])
     for doc, path in zip(fp64_docs[1:], args.compare64):
         merge(fp64_data, doc, path)
@@ -951,12 +1022,20 @@ def main(argv=None):
                      format(record['measured_points'], ','), len(record['buckets']),
                      os.path.relpath(args.header, REPO)))
     for record in fp64_data['functions']:
-        print('%-5s max %d ulp (%s), %s points, %d buckets -> %s (fp64)'
-              % (base_name(record), record['max_ulp'],
-                 ', '.join('%s %d' % (compiler, max_ulp)
-                           for compiler, max_ulp, _ in per_compiler(fp64_docs, record)),
-                 format(record['measured_points'], ','), len(record['buckets']),
-                 os.path.relpath(args.header64, REPO)))
+        if is_exact(record):
+            print('%-5s max %d mismatches (%s), %s points, %d buckets -> %s (fp64)'
+                  % (base_name(record), record['mismatches'],
+                     ', '.join('%s %d' % (compiler, mismatches)
+                               for compiler, mismatches, _ in exact_per_compiler(fp64_docs, record)),
+                     format(record['points'], ','), len(record['buckets']),
+                     os.path.relpath(args.header64, REPO)))
+        else:
+            print('%-5s max %d ulp (%s), %s points, %d buckets -> %s (fp64)'
+                  % (base_name(record), record['max_ulp'],
+                     ', '.join('%s %d' % (compiler, max_ulp)
+                               for compiler, max_ulp, _ in per_compiler(fp64_docs, record)),
+                     format(record['measured_points'], ','), len(record['buckets']),
+                     os.path.relpath(args.header64, REPO)))
     print('wrote %s' % os.path.relpath(args.markdown, REPO))
     print('wrote %s' % os.path.relpath(args.readme, REPO))
     return 0

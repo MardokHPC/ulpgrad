@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The four device suites on real GPUs through Modal, one container per architecture.
+"""The device suites on real GPUs through Modal, one container per architecture.
 
   python tools/modal_device_check.py --dry-run          # the plan and the price, no account, no GPU
   modal run tools/modal_device_check.py                 # same plan, stops before spending
@@ -8,7 +8,8 @@
   python tools/modal_device_check.py --dry-run --skip sm_120 --run-seconds 60
 
 Each container compiles exp_smoke (47 float32 functions, arity 1 to 3), harness_selfcheck
-(pair, triple and typed), fp64_smoke and ftz_check (golden sample, every float32 subnormal, eight
+(pair, triple and typed), fp64_smoke, fp64_selfcheck (the typed fp64 fixture with its
+mutation control) and ftz_check (golden sample, every float32 subnormal, eight
 two-argument blocks, five typed outputs and the fma ternary grid) with
 `-arch=sm_XX -cudart=static`, runs them
 against data/reference and data/reference64 as tests/device/run.sh does, and prints the GPU,
@@ -59,7 +60,7 @@ IMAGE_REF = "nvidia/cuda:12.8.1-devel-ubuntu24.04"
 REPO_REMOTE = "/repo"
 BUILD_DIR = "/tmp/ulpgrad-device"
 
-# Seconds a container is alive, worst case. COMPILE is measured (8-25 s for the four suites on
+# Seconds a container is alive, worst case. COMPILE is measured (8-25 s for the suites on
 # the 34-function tree); RUN is the one assumption and deliberately above the expected 20-40 s:
 # see --run-seconds. STARTUP_SECONDS is the plan's assumption only: cost_usd is the measured
 # body, and the invoice adds the startup it cannot see (on 2026-12-17: 13 s per container in
@@ -130,6 +131,8 @@ def _suite_commands(spec):
         ("harness_selfcheck", base + host + ["-o", f"{BUILD_DIR}/harness_selfcheck",
                                              f"{where}/harness_selfcheck.cu"]),
         ("fp64_smoke", base + host + ["-o", f"{BUILD_DIR}/fp64_smoke", f"{where}/fp64_smoke.cu"]),
+        ("fp64_selfcheck", base + host + ["-o", f"{BUILD_DIR}/fp64_selfcheck",
+                                          f"{where}/fp64_selfcheck.cu"]),
         # Two device translation units, one flag apart, plus the host main: run.sh --ftz, one process.
         ("ftz_off", base + host + ["-ftz=false", "-c", f"{where}/ftz_off.cu",
                                    "-o", f"{BUILD_DIR}/ftz_off.o"]),
@@ -144,6 +147,7 @@ def _suite_commands(spec):
         ("exp_smoke", [f"{BUILD_DIR}/exp_smoke", f"{REPO_REMOTE}/data/reference"]),
         ("harness_selfcheck", [f"{BUILD_DIR}/harness_selfcheck", f"{REPO_REMOTE}/tests/data"]),
         ("fp64_smoke", [f"{BUILD_DIR}/fp64_smoke", f"{REPO_REMOTE}/data/reference64"]),
+        ("fp64_selfcheck", [f"{BUILD_DIR}/fp64_selfcheck", f"{REPO_REMOTE}/tests/data"]),
         ("ftz_check", [f"{BUILD_DIR}/ftz_check", f"{REPO_REMOTE}/data/reference"]),
     ]
     return compile_steps, run_steps
@@ -325,7 +329,7 @@ def _compile(spec, budget_end):
 
 
 def check_architecture(spec, timeout=900):
-    """Compile and run the four suites on one GPU. Returns a report, never raises on a FAIL."""
+    """Compile and run the device suites on one GPU. Returns a report, never raises on a FAIL."""
     started = time.monotonic()
     budget_end = started + timeout - 10.0
     report = {"arch": spec["arch"], "gpu": spec["gpu"], "price": spec["price"],
@@ -570,7 +574,7 @@ if modal is not None:
         if effective < 60:
             print()
             print(f"Refusing to start: {max_usd:.2f} USD buys {ceiling} s per container on these "
-                  f"{len(specs)} architectures, too little for a 16 s compile and four suites.")
+                  f"{len(specs)} architectures, too little for a 16 s compile and the suites.")
             print("Narrow the pass with --only, or raise --max-usd.")
             raise SystemExit(2)
         # One container per architecture, spawned together: the wall clock is the slowest card,

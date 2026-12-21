@@ -1645,12 +1645,15 @@ The rounding of the reference is done on the significand, never through
 
 A separate, opt-in line in the same repository: its own headers under
 `include/ulpgrad/fp64/`, its own table (`include/ulpgrad/fp64/tables64.h`),
-its own golden files in `data/reference64/`, whose rows carry the third schema
-(70 decimal digits, read by `kSchema64`), and its own measurement
-(`tools/measure_bounds_fp64.cpp`), which writes the float32 measurement's JSON
-layout, schema 2, into `data/error-bounds-fp64.json`. No float32 header includes
-it, and `pow` is not part of it: it is the most expensive table of special cases
-in the library and it is not in this milestone.
+its own golden files in `data/reference64/`, whose rows carry schema 4
+(16 hexadecimal digits per field and `# output_types:`; 70 decimal digits for
+the analytic functions, read by `kSchema64`), and its own measurement
+(`tools/measure_bounds_fp64.cpp`), which writes schema 3 into
+`data/error-bounds-fp64.json` with one `output_type` per record. Every binary64
+output carries ULP statistics; `bool` and `int64` outputs are exact comparisons
+with `mismatches`, emitted as `ExactBound` constants like the float32 ones. No
+float32 header includes it, and `pow` is not part of it: it is the most
+expensive table of special cases in the library and it is not in this milestone.
 
 The distance is taken on `ulp_distance64`, the unsigned 64-bit image of the
 double: from -inf to +inf are 1.8e19 positions, more than an `int64` can hold,
@@ -1664,16 +1667,16 @@ else, not under a second mode.
 | step | file |
 |---|---|
 | golden reference | `data/reference64/exp.csv`, `data/reference64/log.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`, mpmath at 70 digits, direct RNE to binary64 |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`, mpmath at 70 digits (direct RNE to binary64) for `exp`/`log`, bit-level and exact `fractions.Fraction` references on the binary64 patterns for the service functions |
 | the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |
 | measured numbers | `data/error-bounds-fp64.json`, `data/error-bounds-fp64-gcc.json` |
 | declared numbers | `include/ulpgrad/fp64/tables64.h`, this file |
-| tests that keep them honest | `tests/test_fp64_exp.cpp`, `tests/test_fp64_log.cpp`, `tests/test_fp64_table_freshness.cpp` |
+| tests that keep them honest | `tests/test_fp64_bits.cpp`, `tests/test_fp64_exp.cpp`, `tests/test_fp64_log.cpp`, `tests/test_fp64_table_freshness.cpp`, `tests/test_reference_csv.cpp` |
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec 10 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec 10 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 21 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 21 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 ## `exp` (fp64)
 

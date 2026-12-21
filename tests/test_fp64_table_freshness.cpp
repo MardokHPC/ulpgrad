@@ -48,30 +48,30 @@ std::vector<ParsedFunction> load_merged(std::string* error) {
                                      error);
 }
 
-// A record is fp64 only if the file says so: the two measurement files have the same
-// schema number, and the one field that tells them apart is this one.
-bool declares_precision(const std::string& path, const char* precision) {
-    std::ifstream stream(path);
-    if (!stream) {
-        return false;
-    }
-    std::string line;
-    while (std::getline(stream, line)) {
-        if (line.find("\"precision\":") != std::string::npos) {
-            return line.find(precision) != std::string::npos;
-        }
-    }
-    return false;
-}
-
 }  // namespace
 
-TEST(Fp64TableFreshness, BothMeasurementsDeclareFloat64) {
+TEST(Fp64TableFreshness, BothMeasurementsAreSchemaThreeAndFloat64) {
     const std::string directory = ULPGRAD_TEST_DATA_DIR;
     for (const char* name : kMeasurements) {
         const std::string path = directory + "/" + name;
-        EXPECT_TRUE(declares_precision(path, "float64"))
-            << path << " does not say it measured binary64: the table would mix two word sizes";
+        std::ifstream stream(path);
+        ASSERT_TRUE(stream.good()) << "cannot open " << path;
+        std::string line;
+        bool found_schema = false;
+        bool found_precision = false;
+        while (std::getline(stream, line)) {
+            if (line.find("\"schema\": ") != std::string::npos) {
+                EXPECT_EQ(ulpgrad_json::integer_after(line, "\"schema\": "), 3) << path;
+                found_schema = true;
+            }
+            if (line.find("\"precision\":") != std::string::npos) {
+                EXPECT_NE(line.find("float64"), std::string::npos)
+                    << path << " does not say it measured binary64: the table would mix two word sizes";
+                found_precision = true;
+            }
+        }
+        EXPECT_TRUE(found_schema) << path << " has no schema line";
+        EXPECT_TRUE(found_precision) << path << " has no precision line";
     }
 }
 
@@ -79,9 +79,11 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
+    EXPECT_EQ(functions.size(), 2u);
     for (const char* name : kFunctions) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds-fp64.json has no " << name << " entry";
+        EXPECT_EQ(function->output_type, "binary64") << name;
         EXPECT_EQ(function->buckets.size(), 8u) << name << " has no bucket table";
     }
 }

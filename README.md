@@ -223,7 +223,7 @@ runs the headers against the reference and writes the JSON; `tools/gen_table.py`
 `tables.h`, `tables64.h` and `docs/error-tables.md`. `tests/test_table_freshness.cpp` fails if
 the generated header and either committed measurement disagree.
 
-- **Host suites:** 29 host suites, 328 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 29 host suites, 334 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every

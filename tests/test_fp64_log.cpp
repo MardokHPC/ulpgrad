@@ -16,7 +16,7 @@
 // the halving branch at m = sqrt(2), the subnormal reduction, one and its
 // neighbours, and the whole negative domain.
 //
-// The golden file is data/reference64/log.csv, schema 3, at 70 decimal digits.
+// The golden file is data/reference64/log.csv, schema 4, at 70 decimal digits.
 // The declared bound comes from include/ulpgrad/fp64/tables64.h.
 
 namespace {

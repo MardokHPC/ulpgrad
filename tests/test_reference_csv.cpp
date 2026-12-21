@@ -26,6 +26,7 @@
 // float32; it is not a library function and no bound is declared for it.
 
 #include "measurement.h"
+#include "measurement64.h"
 #include "reference_csv.h"
 
 #include <gtest/gtest.h>
@@ -76,8 +77,27 @@ constexpr GoldenShape kCommittedFiles[] = {
 static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 47,
               "every committed golden file has a shape entry");
 
+// Every committed fp64 golden file: 15 functions, schema 4 with 16 hex digits
+// per field, including the three bool predicates and the two int64 rounding
+// functions.
+constexpr GoldenShape kCommittedFp64Files[] = {
+    {"exp", 1, 1},
+    {"log", 1, 1},
+};
+
+static_assert(sizeof kCommittedFp64Files / sizeof kCommittedFp64Files[0] == 2,
+              "every committed fp64 golden file has a shape entry");
+
 std::string golden_path(const char* name) {
     return std::string(ULPGRAD_TEST_DATA_DIR) + "/reference/" + name + ".csv";
+}
+
+std::string golden64_path(const char* name) {
+    return std::string(ULPGRAD_TEST_DATA_DIR) + "/reference64/" + name + ".csv";
+}
+
+std::string typed64_path() {
+    return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/typed64.csv";
 }
 
 std::string pair_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/pair.csv"; }
@@ -113,6 +133,14 @@ std::string expect_parse_error(const std::string& text) {
 long long bucket_points(const ulpgrad_measure::OutputResult& output) {
     long long total = 0;
     for (const ulpgrad_measure::Bucket& bucket : output.buckets) {
+        total += bucket.points;
+    }
+    return total;
+}
+
+long long bucket_points64(const ulpgrad_measure64::OutputResult& output) {
+    long long total = 0;
+    for (const ulpgrad_measure64::Bucket& bucket : output.buckets) {
         total += bucket.points;
     }
     return total;
@@ -156,6 +184,31 @@ TEST(ReferenceCsv, TheThirteenFilesStillHold112813Points) {
         total += static_cast<long long>(file.rows());
     }
     EXPECT_EQ(total, 112813);
+}
+
+TEST(ReferenceCsv, EveryCommittedFp64GoldenFileParses) {
+    for (const GoldenShape& shape : kCommittedFp64Files) {
+        const std::string path = golden64_path(shape.name);
+        ulpgrad_reference::File64 file;
+        std::string error;
+        ASSERT_TRUE(ulpgrad_reference::read64(path, &file, &error)) << error;
+        EXPECT_EQ(file.schema, ulpgrad_reference::kSchema64) << path;
+        EXPECT_EQ(ulpgrad_reference::kSchema64, 4) << "the fp64 files carry schema 4";
+        EXPECT_EQ(file.function, shape.name) << path;
+        EXPECT_EQ(file.arity, shape.arity) << path;
+        EXPECT_EQ(file.outputs, shape.outputs) << path;
+        for (int o = 0; o < file.outputs; ++o) {
+            const ulpgrad_reference::OutputType expected =
+                shape.output_type == ulpgrad_reference::OutputType::kBinary32
+                    ? ulpgrad_reference::OutputType::kBinary64
+                    : shape.output_type;
+            EXPECT_EQ(file.output_type(o), expected) << path << " output " << o;
+        }
+        EXPECT_EQ(static_cast<long long>(file.rows()), file.declared_points) << path;
+        EXPECT_GT(file.rows(), 5000u) << path << ": a sample that small is not the measurement";
+        EXPECT_FALSE(file.reference.empty()) << path << " says nothing about its arithmetic";
+        EXPECT_FALSE(file.seed.empty()) << path << " has no sample seed";
+    }
 }
 
 // ----------------------------------------------------------------------------- //
@@ -412,38 +465,112 @@ TEST(ReferenceCsv, ReadsMixedBinary32AndBoolOutputs) {
     EXPECT_TRUE(file.output_bool(0, 1));
 }
 
-TEST(ReferenceCsv, ReadsSchema3WithoutOutputTypes) {
+TEST(ReferenceCsv, RefusesSchema3InTheFloat64Reader) {
     const std::string text =
         "# schema: 3\n"
         "# function: binary64\n"
         "# arity: 1\n"
         "# outputs: 1\n"
-        "# points: 1\n"
-        "# columns: input1_bits_hex,output1_bits_hex\n"
-        "3ff0000000000000,4000000000000000\n";
-    ulpgrad_reference::File64 file;
-    std::string error;
-    ASSERT_TRUE(ulpgrad_reference::parse64(text, "inline", &file, &error)) << error;
-    EXPECT_EQ(file.schema, ulpgrad_reference::kSchema64);
-    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary64);
-    EXPECT_EQ(file.output(0, 0), 0x4000000000000000ull);
-    EXPECT_EQ(file.output_bits(0, 0), 0x4000000000000000ull);
-}
-
-TEST(ReferenceCsv, RefusesOutputTypesInASchema3File) {
-    const std::string text =
-        "# schema: 3\n"
-        "# function: binary64\n"
-        "# arity: 1\n"
-        "# outputs: 1\n"
-        "# output_types: binary64\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,output1_bits_hex\n"
         "3ff0000000000000,4000000000000000\n";
     ulpgrad_reference::File64 file;
     std::string error;
     EXPECT_FALSE(ulpgrad_reference::parse64(text, "inline", &file, &error));
+    EXPECT_NE(error.find("schema 4"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, ReadsBoolAndInt64Fp64Outputs) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: service64\n"
+        "# arity: 1\n"
+        "# outputs: 2\n"
+        "# output_types: bool,int64\n"
+        "# points: 2\n"
+        "# columns: input1_bits_hex,output1_bool_hex,output2_int64_hex\n"
+        "3ff0000000000000,1,ffffffffffffffff\n"
+        "7ff0000000000000,0,7fffffffffffffff\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::parse64(text, "inline", &file, &error)) << error;
+    EXPECT_EQ(file.schema, 4);
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBool);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kInt64);
+    EXPECT_TRUE(file.output_bool(0, 0));
+    EXPECT_FALSE(file.output_bool(1, 0));
+    EXPECT_EQ(file.output_int64(0, 1), -1);
+    EXPECT_EQ(file.output_int64(1, 1), INT64_MAX);
+    EXPECT_EQ(file.output_raw(0, 1), 0xFFFFFFFFFFFFFFFFull);
+    EXPECT_EQ(file.output_raw(1, 1), 0x7FFFFFFFFFFFFFFFull);
+}
+
+TEST(ReferenceCsv, RefusesBinary32InTheFloat64Reader) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: binary64\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# output_types: binary32\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3ff0000000000000,4000000000000000\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    EXPECT_FALSE(ulpgrad_reference::parse64(text, "inline", &file, &error));
+    EXPECT_NE(error.find("unknown output type"), std::string::npos) << error;
+    EXPECT_NE(error.find("binary32"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, ReadsMixedBinary64AndBoolFp64Outputs) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: mixed64\n"
+        "# arity: 1\n"
+        "# outputs: 2\n"
+        "# output_types: binary64,bool\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex,output2_bool_hex\n"
+        "3ff0000000000000,400921fb54442d18,1\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::parse64(text, "inline", &file, &error)) << error;
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBinary64);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kBool);
+    EXPECT_EQ(file.output_bits(0, 0), 0x400921FB54442D18ull);
+    EXPECT_TRUE(file.output_bool(0, 1));
+}
+
+TEST(ReferenceCsv, ReadsSchema4WithoutOutputTypesIsRefusedInBothReaders) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: exp\n"
+        "# arity: 1\n"
+        "# outputs: 1\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex\n"
+        "3f800000,402df854\n";
+    ulpgrad_reference::File file;
+    std::string error;
+    EXPECT_FALSE(ulpgrad_reference::parse(text, "inline", &file, &error));
     EXPECT_NE(error.find("output_types"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, ReadsTheTypedFp64Fixture) {
+    ulpgrad_reference::File64 file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::read64(typed64_path(), &file, &error)) << error;
+    EXPECT_EQ(file.function, "typed64");
+    EXPECT_EQ(file.arity, 1);
+    EXPECT_EQ(file.outputs, 2);
+    EXPECT_EQ(file.output_type(0), ulpgrad_reference::OutputType::kBool);
+    EXPECT_EQ(file.output_type(1), ulpgrad_reference::OutputType::kInt64);
+    ASSERT_EQ(file.rows(), 8u);
+    EXPECT_EQ(file.input(0, 0), 0x3FF0000000000000ull);
+    EXPECT_FALSE(file.output_bool(0, 0));
+    EXPECT_EQ(file.output_raw(0, 1), 0x3FF0000000000000ull);
+    EXPECT_TRUE(file.output_bool(1, 0));
+    EXPECT_EQ(file.output_int64(1, 1), static_cast<std::int64_t>(0xBFF0000000000000ull));
 }
 
 TEST(ReferenceCsv, RefusesSchema3InTheFloat32Reader) {
@@ -788,4 +915,55 @@ TEST(Measurement, ReadsBoolAndInt64OutputsRawAndCountsMismatches) {
     ulpgrad_measure::Result missing;
     EXPECT_FALSE(ulpgrad_measure::measure(file, nullptr, nullptr, &missing));
     EXPECT_FALSE(ulpgrad_measure::measure(file, nullptr, &missing));
+}
+
+TEST(Measurement64, ReadsBoolAndInt64OutputsRawAndCountsMismatches) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: service64\n"
+        "# arity: 2\n"
+        "# outputs: 2\n"
+        "# output_types: bool,int64\n"
+        "# points: 2\n"
+        "# columns: input1_bits_hex,input2_bits_hex,output1_bool_hex,output2_int64_hex\n"
+        "3ff0000000000000,bff0000000000000,0,bff0000000000000\n"
+        "bff0000000000000,3ff0000000000000,1,3ff0000000000000\n";
+    ulpgrad_reference::File64 file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::parse64(text, "inline", &file, &error)) << error;
+
+    ulpgrad_measure64::Result result;
+    ASSERT_TRUE(ulpgrad_measure64::measure(
+        file, nullptr,
+        [](const double* in, std::uint64_t* out) {
+            const std::uint64_t first = ulpgrad::fp64::detail::double_to_bit_pattern(in[0]);
+            const std::uint64_t second = ulpgrad::fp64::detail::double_to_bit_pattern(in[1]);
+            out[0] = (first & 0x8000000000000000ull) != 0ull ? 1u : 0u;
+            out[1] = second;
+        },
+        &result));
+    EXPECT_EQ(result.points, 2);
+    for (int o = 0; o < 2; ++o) {
+        EXPECT_EQ(result.output[o].mismatches, 0) << "output " << o;
+        EXPECT_EQ(result.output[o].measured, 0) << "output " << o;
+        EXPECT_EQ(bucket_points64(result.output[o]), 2) << "output " << o;
+    }
+
+    ulpgrad_measure64::Result damaged;
+    ASSERT_TRUE(ulpgrad_measure64::measure(
+        file, nullptr,
+        [](const double* in, std::uint64_t* out) {
+            const std::uint64_t first = ulpgrad::fp64::detail::double_to_bit_pattern(in[0]);
+            const std::uint64_t second = ulpgrad::fp64::detail::double_to_bit_pattern(in[1]);
+            out[0] = (first & 0x8000000000000000ull) != 0ull ? 0u : 1u;
+            out[1] = second;
+        },
+        &damaged));
+    EXPECT_EQ(damaged.output[0].mismatches, 2);
+    EXPECT_EQ(damaged.output[1].mismatches, 0);
+
+    ulpgrad_measure64::Result missing;
+    EXPECT_FALSE(ulpgrad_measure64::measure(file, nullptr, nullptr, &missing));
+    ulpgrad_measure64::Result missing_binary;
+    EXPECT_FALSE(ulpgrad_measure64::measure(file, nullptr, &missing_binary));
 }

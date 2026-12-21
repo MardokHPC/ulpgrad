@@ -7,7 +7,9 @@
 #              the committed golden files, plus the declared bound on the device;
 #              then harness_selfcheck: the same driver on a two-argument,
 #              two-output function, a three-argument function and a typed
-#              bool/int64 fixture with its mutation control.
+#              bool/int64 fixture with its mutation control; then the fp64 line
+#              (fifteen binary64 functions) and its typed fixture with its own
+#              mutation control.
 #   --ftz      ftz_check: the same headers compiled -ftz=false and -ftz=true in
 #              one process, compared bit for bit on the golden sample and on
 #              every float32 subnormal argument, with the bound checked under
@@ -53,6 +55,11 @@ if [[ "$mode" == "plain" ]]; then
         nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -o "$out/fp64_smoke" \
             "$here/fp64_smoke.cu"
         "$out/fp64_smoke" "$repo/data/reference64" || rc=$?
+    fi
+    if [[ "$rc" -eq 0 ]]; then
+        nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -o "$out/fp64_selfcheck" \
+            "$here/fp64_selfcheck.cu"
+        "$out/fp64_selfcheck" "$repo/tests/data" || rc=$?
     fi
 else
     # Two device translation units, one flag apart, plus the host main.
