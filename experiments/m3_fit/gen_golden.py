@@ -4058,6 +4058,191 @@ def atan2_64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 hyperbolic and inverse hyperbolic functions
+# --------------------------------------------------------------------------- #
+
+def ref_sinh64(x):
+    """sinh(x): odd, -0 at -0, +-inf stays; beyond 712 the result is +-inf."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return x
+    if abs(x) > 712.0:
+        return mpmath.inf if x > 0 else mpmath.ninf
+    return mpmath.sinh(mpmath.mpf(x))
+
+
+def ref_cosh64(x):
+    """cosh(x): even, 1 at either zero, +-inf at +-inf."""
+    if math.isinf(x) or abs(x) > 712.0:
+        return mpmath.inf
+    return mpmath.cosh(mpmath.mpf(x))
+
+
+def ref_tanh64(x):
+    """tanh(x): odd, -0 at -0, the saturation tail is exactly +-1."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return 1.0 if x > 0 else -1.0
+    if abs(x) >= 40.0:
+        return 1.0 if x > 0 else -1.0
+    return mpmath.tanh(mpmath.mpf(x))
+
+
+def ref_asinh64(x):
+    """asinh(x): odd, -0 at -0, +-inf stays."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return x
+    return mpmath.asinh(mpmath.mpf(x))
+
+
+def ref_acosh64(x):
+    """acosh(x): domain x >= 1, +0 at 1, +inf at +inf, a NaN below 1."""
+    if x < 1.0:
+        return mpmath.nan
+    if x == 1.0:
+        return 0.0
+    if math.isinf(x):
+        return mpmath.inf
+    return mpmath.acosh(mpmath.mpf(x))
+
+
+def ref_atanh64(x):
+    """atanh(x): odd, +-inf at +-1, a NaN for |x| > 1, the sign of a zero kept."""
+    if x == 0.0:
+        return x
+    if abs(x) > 1.0:
+        return mpmath.nan
+    if abs(x) == 1.0:
+        return mpmath.inf if x > 0 else mpmath.ninf
+    return mpmath.atanh(mpmath.mpf(x))
+
+
+def hyperbolic64_borders():
+    """Zero, +-1, the 20 and 2^-27 edges, the overflow and saturation edges."""
+    out = []
+    # around64 wraps modulo 2^64: the edges at 0 and inf also sample the opposite sign and
+    # NaN payloads, which the golden's NaN counts include.
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x0000000000000001, 0x8000000000000001,
+                 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000,
+                 0x3FF0000000000000, 0xBFF0000000000000,
+                 0x3E40000000000000, 0xBE40000000000000,   # |x| = 2^-27
+                 0x4034000000000000, 0xC034000000000000,   # |x| = 20
+                 0x408633CE8FB9F87E, 0xC08633CE8FB9F87E,   # sinh/cosh overflow edge
+                 0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF):
+        out.extend(around64(bits, 8))
+    out.extend(around64(0x40330FC1931F09CA, 24))      # tanh saturation edge
+    out.extend(around64(0x40330FC1931F09CA | (1 << 63), 24))
+    for k in range(-1074, 1024, 37):
+        base = gr.round_to_f64_bits(mpmath.mpf(2) ** k)
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    for value in (0.5, 2.0, 3.0, 10.0, 19.0, 700.0, 710.0):
+        base = gr.round_to_f64_bits(mpmath.mpf(value))
+        out.extend(around64(base, 3))
+        out.extend(around64(base | (1 << 63), 3))
+    return dedupe64(out)
+
+
+def hyperbolic64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by sinh, cosh and tanh: dense, wide, small, structural, borders."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -5.0, 5.0)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('small', signed_log_uniform_bits64(uniform_wide // 2, seed ^ 0x0BAC0FFE, -1022, -26)),
+        ('structural', trig64_structural_sample()),
+        ('borders', hyperbolic64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def inverse_hyperbolic64_borders():
+    """Zero, +-1, the 2^-27 and 2^27 edges, every 1 - 2^-k and 1 + 2^-k."""
+    out = []
+    # around64 wraps modulo 2^64: the zero and inf edges also sample the sign bit and NaNs.
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x0000000000000001, 0x8000000000000001,
+                 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000,
+                 0x3E40000000000000, 0xBE40000000000000,   # |x| = 2^-27
+                 0x3FF0000000000000, 0xBFF0000000000000,   # +-1
+                 0x41A0000000000000, 0xC1A0000000000000,   # |x| = 2^27
+                 0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF):
+        out.extend(around64(bits, 8))
+    for k in range(1, 54):
+        value = 1.0 - math.ldexp(1.0, -k)
+        base = int(np.float64(value).view(np.uint64))
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+        above = int(np.float64(1.0 + math.ldexp(1.0, -k)).view(np.uint64))
+        out.extend(around64(above, 2))
+    for boundary in (0x3FF0000000000000, 0xBFF0000000000000):
+        out.extend(around64(boundary + 1, 2))
+        out.extend(around64(boundary - 1, 2))
+    for k in range(1, 55):
+        base = gr.round_to_f64_bits(mpmath.mpf(2) ** (-k))
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    return dedupe64(out)
+
+
+def asinh64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 asinh: dense, wide, tiny, every bucket, structural, borders."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -10.0, 10.0)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('near-zero', signed_log_uniform_bits64(uniform_wide // 2, seed ^ 0x0B0C0D0E,
+                                                -1022, -8)),
+        ('buckets', log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0F, -2, 12)),
+        ('structural', trig64_structural_sample()),
+        ('borders', inverse_hyperbolic64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def acosh64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 acosh: dense above 1, near one, wide, below the domain."""
+    rng = np.random.default_rng(seed)
+    count = max(1, uniform_wide // 2)
+    u = np.exp(rng.uniform(np.log(2.0 ** -52), np.log(0.5), count))
+    near_one = (1.0 + u).astype(np.float64).view(np.uint64)
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, 1.0, 10.0)),
+        ('near-one', near_one),
+        ('wide', log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, 0, 1023)),
+        ('below', uniform_bits64(300, seed ^ 0x0D0A1A, -10.0, 0.9999)),
+        ('structural', trig64_structural_sample()),
+        ('borders', inverse_hyperbolic64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def atanh64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 atanh: dense, near one, tiny, structural, borders."""
+    rng = np.random.default_rng(seed)
+    count = max(1, uniform_wide // 2)
+    u = np.exp(rng.uniform(np.log(2.0 ** -53), np.log(0.5), count))
+    near_one = np.concatenate([1.0 - u, -(1.0 - u)]).astype(np.float64).view(np.uint64)
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -0.95, 0.95)),
+        ('near-one', near_one),
+        ('near-zero', signed_log_uniform_bits64(count, seed ^ 0x0B0C0D0E, -1022, -8)),
+        ('structural', trig64_structural_sample()),
+        ('borders', inverse_hyperbolic64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -4267,6 +4452,12 @@ FP64_FUNCTIONS = {
     'atan2': (ref_atan2_64, atan2_64_sample, 2, 1, INVERSE_TRIG64_DPS),
     'asin': (ref_asin64, inverse_trig64_sample, 1, 1, INVERSE_TRIG64_DPS),
     'acos': (ref_acos64, inverse_trig64_sample, 1, 1, INVERSE_TRIG64_DPS),
+    'sinh': (ref_sinh64, hyperbolic64_sample, 1, 1, F64_DPS),
+    'cosh': (ref_cosh64, hyperbolic64_sample, 1, 1, F64_DPS),
+    'tanh': (ref_tanh64, hyperbolic64_sample, 1, 1, F64_DPS),
+    'asinh': (ref_asinh64, asinh64_sample, 1, 1, F64_DPS),
+    'acosh': (ref_acosh64, acosh64_sample, 1, 1, F64_DPS),
+    'atanh': (ref_atanh64, atanh64_sample, 1, 1, F64_DPS),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any

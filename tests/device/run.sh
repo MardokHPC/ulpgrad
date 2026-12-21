@@ -8,7 +8,7 @@
 #              then harness_selfcheck: the same driver on a two-argument,
 #              two-output function, a three-argument function and a typed
 #              bool/int64 fixture with its mutation control; then the fp64 line
-#              (thirty-one binary64 functions) and its typed fixture with its own
+#              (thirty-seven binary64 functions) and its typed fixture with its own
 #              mutation control.
 #   --ftz      ftz_check: the same headers compiled -ftz=false and -ftz=true in
 #              one process, compared bit for bit on the golden sample and on

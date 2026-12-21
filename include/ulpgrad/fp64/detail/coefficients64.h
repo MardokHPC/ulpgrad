@@ -289,6 +289,30 @@ constexpr double asin_16 = 0.03368099542280555;  // 0x3FA13EA2ABACE3CF
 
 }  // namespace inverse_trig_coeffs
 
+namespace hyperbolic_coeffs {
+
+// |x| < 2^-27: sinh(x) = x, cosh(x) = 1 and tanh(x) = x exactly
+constexpr std::uint64_t small_threshold_bits = 0x3E40000000000000ull;
+// |x| >= 20: sinh and cosh take half exp(|x|), the e^-|x| tail below half an ULP
+constexpr double large_threshold = 20.0;  // 0x4034000000000000
+// Smallest |x| whose correctly rounded sinh / cosh is +inf, and tanh is 1
+constexpr std::uint64_t sinh_overflow_bits = 0x408633CE8FB9F87Eull;
+constexpr std::uint64_t cosh_overflow_bits = 0x408633CE8FB9F87Eull;
+constexpr std::uint64_t tanh_saturation_bits = 0x40330FC1931F09CAull;
+
+}  // namespace hyperbolic_coeffs
+
+namespace inverse_hyperbolic_coeffs {
+
+// |x| < 2^-27: asinh and atanh round to x
+constexpr std::uint64_t small_threshold_bits = 0x3E40000000000000ull;
+// |x| >= 2^27: asinh and acosh take the ln(2|x|) path
+constexpr std::uint64_t large_threshold_bits = 0x41A0000000000000ull;
+// |z| < 0.4: log1p runs the atanh series directly on z
+constexpr double log1p_series_limit = 0.4;  // 0x3FD999999999999A
+
+}  // namespace inverse_hyperbolic_coeffs
+
 }  // namespace detail
 }  // namespace fp64
 }  // namespace ulpgrad

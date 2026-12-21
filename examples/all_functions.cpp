@@ -6,6 +6,8 @@
 #include <ulpgrad/fma.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
+#include <ulpgrad/fp64/hyperbolic.h>
+#include <ulpgrad/fp64/inverse_hyperbolic.h>
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
@@ -86,7 +88,7 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // float64, opt-in: thirty-one functions, their own table
+    // float64, opt-in: thirty-seven functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
     double dab = ulpgrad::fp64::abs(-0.5);  // bit-level sign clear, payload preserved
@@ -120,6 +122,12 @@ float all_of_them(float x, float y) {
     double da2 = ulpgrad::fp64::atan2(0.5, -0.75);  // the angle of (x, y), boundaries on bits
     double das = ulpgrad::fp64::asin(0.5);  // polynomial at 0.5, half-angle above it
     double dac = ulpgrad::fp64::acos(0.5);  // the complement, never pi/2 - asin near 1
+    double dsh = ulpgrad::fp64::sinh(0.5);  // expm1 identity below 20, half exp above
+    double dch = ulpgrad::fp64::cosh(0.5);  // 1 + t*u/2, so cosh never cancels
+    double dth = ulpgrad::fp64::tanh(0.5);  // expm1(2x)/(expm1(2x) + 2), +-1 when saturated
+    double dnh = ulpgrad::fp64::asinh(0.5);  // log1p(a + a^2/(1 + sqrt(1 + a^2)))
+    double dcc = ulpgrad::fp64::acosh(2.0);  // log1p(t + sqrt(t(x + 1))), t = x - 1
+    double dta = ulpgrad::fp64::atanh(0.5);  // 0.5 log1p(2a/(1 - a)), +-inf at +-1
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
@@ -136,11 +144,13 @@ float all_of_them(float x, float y) {
            static_cast<float>(dcb) + static_cast<float>(dlg2) + static_cast<float>(dlg10) +
            static_cast<float>(dsn) + static_cast<float>(dco) + static_cast<float>(dsn2) +
            static_cast<float>(dco2) + static_cast<float>(dtn) + static_cast<float>(dat) +
-           static_cast<float>(da2) + static_cast<float>(das) + static_cast<float>(dac);
+           static_cast<float>(da2) + static_cast<float>(das) + static_cast<float>(dac) +
+           static_cast<float>(dsh) + static_cast<float>(dch) + static_cast<float>(dth) +
+           static_cast<float>(dnh) + static_cast<float>(dcc) + static_cast<float>(dta);
 }
 
 int main() {
-    std::printf("sum of the eighty results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the eighty-six results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

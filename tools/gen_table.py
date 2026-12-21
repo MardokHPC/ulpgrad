@@ -140,6 +140,7 @@ SUITES64 = [
     'tests/test_fp64_log_scaled.cpp',
     'tests/test_fp64_trig.cpp',
     'tests/test_fp64_inverse_trig.cpp',
+    'tests/test_fp64_hyperbolic.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]
@@ -594,7 +595,8 @@ def fp64_section(data, docs):
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`,'
                  ' mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023),'
                  ' direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`,'
-                 ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos` and `tan`;'
+                 ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`,'
+                 ' `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh`;'
                  ' bit-level and exact `fractions.Fraction` references on the binary64 patterns'
                  ' for the service, `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')

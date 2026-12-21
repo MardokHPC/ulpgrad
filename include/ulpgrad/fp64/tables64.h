@@ -597,5 +597,113 @@ constexpr ErrorBound acos_error_bounds[] = {
 
 constexpr int acos_error_bounds_count = 8;
 
+// Declared bound for fp64 sinh, 11,995 points, 91.42% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int sinh_max_ulp = 2;
+
+constexpr ErrorBound sinh_error_bounds[] = {
+    {"[0, 1)", 2, 5800LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 687LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1406LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 743LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 25LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 146LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 2LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 3186LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int sinh_error_bounds_count = 8;
+
+// Declared bound for fp64 cosh, 11,995 points, 92.63% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int cosh_max_ulp = 1;
+
+constexpr ErrorBound cosh_error_bounds[] = {
+    {"[0, 1)", 1, 5800LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 687LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1406LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 743LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 25LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 146LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 2LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 3186LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int cosh_error_bounds_count = 8;
+
+// Declared bound for fp64 tanh, 11,995 points, 96.49% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int tanh_max_ulp = 2;
+
+constexpr ErrorBound tanh_error_bounds[] = {
+    {"[0, 1)", 2, 5800LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 687LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1406LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 0, 743LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 25LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 1, 146LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 2LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 3186LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int tanh_error_bounds_count = 8;
+
+// Declared bound for fp64 asinh, 15,971 points, 88.16% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int asinh_max_ulp = 2;
+
+constexpr ErrorBound asinh_error_bounds[] = {
+    {"[0, 1)", 2, 6602LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 861LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 894LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 1623LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 975LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 236LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 215LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 1, 4565LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int asinh_error_bounds_count = 8;
+
+// Declared bound for fp64 acosh, 8,350 points, 78.98% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int acosh_max_ulp = 2;
+
+constexpr ErrorBound acosh_error_bounds[] = {
+    {"[0, 1)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 2, 1893LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[2, 4)", 1, 763LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 1514LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 844LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 6LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 0, 3LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 1, 3327LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int acosh_error_bounds_count = 8;
+
+// Declared bound for fp64 atanh, 10,516 points, 91.27% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int atanh_max_ulp = 2;
+
+constexpr ErrorBound atanh_error_bounds[] = {
+    {"[0, 1)", 2, 10514LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 0, 2LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 0LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int atanh_error_bounds_count = 8;
+
 }  // namespace fp64
 }  // namespace ulpgrad
