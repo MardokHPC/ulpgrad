@@ -28,7 +28,8 @@ Plus the split constants: ``ln2`` (33-bit hi), ``log2(e)``, ``log10(e)`` and
 bit-trick magic and Newton step count, pi/2 in four binary64 words and 2/pi in
 two words plus its 38 Payne-Hanek limbs, the pi, pi/2 and pi/4 hi+lo pairs of
 the inverse trig core, the tan(pi/8) switch and the bisected atan saturation
-pattern.
+pattern, plus the hyperbolic overflow and tanh saturation edges and the 20 and
+2^-27 switches.
 
 Thresholds are bisected, not remembered: the smallest argument whose rounded
 ``exp`` overflows and the largest whose rounded ``exp`` underflows to zero are
@@ -73,6 +74,8 @@ INVERSE_TRIG_ASIN_R_MAX = '0.5'
 # pi/2's four words, 2/pi's limbs and the inverse-trig splits need more than the
 # fit's 60 digits: the last word of pi/2 sits near 2^-212.
 SPLIT_DPS = 450
+HYPERBOLIC_LARGE = '20'
+LOG1P_SERIES_LIMIT = '0.4'
 
 
 # --------------------------------------------------------------------------- #
@@ -348,6 +351,28 @@ def atan_saturation_bits():
         return gr._bisect_bits((1023 + 52) << 52, (1023 + 60) << 52, rounds_to_half_pi)
 
 
+def hyperbolic_overflow_bits(function):
+    """Smallest binary64 x whose correctly rounded function(x) is +inf."""
+    with mpmath.workdps(90):
+        def overflows(bits):
+            x = gr.bits_to_float64(bits)
+            return gr.round_to_f64_bits(function(mpmath.mpf(x))) == gr.F64_INF
+
+        return gr._bisect_bits((1023 + 9) << 52, (1023 + 10) << 52, overflows)
+
+
+def tanh_saturation_bits():
+    """Smallest binary64 x whose correctly rounded tanh(x) is 1.0."""
+    with mpmath.workdps(90):
+        target = gr.round_to_f64_bits(mpmath.mpf(1))
+
+        def saturates(bits):
+            x = gr.bits_to_float64(bits)
+            return gr.round_to_f64_bits(mpmath.tanh(mpmath.mpf(x))) == target
+
+        return gr._bisect_bits((1023 + 4) << 52, (1023 + 5) << 52, saturates)
+
+
 def exp_overflow_bits():
     """Smallest pattern whose correctly rounded exp is +inf (exp is monotone)."""
     def overflows(bits):
@@ -417,6 +442,12 @@ class Constants:
         self.atan_saturation_bits = atan_saturation_bits()
         self.small_threshold_bits = (1023 - 27) << 52
         self.cody_waite_limit_bits = (1023 + 27) << 52
+        self.sinh_overflow_bits = hyperbolic_overflow_bits(mpmath.sinh)
+        self.cosh_overflow_bits = hyperbolic_overflow_bits(mpmath.cosh)
+        self.tanh_saturation_bits = tanh_saturation_bits()
+        self.hyperbolic_large = to_double(mpmath.mpf(HYPERBOLIC_LARGE))
+        self.inverse_hyperbolic_large_bits = (1023 + 27) << 52
+        self.log1p_series_limit = to_double(mpmath.mpf(LOG1P_SERIES_LIMIT))
         self.overflow = mpmath.mpf(gr.bits_to_float64(exp_overflow_bits()))
         self.underflow = mpmath.mpf(gr.bits_to_float64(exp_underflow_bits()))
         self.sqrt2_fraction = sqrt2_fraction()
@@ -894,6 +925,153 @@ def emulated_atan2(c, y, x):
     return neg(result) if y_negative else result
 
 
+# --------------------------------------------------------------------------- #
+# the hyperbolic and inverse hyperbolic emulators
+# --------------------------------------------------------------------------- #
+
+
+def emulated_expm1(c, x):
+    """e^x - 1 for the non-negative arguments the headers hand it."""
+    k = rint(mul(x, c.inv_ln2))
+    r = fma(neg(k), c.ln2_hi, x)
+    r = fma(neg(k), c.ln2_lo, r)
+    p = horner(c.exp_s, r)
+    shift = int(k)
+    leading = sub(scale_by_pow2(mpmath.mpf(1), shift), mpmath.mpf(1))
+    return fma(r, scale_by_pow2(p, shift), leading)
+
+
+def emulated_half_exp(c, x):
+    """0.5 * e^x: the factor is folded into the power of two."""
+    k = rint(mul(x, c.inv_ln2))
+    r = fma(neg(k), c.ln2_hi, x)
+    r = fma(neg(k), c.ln2_lo, r)
+    p = horner(c.exp_s, r)
+    y = fma(r, p, mpmath.mpf(1))
+    return scale_by_pow2(y, int(k) - 1)
+
+
+def emulated_log1p(c, z):
+    """ln(1 + z) for the positive arguments the inverse hyperbolic core produces."""
+    if z < c.log1p_series_limit:
+        h = add(mpmath.mpf(2), z)
+        d = add(sub(mpmath.mpf(2), h), z)
+        s = div(z, h)
+        residual = fma(s, h, neg(z))
+        square = fma(s, s, mpmath.mpf(0))
+        p = horner(c.log_r, square)
+        two_s = add(s, s)
+        series = fma(mul(two_s, square), p, mpmath.mpf(0))
+        correction = neg(div(mul(mpmath.mpf(2),
+                                 add(residual, div(fma(z, d, mpmath.mpf(0)), h))), h))
+        return add(two_s, add(series, correction))
+    s = add(z, mpmath.mpf(1))
+    virtual = sub(s, z)
+    error = add(sub(z, sub(s, virtual)), sub(mpmath.mpf(1), virtual))
+    return add(emulated_log(c, s), div(error, s))
+
+
+def emulated_log_plus_ln2(c, value):
+    s = add(value, c.ln2_hi)
+    residual = add(sub(value, s), c.ln2_hi)
+    return add(s, add(residual, c.ln2_lo))
+
+
+def emulated_sinh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x
+    negative = (bits & 0x8000000000000000) != 0
+    a = mpmath.mpf(gr.bits_to_float64(magnitude))
+    if magnitude >= c.sinh_overflow_bits:
+        result = mpmath.inf
+    elif a >= c.hyperbolic_large:
+        result = emulated_half_exp(c, a)
+    else:
+        t = emulated_expm1(c, a)
+        u = div(t, add(mpmath.mpf(1), t))
+        result = mul(mpmath.mpf('0.5'), add(t, u))
+    return neg(result) if negative else result
+
+
+def emulated_cosh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return mpmath.mpf(1)
+    a = mpmath.mpf(gr.bits_to_float64(magnitude))
+    if magnitude >= c.cosh_overflow_bits:
+        return mpmath.inf
+    if a >= c.hyperbolic_large:
+        return emulated_half_exp(c, a)
+    t = emulated_expm1(c, a)
+    u = div(t, add(mpmath.mpf(1), t))
+    return fma(mul(mpmath.mpf('0.5'), t), u, mpmath.mpf(1))
+
+
+def emulated_tanh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x
+    negative = (bits & 0x8000000000000000) != 0
+    if magnitude >= c.tanh_saturation_bits:
+        result = mpmath.mpf(1)
+    else:
+        a = mpmath.mpf(gr.bits_to_float64(magnitude))
+        u = emulated_expm1(c, add(a, a))
+        result = div(u, add(u, mpmath.mpf(2)))
+    return neg(result) if negative else result
+
+
+def emulated_asinh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x
+    negative = (bits & 0x8000000000000000) != 0
+    a = mpmath.mpf(gr.bits_to_float64(magnitude))
+    if magnitude >= c.cody_waite_limit_bits:
+        result = emulated_log_plus_ln2(c, emulated_log(c, a))
+    else:
+        square = fma(a, a, mpmath.mpf(0))
+        root = to_double(mpmath.sqrt(to_double(fma(a, a, mpmath.mpf(1)))))
+        argument = add(a, div(square, add(mpmath.mpf(1), root)))
+        result = emulated_log1p(c, argument)
+    return neg(result) if negative else result
+
+
+def emulated_acosh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude >= c.cody_waite_limit_bits:
+        return emulated_log_plus_ln2(c, emulated_log(c, x))
+    t = sub(x, mpmath.mpf(1))
+    root = to_double(mpmath.sqrt(to_double(fma(t, add(x, mpmath.mpf(1)), mpmath.mpf(0)))))
+    return emulated_log1p(c, add(t, root))
+
+
+def emulated_atanh(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x
+    negative = (bits & 0x8000000000000000) != 0
+    a = mpmath.mpf(gr.bits_to_float64(magnitude))
+    numerator = add(a, a)
+    denominator = sub(mpmath.mpf(1), a)
+    ratio = div(numerator, denominator)
+    half = mul(mpmath.mpf('0.5'), emulated_log1p(c, ratio))
+    return neg(half) if negative else half
+
+
 def monotone_key(bits):
     magnitude = bits & 0x7FFFFFFFFFFFFFFF
     if bits & 0x8000000000000000:
@@ -961,6 +1139,32 @@ def reference_atan2(y, x):
     return mpmath.atan2(y, x)
 
 
+def reference_sinh(x):
+    return mpmath.sinh(x)
+
+
+def reference_cosh(x):
+    return mpmath.cosh(x)
+
+
+def reference_tanh(x):
+    if abs(x) >= 40:
+        return mpmath.mpf(1) if x > 0 else mpmath.mpf(-1)
+    return mpmath.tanh(x)
+
+
+def reference_asinh(x):
+    return mpmath.asinh(x)
+
+
+def reference_acosh(x):
+    return mpmath.acosh(x)
+
+
+def reference_atanh(x):
+    return mpmath.atanh(x)
+
+
 EXPERIMENTS = {
     'exp': (emulated_exp, reference_exp),
     'log': (emulated_log, reference_log),
@@ -975,6 +1179,12 @@ EXPERIMENTS = {
     'atan': (emulated_atan, reference_atan),
     'asin': (emulated_asin, reference_asin),
     'acos': (emulated_acos, reference_acos),
+    'sinh': (emulated_sinh, reference_sinh),
+    'cosh': (emulated_cosh, reference_cosh),
+    'tanh': (emulated_tanh, reference_tanh),
+    'asinh': (emulated_asinh, reference_asinh),
+    'acosh': (emulated_acosh, reference_acosh),
+    'atanh': (emulated_atanh, reference_atanh),
 }
 
 PAIR_EXPERIMENTS = {
@@ -1008,6 +1218,12 @@ def simulate(c, samples, label):
             if negative and label in ('log', 'log2', 'log10', 'sqrt', 'rsqrt'):
                 continue
             if label in ('asin', 'acos') and (bits & 0x7FFFFFFFFFFFFFFF) > 0x3FF0000000000000:
+                continue
+            if label == 'acosh':
+                acosh_magnitude = bits & 0x7FFFFFFFFFFFFFFF
+                if acosh_magnitude < 0x3FF0000000000000 or (bits & 0x8000000000000000) != 0:
+                    continue
+            if label == 'atanh' and (bits & 0x7FFFFFFFFFFFFFFF) >= 0x3FF0000000000000:
                 continue
             got = emulator(c, exact_argument)
             expected = to_double(reference(exact_argument))
@@ -1101,6 +1317,46 @@ def design_samples(name, count):
             samples.append(1 - mpmath.mpf(2) ** -k)
             samples.append(-(1 - mpmath.mpf(2) ** -k))
         samples += [mpmath.mpf('0.5'), mpmath.mpf('-0.5'), mpmath.mpf(1), mpmath.mpf(-1)]
+        return samples
+    if name in ('sinh', 'cosh'):
+        for i in range(count):
+            exponent = -30.0 + 39.0 * (i / (count - 1))
+            magnitude = mpmath.mpf(2) ** mpmath.mpf(exponent) * mpmath.mpf('1.1')
+            samples.append(-magnitude if i % 2 else magnitude)
+        samples += [mpmath.mpf(20), mpmath.mpf(-20), mpmath.mpf('19.999999'),
+                    mpmath.mpf('20.000001'), mpmath.mpf(700), mpmath.mpf(-700),
+                    mpmath.mpf(2) ** -27]
+        return samples
+    if name == 'tanh':
+        for i in range(count):
+            exponent = -40.0 + 60.0 * (i / (count - 1))
+            magnitude = mpmath.mpf(2) ** mpmath.mpf(exponent) * mpmath.mpf('1.7')
+            samples.append(-magnitude if i % 2 else magnitude)
+        samples += [mpmath.mpf(19), mpmath.mpf('19.061547465398498'), mpmath.mpf(1),
+                    mpmath.mpf(2) ** -27]
+        return samples
+    if name == 'asinh':
+        for i in range(count):
+            exponent = -100.0 + 200.0 * (i / (count - 1))
+            magnitude = mpmath.mpf(2) ** mpmath.mpf(exponent) * mpmath.mpf('1.3')
+            samples.append(-magnitude if i % 2 else magnitude)
+        samples += [mpmath.mpf(2) ** 27, mpmath.mpf(2) ** 27 * (1 - mpmath.mpf(2) ** -52),
+                    mpmath.mpf(1), mpmath.mpf(2) ** -27]
+        return samples
+    if name == 'acosh':
+        for i in range(count):
+            exponent = -50.0 + 110.0 * (i / (count - 1))
+            samples.append(1 + mpmath.mpf(2) ** mpmath.mpf(exponent))
+        samples += [mpmath.mpf(1), mpmath.mpf(2), mpmath.mpf(1) + mpmath.mpf(2) ** -52,
+                    mpmath.mpf(2) ** 27]
+        return samples
+    if name == 'atanh':
+        for i in range(count):
+            u = mpmath.mpf(i + 1) / mpmath.mpf(count + 1)
+            samples.append(2 * u - 1)
+        for k in range(1, 53, 5):
+            samples.append(1 - mpmath.mpf(2) ** -k)
+            samples.append(-(1 - mpmath.mpf(2) ** -k))
         return samples
     if name == 'atan2':
         pairs = []
@@ -1297,6 +1553,36 @@ def emit(c, path):
     lines.append('')
     lines.append('}  // namespace inverse_trig_coeffs')
     lines.append('')
+    lines.append('namespace hyperbolic_coeffs {')
+    lines.append('')
+    lines.append('// |x| < 2^-27: sinh(x) = x, cosh(x) = 1 and tanh(x) = x exactly')
+    lines.append('constexpr std::uint64_t small_threshold_bits = 0x%016Xull;'
+                 % c.small_threshold_bits)
+    lines.append('// |x| >= 20: sinh and cosh take half exp(|x|), the e^-|x| tail below half an ULP')
+    lines.append(declaration('constexpr double large_threshold', c.hyperbolic_large))
+    lines.append('// Smallest |x| whose correctly rounded sinh / cosh is +inf, and tanh is 1')
+    lines.append('constexpr std::uint64_t sinh_overflow_bits = 0x%016Xull;'
+                 % c.sinh_overflow_bits)
+    lines.append('constexpr std::uint64_t cosh_overflow_bits = 0x%016Xull;'
+                 % c.cosh_overflow_bits)
+    lines.append('constexpr std::uint64_t tanh_saturation_bits = 0x%016Xull;'
+                 % c.tanh_saturation_bits)
+    lines.append('')
+    lines.append('}  // namespace hyperbolic_coeffs')
+    lines.append('')
+    lines.append('namespace inverse_hyperbolic_coeffs {')
+    lines.append('')
+    lines.append('// |x| < 2^-27: asinh and atanh round to x')
+    lines.append('constexpr std::uint64_t small_threshold_bits = 0x%016Xull;'
+                 % c.small_threshold_bits)
+    lines.append('// |x| >= 2^27: asinh and acosh take the ln(2|x|) path')
+    lines.append('constexpr std::uint64_t large_threshold_bits = 0x%016Xull;'
+                 % c.inverse_hyperbolic_large_bits)
+    lines.append('// |z| < 0.4: log1p runs the atanh series directly on z')
+    lines.append(declaration('constexpr double log1p_series_limit', c.log1p_series_limit))
+    lines.append('')
+    lines.append('}  // namespace inverse_hyperbolic_coeffs')
+    lines.append('')
     lines.append('}  // namespace detail')
     lines.append('}  // namespace fp64')
     lines.append('}  // namespace ulpgrad')
@@ -1330,12 +1616,15 @@ def main(argv=None):
     print('sin %d, cos %d, atan %d, asin %d coefficients; 2/pi limbs %d; atan saturation 0x%016X'
           % (len(c.sin_tail), len(c.cos_tail), len(c.atan_tail), len(c.asin_tail),
              len(c.two_over_pi_words), c.atan_saturation_bits))
+    print('sinh overflow 0x%016X, cosh overflow 0x%016X, tanh saturation 0x%016X'
+          % (c.sinh_overflow_bits, c.cosh_overflow_bits, c.tanh_saturation_bits))
 
     if args.simulate:
         print('design simulation (exact arithmetic rounded to binary64):')
         worst = {}
         for name in ('exp', 'log', 'log2', 'log10', 'sqrt', 'rsqrt', 'cbrt',
-                     'sin', 'cos', 'tan', 'atan', 'asin', 'acos'):
+                     'sin', 'cos', 'tan', 'atan', 'asin', 'acos',
+                     'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh'):
             worst[name] = simulate(c, design_samples(name, args.points), name)
         worst['atan2'] = simulate_pairs(c, design_samples('atan2', args.points), 'atan2')
         print('design bound: %s (not the declared bound)'

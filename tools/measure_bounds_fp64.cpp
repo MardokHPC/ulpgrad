@@ -27,6 +27,8 @@
 
 #include "ulpgrad/fp64/exp.h"
 #include "ulpgrad/fp64/fma.h"
+#include "ulpgrad/fp64/hyperbolic.h"
+#include "ulpgrad/fp64/inverse_hyperbolic.h"
 #include "ulpgrad/fp64/inverse_trig.h"
 #include "ulpgrad/fp64/log.h"
 #include "ulpgrad/fp64/minmax.h"
@@ -119,6 +121,12 @@ constexpr struct {
      [](const double* in, double* out) { out[0] = ulpgrad::fp64::atan2(in[0], in[1]); }},
     {"asin", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::asin(in[0]); }},
     {"acos", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::acos(in[0]); }},
+    {"sinh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::sinh(in[0]); }},
+    {"cosh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::cosh(in[0]); }},
+    {"tanh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::tanh(in[0]); }},
+    {"asinh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::asinh(in[0]); }},
+    {"acosh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::acosh(in[0]); }},
+    {"atanh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::atanh(in[0]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

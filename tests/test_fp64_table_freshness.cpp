@@ -83,6 +83,18 @@ constexpr UlpFunction kUlpFunctions[] = {
      ulpgrad::fp64::asin_max_ulp},
     {"acos", ulpgrad::fp64::acos_error_bounds, ulpgrad::fp64::acos_error_bounds_count,
      ulpgrad::fp64::acos_max_ulp},
+    {"sinh", ulpgrad::fp64::sinh_error_bounds, ulpgrad::fp64::sinh_error_bounds_count,
+     ulpgrad::fp64::sinh_max_ulp},
+    {"cosh", ulpgrad::fp64::cosh_error_bounds, ulpgrad::fp64::cosh_error_bounds_count,
+     ulpgrad::fp64::cosh_max_ulp},
+    {"tanh", ulpgrad::fp64::tanh_error_bounds, ulpgrad::fp64::tanh_error_bounds_count,
+     ulpgrad::fp64::tanh_max_ulp},
+    {"asinh", ulpgrad::fp64::asinh_error_bounds, ulpgrad::fp64::asinh_error_bounds_count,
+     ulpgrad::fp64::asinh_max_ulp},
+    {"acosh", ulpgrad::fp64::acosh_error_bounds, ulpgrad::fp64::acosh_error_bounds_count,
+     ulpgrad::fp64::acosh_max_ulp},
+    {"atanh", ulpgrad::fp64::atanh_error_bounds, ulpgrad::fp64::atanh_error_bounds_count,
+     ulpgrad::fp64::atanh_max_ulp},
 };
 
 struct ExactFunction {
@@ -174,7 +186,7 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 32u);
+    EXPECT_EQ(functions.size(), 38u);
     for (const UlpFunction& function : kUlpFunctions) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
@@ -249,9 +261,10 @@ TEST(Fp64TableFreshness, TheTwoCompilersWereMeasuredOnTheSameSample) {
     ASSERT_TRUE(error.empty()) << error;
     for (const ParsedFunction& function : functions) {
         const bool exact = function.output_type == "bool" || function.output_type == "int64";
-        // asin and acos live on [-1, 1]: the buckets above 2 have no point, and that is
-        // the domain, not a hole in the sample.
-        const bool bounded_domain = function.name == "asin" || function.name == "acos";
+        // asin and acos live on [-1, 1] and acosh/atanh have a bounded or exclusive
+        // domain: the buckets with no measured point are the domain, not a hole.
+        const bool bounded_domain = function.name == "asin" || function.name == "acos" ||
+                                    function.name == "acosh" || function.name == "atanh";
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
         for (const ulpgrad_json::ParsedBound& bucket : function.buckets) {
             if (!bounded_domain) {

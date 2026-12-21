@@ -2,6 +2,8 @@
 #include <ulpgrad/fp64/detail/fp64_bits.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
+#include <ulpgrad/fp64/hyperbolic.h>
+#include <ulpgrad/fp64/inverse_hyperbolic.h>
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
@@ -93,6 +95,12 @@ TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
         ulpgrad::fp64::sincos(from_bits(bits), &sine, &cosine);
         expect_bits(sine, bits);
         expect_bits(cosine, bits);
+        expect_bits(ulpgrad::fp64::sinh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::cosh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::tanh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::asinh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::acosh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::atanh(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::abs(from_bits(bits)), bits & 0x7FFFFFFFFFFFFFFFull);
         expect_bits(ulpgrad::fp64::ceil(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::floor(from_bits(bits)), bits);
@@ -159,6 +167,16 @@ TEST(Fp64SpecialCases, InfinitiesAndZerosFollowTheContract) {
     expect_bits(ulpgrad::fp64::acos(from_bits(kNegZero)), bits_of(kHalfPi));
     expect_bits(ulpgrad::fp64::atan2(from_bits(kPosZero), from_bits(kNegInf)),
                 bits_of(ulpgrad::fp64::detail::inverse_trig_coeffs::pi));
+    expect_bits(ulpgrad::fp64::sinh(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::sinh(from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::fp64::cosh(from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::tanh(from_bits(kPosInf)), kOne);
+    expect_bits(ulpgrad::fp64::tanh(from_bits(kNegInf)), kOne | 0x8000000000000000ull);
+    expect_bits(ulpgrad::fp64::asinh(from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::fp64::acosh(from_bits(kOne)), kPosZero);
+    expect_bits(ulpgrad::fp64::acosh(from_bits(0xBFF0000000000000ull)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::atanh(from_bits(kOne)), kPosInf);
+    expect_bits(ulpgrad::fp64::atanh(from_bits(0xBFF0000000000000ull)), kNegInf);
 
     expect_bits(ulpgrad::fp64::ceil(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::ceil(from_bits(kNegInf)), kNegInf);
