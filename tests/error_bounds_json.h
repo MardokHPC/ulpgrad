@@ -5,8 +5,8 @@
 // still fail loudly on anything it does not recognise. Both freshness suites --
 // one per word size -- used to carry their own copy of this; the two copies are
 // one owner here, or the fp64 table would be checked by a reader nobody runs on
-// the float32 files. Schema 3 records carry `output_type`; `binary32` records
-// keep the ULP fields, `bool`/`int64` records carry `mismatches` instead.
+// the float32 files. Schema 3 records carry `output_type`; `binary32`/`binary64`
+// records keep the ULP fields, `bool`/`int64` records carry `mismatches` instead.
 
 #pragma once
 
@@ -100,7 +100,8 @@ inline std::vector<ParsedFunction> read_json(const std::string& path, std::strin
             functions.back().output = static_cast<int>(output);
         } else if (line.find("\"output_type\": \"") != std::string::npos) {
             const std::string output_type = string_after(line, "\"output_type\": \"");
-            if (output_type != "binary32" && output_type != "bool" && output_type != "int64") {
+            if (output_type != "binary32" && output_type != "binary64" &&
+                output_type != "bool" && output_type != "int64") {
                 *error = "unknown output_type '" + output_type + "' in " + path + ": '" + line +
                          "'";
                 return functions;

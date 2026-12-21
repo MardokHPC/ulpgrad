@@ -159,7 +159,7 @@ inline bool measure(const ulpgrad_reference::File& file,
             }
             const std::uint32_t expected_bits = file.output(row, o);
             const std::uint32_t got_bits = float_to_bit_pattern(results[o]);
-            if (argument_is_nan || is_nan_bits(expected_bits)) {
+            if (argument_is_nan || is_nan_bits(expected_bits) || is_nan_bits(got_bits)) {
                 if (!argument_is_nan) {
                     ++stats.nan_results;
                 }

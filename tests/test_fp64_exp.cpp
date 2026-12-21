@@ -14,7 +14,7 @@
 
 // The fp64 exp: the golden bound, and the contract at the edges of the range.
 //
-// The golden file is data/reference64/exp.csv, schema 3, written by
+// The golden file is data/reference64/exp.csv, schema 4, written by
 // experiments/m3_fit/gen_golden.py --precision float64 at 70 decimal digits and
 // rounded to binary64 directly on the significand. The declared bound comes from
 // include/ulpgrad/fp64/tables64.h, never from a number typed here.

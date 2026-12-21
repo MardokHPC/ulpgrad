@@ -8,7 +8,9 @@ rem   (no flag)      the golden parity and bound check: host against device,
 rem                  bit for bit, on every point of the committed CSV files;
 rem                  then harness_selfcheck, the same driver on a two-argument,
 rem                  two-output function, a three-argument function and a typed
-rem                  bool/int64 fixture with its mutation control.
+rem                  bool/int64 fixture with its mutation control; then the
+rem                  fp64 line (fifteen binary64 functions) and its typed
+rem                  fixture with its own mutation control.
 rem   --ftz          ftz_check: the same headers compiled -ftz=false and
 rem                  -ftz=true in one process, compared bit for bit on the
 rem                  golden sample and on every float32 subnormal argument.
@@ -69,8 +71,8 @@ if not "%RC%"=="0" (
   endlocal & exit /b %RC%
 )
 
-rem The fp64 line is a separate translation unit: two binary64 functions cost the
-rem device more registers than the forty-seven float32 ones, and they are opt-in.
+rem The fp64 line is a separate translation unit: fifteen binary64 functions cost
+rem the device more registers than the forty-seven float32 ones, and they are opt-in.
 "%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_smoke.exe fp64_smoke.cu
 if errorlevel 1 exit /b 1
 
@@ -81,6 +83,16 @@ if "%RC%"=="77" (
   popd
   endlocal & exit /b 0
 )
+if not "%RC%"=="0" (
+  popd
+  endlocal & exit /b %RC%
+)
+
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_selfcheck.exe fp64_selfcheck.cu
+if errorlevel 1 exit /b 1
+
+fp64_selfcheck.exe "%~dp0..\..\tests\data"
+set "RC=%errorlevel%"
 popd
 endlocal & exit /b %RC%
 

@@ -1,8 +1,8 @@
 {
-  "schema": 2,
+  "schema": 3,
   "precision": "float64",
   "generated_by": "tools/measure_bounds_fp64.cpp",
-  "date": "Dec 10 2026",
+  "date": "Dec 21 2026",
   "machine": {
     "os": "Windows",
     "arch": "x64",
@@ -13,6 +13,7 @@
     {
       "name": "exp",
       "output": 0,
+      "output_type": "binary64",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64",
@@ -39,6 +40,7 @@
     {
       "name": "log",
       "output": 0,
+      "output_type": "binary64",
       "arity": 1,
       "outputs": 1,
       "reference": "mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64",

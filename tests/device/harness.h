@@ -334,7 +334,7 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                     }
                     const std::uint32_t got_bits = float_to_bit_pattern(results[at]);
                     const std::uint32_t expected_bits = file.output(row, o);
-                    if (argument_is_nan || is_nan_bits(expected_bits)) {
+                    if (argument_is_nan || is_nan_bits(expected_bits) || is_nan_bits(got_bits)) {
                         ++output.bit_points;
                         if (got_bits != expected_bits) {
                             ++output.bit_mismatches;

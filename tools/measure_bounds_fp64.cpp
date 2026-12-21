@@ -9,14 +9,17 @@
 //
 // The fingerprint of every record is the same as the float32 file's, plus
 // `"precision": "float64"`: the generators read both, and a record that does not
-// say what word size it measured would be one more field to infer.
+// say what word size it measured would be one more field to infer. Schema 3
+// records carry `output_type`; `binary64` records carry ULP statistics, while
+// `bool`/`int64` records are exact comparisons with `mismatches` instead.
 //
 // Usage:
 //   ulpgrad_measure_fp64 [--data-dir data] [--out data/error-bounds-fp64.json]
 //
-// Exit code is 0 only when every reference file was read, its declared arity and
-// output count matched the table below, every NaN input came back bit-identical,
-// and every NaN *result* matched the pattern the reference generator promised.
+// Exit code is 0 only when every reference file was read, its declared arity,
+// output count and output types matched the table below, every NaN input came
+// back bit-identical, every NaN *result* matched the pattern the reference
+// generator promised, and every exact bool/int64 result matched the reference raw.
 
 #include "measurement64.h"
 #include "measurement_env.h"
@@ -35,11 +38,15 @@
 namespace {
 
 // The functions under measurement, in the order they appear in the JSON.
+// `evaluate_exact` and `output_types` stay null for a function whose every output
+// is binary64: a null `output_types` declares binary64 for every result.
 constexpr struct {
     const char* name;
     int arity;
     int outputs;
     void (*evaluate)(const double* arguments, double* results);
+    void (*evaluate_exact)(const double* arguments, std::uint64_t* results) = nullptr;
+    const char* output_types = nullptr;
 } kFunctions[] = {
     {"exp", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::exp(in[0]); }},
     {"log", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::log(in[0]); }},
@@ -70,11 +77,72 @@ std::string worst_text(const std::uint64_t* inputs, int arity) {
     return text;
 }
 
+const char* output_type_name(ulpgrad_reference::OutputType type) {
+    switch (type) {
+        case ulpgrad_reference::OutputType::kBinary32:
+            return "binary32";
+        case ulpgrad_reference::OutputType::kBool:
+            return "bool";
+        case ulpgrad_reference::OutputType::kInt64:
+            return "int64";
+        case ulpgrad_reference::OutputType::kBinary64:
+            return "binary64";
+    }
+    return "binary64";
+}
+
+// The output types the table declares for one function: a null list means every
+// output is binary64, a comma list carries one token per output.
+bool matches_output_types(const char* declared, const ulpgrad_reference::File64& file,
+                          std::string* error) {
+    std::vector<ulpgrad_reference::OutputType> types;
+    if (declared == nullptr) {
+        types.assign(static_cast<std::size_t>(file.outputs),
+                     ulpgrad_reference::OutputType::kBinary64);
+    } else {
+        const std::string text = declared;
+        std::size_t from = 0;
+        while (true) {
+            const std::size_t comma = text.find(',', from);
+            const std::string token =
+                text.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+            if (token == "binary64") {
+                types.push_back(ulpgrad_reference::OutputType::kBinary64);
+            } else if (token == "bool") {
+                types.push_back(ulpgrad_reference::OutputType::kBool);
+            } else if (token == "int64") {
+                types.push_back(ulpgrad_reference::OutputType::kInt64);
+            } else {
+                *error = "table output_types has unknown token '" + token + "'";
+                return false;
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            from = comma + 1;
+        }
+    }
+    if (static_cast<int>(types.size()) != file.outputs) {
+        *error = "table output_types declares " + std::to_string(types.size()) +
+                 " result(s), the file declares " + std::to_string(file.outputs);
+        return false;
+    }
+    for (int o = 0; o < file.outputs; ++o) {
+        if (file.output_type(o) != types[static_cast<std::size_t>(o)]) {
+            *error = "output " + std::to_string(o) + " is " + output_type_name(file.output_type(o)) +
+                     " in the file, the table says " +
+                     output_type_name(types[static_cast<std::size_t>(o)]);
+            return false;
+        }
+    }
+    return true;
+}
+
 void emit_json(std::FILE* out, const std::vector<ulpgrad_reference::File64>& files,
                const std::vector<ulpgrad_measure64::Result>& results) {
     const std::string cpu = ulpgrad_report::cpu_name();
     std::fprintf(out, "{\n");
-    std::fprintf(out, "  \"schema\": 2,\n");
+    std::fprintf(out, "  \"schema\": 3,\n");
     std::fprintf(out, "  \"precision\": \"float64\",\n");
     std::fprintf(out, "  \"generated_by\": \"tools/measure_bounds_fp64.cpp\",\n");
     std::fprintf(out, "  \"date\": \"%s\",\n", __DATE__);
@@ -95,37 +163,56 @@ void emit_json(std::FILE* out, const std::vector<ulpgrad_reference::File64>& fil
         const ulpgrad_measure64::Result& result = results[f];
         for (int o = 0; o < kFunctions[f].outputs; ++o) {
             const ulpgrad_measure64::OutputResult& stats = result.output[o];
+            const ulpgrad_reference::OutputType type = file.output_type(o);
             std::fprintf(out, "    {\n");
             std::fprintf(out, "      \"name\": \"%s\",\n", kFunctions[f].name);
             std::fprintf(out, "      \"output\": %d,\n", o);
+            std::fprintf(out, "      \"output_type\": \"%s\",\n", output_type_name(type));
             std::fprintf(out, "      \"arity\": %d,\n", file.arity);
             std::fprintf(out, "      \"outputs\": %d,\n", file.outputs);
             std::fprintf(out, "      \"reference\": \"%s\",\n", file.reference.c_str());
             std::fprintf(out, "      \"seed\": \"%s\",\n", file.seed.c_str());
             std::fprintf(out, "      \"points\": %lld,\n", result.points);
-            std::fprintf(out, "      \"measured_points\": %lld,\n", stats.measured);
-            std::fprintf(out, "      \"nan_inputs\": %lld,\n", result.nan_arguments);
-            std::fprintf(out, "      \"nan_outputs\": %lld,\n", stats.nan_results);
-            std::fprintf(out, "      \"nan_mismatches\": %lld,\n", stats.nan_mismatches);
-            std::fprintf(out, "      \"max_ulp\": %llu,\n",
-                         static_cast<unsigned long long>(stats.max_ulp));
-            std::fprintf(out, "      \"worst_input\": \"%s\",\n",
-                         worst_text(stats.worst_inputs, file.arity).c_str());
-            std::fprintf(out, "      \"exactly_rounded_pct\": %.2f,\n",
-                         percentage(stats.exact, stats.measured));
-            std::fprintf(out, "      \"buckets\": [\n");
-            for (int b = 0; b < ulpgrad_measure64::kBucketCount; ++b) {
-                const ulpgrad_measure64::Bucket& bucket = stats.buckets[b];
-                std::fprintf(out,
-                             "        {\"range\": \"%s\", \"max_ulp\": %llu, \"points\": %lld, "
-                             "\"exactly_rounded_pct\": %.2f, \"worst_input\": \"%s\"}%s\n",
-                             ulpgrad_measure64::kBucketRange[b],
-                             static_cast<unsigned long long>(bucket.max_ulp), bucket.points,
-                             percentage(bucket.exact, bucket.points),
-                             worst_text(bucket.worst_inputs, file.arity).c_str(),
-                             (b + 1 < ulpgrad_measure64::kBucketCount) ? "," : "");
+            if (type == ulpgrad_reference::OutputType::kBinary64) {
+                std::fprintf(out, "      \"measured_points\": %lld,\n", stats.measured);
+                std::fprintf(out, "      \"nan_inputs\": %lld,\n", result.nan_arguments);
+                std::fprintf(out, "      \"nan_outputs\": %lld,\n", stats.nan_results);
+                std::fprintf(out, "      \"nan_mismatches\": %lld,\n", stats.nan_mismatches);
+                std::fprintf(out, "      \"max_ulp\": %llu,\n",
+                             static_cast<unsigned long long>(stats.max_ulp));
+                std::fprintf(out, "      \"worst_input\": \"%s\",\n",
+                             worst_text(stats.worst_inputs, file.arity).c_str());
+                std::fprintf(out, "      \"exactly_rounded_pct\": %.2f,\n",
+                             percentage(stats.exact, stats.measured));
+                std::fprintf(out, "      \"buckets\": [\n");
+                for (int b = 0; b < ulpgrad_measure64::kBucketCount; ++b) {
+                    const ulpgrad_measure64::Bucket& bucket = stats.buckets[b];
+                    std::fprintf(out,
+                                 "        {\"range\": \"%s\", \"max_ulp\": %llu, \"points\": %lld, "
+                                 "\"exactly_rounded_pct\": %.2f, \"worst_input\": \"%s\"}%s\n",
+                                 ulpgrad_measure64::kBucketRange[b],
+                                 static_cast<unsigned long long>(bucket.max_ulp), bucket.points,
+                                 percentage(bucket.exact, bucket.points),
+                                 worst_text(bucket.worst_inputs, file.arity).c_str(),
+                                 (b + 1 < ulpgrad_measure64::kBucketCount) ? "," : "");
+                }
+                std::fprintf(out, "      ]\n");
+            } else {
+                std::fprintf(out, "      \"mismatches\": %lld,\n", stats.mismatches);
+                std::fprintf(out, "      \"worst_input\": \"%s\",\n",
+                             worst_text(stats.worst_inputs, file.arity).c_str());
+                std::fprintf(out, "      \"buckets\": [\n");
+                for (int b = 0; b < ulpgrad_measure64::kBucketCount; ++b) {
+                    const ulpgrad_measure64::Bucket& bucket = stats.buckets[b];
+                    std::fprintf(out,
+                                 "        {\"range\": \"%s\", \"points\": %lld, "
+                                 "\"mismatches\": %lld}%s\n",
+                                 ulpgrad_measure64::kBucketRange[b], bucket.points,
+                                 bucket.mismatches,
+                                 (b + 1 < ulpgrad_measure64::kBucketCount) ? "," : "");
+                }
+                std::fprintf(out, "      ]\n");
             }
-            std::fprintf(out, "      ]\n");
             ++emitted;
             std::fprintf(out, "    }%s\n", (emitted < total) ? "," : "");
         }
@@ -141,6 +228,17 @@ void print_summary(const char* name, int outputs, const ulpgrad_reference::File6
         std::string label = name;
         if (outputs > 1) {
             label += "[" + std::to_string(o) + "]";
+        }
+        if (file.output_type(o) != ulpgrad_reference::OutputType::kBinary64) {
+            std::printf("%-6s %6lld points  %lld mismatches (%s)  worst %s\n", label.c_str(),
+                        result.points, stats.mismatches, output_type_name(file.output_type(o)),
+                        worst_text(stats.worst_inputs, file.arity).c_str());
+            for (int b = 0; b < ulpgrad_measure64::kBucketCount; ++b) {
+                const ulpgrad_measure64::Bucket& bucket = stats.buckets[b];
+                std::printf("        |x| %-9s %6lld points  %lld mismatches\n",
+                            ulpgrad_measure64::kBucketRange[b], bucket.points, bucket.mismatches);
+            }
+            continue;
         }
         std::printf("%-6s %6lld points (%lld measured, %lld NaN in, %lld NaN out)  max %llu ulp  "
                     "exactly rounded %.2f%%  worst %s\n",
@@ -198,11 +296,20 @@ int main(int argc, char** argv) {
                          kFunctions[i].outputs);
             return 1;
         }
+        if (!matches_output_types(kFunctions[i].output_types, files[i], &error)) {
+            std::fprintf(stderr, "error: %s: %s\n", path.c_str(), error.c_str());
+            return 1;
+        }
     }
 
     std::vector<ulpgrad_measure64::Result> results(kFunctionCount);
     for (int i = 0; i < kFunctionCount; ++i) {
-        ulpgrad_measure64::measure(files[i], kFunctions[i].evaluate, &results[i]);
+        if (!ulpgrad_measure64::measure(files[i], kFunctions[i].evaluate,
+                                        kFunctions[i].evaluate_exact, &results[i])) {
+            std::fprintf(stderr, "error: %s has no evaluator for its declared output types\n",
+                         kFunctions[i].name);
+            return 1;
+        }
     }
 
     for (int i = 0; i < kFunctionCount; ++i) {
@@ -221,11 +328,15 @@ int main(int argc, char** argv) {
     long long mismatches = 0;
     for (int i = 0; i < kFunctionCount; ++i) {
         for (int o = 0; o < kFunctions[i].outputs; ++o) {
-            mismatches += results[i].output[o].nan_mismatches;
+            if (files[i].output_type(o) == ulpgrad_reference::OutputType::kBinary64) {
+                mismatches += results[i].output[o].nan_mismatches;
+            } else {
+                mismatches += results[i].output[o].mismatches;
+            }
         }
     }
     if (mismatches != 0) {
-        std::fprintf(stderr, "error: %lld NaN results did not round-trip\n", mismatches);
+        std::fprintf(stderr, "error: %lld results did not match the reference\n", mismatches);
         return 1;
     }
     return 0;

@@ -87,10 +87,10 @@ F32_MAX = 0x7F7FFFFF
 F32_MIN_SUB = 0x00000001
 F32_QNAN = 0x7FC00000
 
-# The fp64 line: same writer, its own schema (3). `kSchema64` is the number
-# tools/reference_csv.h reads a 64-bit file by, and the two formats never share a
-# directory: data/reference holds binary32/typed patterns, data/reference64
-# binary64. Schema 3 carries no `# output_types:` line: every result is binary64.
+# The fp64 line: same writer, same schema (4), one word size up. `kSchema64` is
+# the number tools/reference_csv.h reads a 64-bit file by, and the two formats
+# never share a directory: data/reference holds binary32/typed patterns,
+# data/reference64 binary64/typed. Schema 4 carries `# output_types:` on both.
 F64_INF = gr.F64_INF
 F64_MAX = gr.F64_MAX
 F64_MIN_SUB = gr.F64_MIN_SUB
@@ -618,7 +618,7 @@ PRECISIONS = {
         'value_to_bits': gr.float64_to_bits,
         'round': gr.round_to_f64_bits,
         'nan': F64_QNAN,
-        'schema': 3,
+        'schema': 4,
         'width': 16,
         'depth': 'binary64',
         'selftest': gr.selftest64,
