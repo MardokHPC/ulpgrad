@@ -6,6 +6,10 @@
 #include <ulpgrad/fma.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/log.h>
+#include <ulpgrad/fp64/minmax.h>
+#include <ulpgrad/fp64/predicates.h>
+#include <ulpgrad/fp64/rounding.h>
+#include <ulpgrad/fp64/sign.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -76,20 +80,38 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // float64, opt-in: two functions, their own table
+    // float64, opt-in: fifteen functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
+    double dab = ulpgrad::fp64::abs(-0.5);  // bit-level sign clear, payload preserved
+    double dcs = ulpgrad::fp64::copysign(0.5, -1.0);  // magnitude of the first, sign of the second
+    bool   dinan = ulpgrad::fp64::isnan(0.5);  // bit-level classification on the 64-bit pattern
+    bool   diinf = ulpgrad::fp64::isinf(0.5);
+    bool   difin = ulpgrad::fp64::isfinite(0.5);
+    double dcl = ulpgrad::fp64::ceil(0.5);  // exact integer rounding on the bits, no FPU mode
+    double dfl = ulpgrad::fp64::floor(0.5);
+    double dtc = ulpgrad::fp64::trunc(0.5);
+    double drn = ulpgrad::fp64::round(0.5);  // halfway away from zero
+    long   dlr = ulpgrad::fp64::lround(0.5);  // exact in range, LONG_MIN outside/NaN/inf
+    long long dllr = ulpgrad::fp64::llround(0.5);  // exact in range, LLONG_MIN outside/NaN/inf
+    double dmn = ulpgrad::fp64::min(0.5, -0.75);  // fmin semantics on the bits
+    double dmx = ulpgrad::fp64::max(0.5, -0.75);  // fmax semantics on the bits
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
            ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
            pw + fm + rm + fm2 + ab + csg + static_cast<float>(inan) + static_cast<float>(iinf) +
            static_cast<float>(ifin) + cl + fl + tc + rn + static_cast<float>(lr) +
-           static_cast<float>(llr) + mn + mx + static_cast<float>(dex) + static_cast<float>(dlg);
+           static_cast<float>(llr) + mn + mx + static_cast<float>(dex) + static_cast<float>(dlg) +
+           static_cast<float>(dab) + static_cast<float>(dcs) + static_cast<float>(dinan) +
+           static_cast<float>(diinf) + static_cast<float>(difin) + static_cast<float>(dcl) +
+           static_cast<float>(dfl) + static_cast<float>(dtc) + static_cast<float>(drn) +
+           static_cast<float>(dlr) + static_cast<float>(dllr) + static_cast<float>(dmn) +
+           static_cast<float>(dmx);
 }
 
 int main() {
-    std::printf("sum of the fifty results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the sixty-three results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

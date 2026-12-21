@@ -203,12 +203,17 @@ if(ULPGRAD_BUILD_TESTS)
     # two-output path they only reach in M7 is actually exercised.
     ulpgrad_add_test(test_reference_csv tests/test_reference_csv.cpp)
 
-    # The fp64 line: opt-in headers, a schema-3 golden file and a table of their
-    # own. The bit suite is here because the keys are the claim that changes at 64
-    # bits -- an int64 distance would wrap from -inf to +inf.
+    # The fp64 line: opt-in headers, schema-4 golden files with typed outputs and a
+    # table of their own. The bit suite is here because the keys are the claim that
+    # changes at 64 bits -- an int64 distance would wrap from -inf to +inf.
     ulpgrad_add_test(test_fp64_bits tests/test_fp64_bits.cpp)
     ulpgrad_add_test(test_fp64_exp tests/test_fp64_exp.cpp)
     ulpgrad_add_test(test_fp64_log tests/test_fp64_log.cpp)
+    ulpgrad_add_test(test_fp64_sign tests/test_fp64_sign.cpp)
+    ulpgrad_add_test(test_fp64_predicates tests/test_fp64_predicates.cpp)
+    ulpgrad_add_test(test_fp64_rounding tests/test_fp64_rounding.cpp)
+    ulpgrad_add_test(test_fp64_minmax tests/test_fp64_minmax.cpp)
+    ulpgrad_add_test(test_fp64_special_cases tests/test_fp64_special_cases.cpp)
     ulpgrad_add_test(test_fp64_table_freshness tests/test_fp64_table_freshness.cpp)
 
     # Release hygiene: the version in VERSION, in what project() reads, in the

@@ -27,6 +27,10 @@
 
 #include "ulpgrad/fp64/exp.h"
 #include "ulpgrad/fp64/log.h"
+#include "ulpgrad/fp64/minmax.h"
+#include "ulpgrad/fp64/predicates.h"
+#include "ulpgrad/fp64/rounding.h"
+#include "ulpgrad/fp64/sign.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -50,6 +54,40 @@ constexpr struct {
 } kFunctions[] = {
     {"exp", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::exp(in[0]); }},
     {"log", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::log(in[0]); }},
+    {"abs", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::abs(in[0]); }},
+    {"copysign", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::copysign(in[0], in[1]);
+     }},
+    {"isnan", 1, 1, nullptr,
+     [](const double* in, std::uint64_t* out) { out[0] = ulpgrad::fp64::isnan(in[0]) ? 1u : 0u; },
+     "bool"},
+    {"isinf", 1, 1, nullptr,
+     [](const double* in, std::uint64_t* out) { out[0] = ulpgrad::fp64::isinf(in[0]) ? 1u : 0u; },
+     "bool"},
+    {"isfinite", 1, 1, nullptr,
+     [](const double* in, std::uint64_t* out) {
+         out[0] = ulpgrad::fp64::isfinite(in[0]) ? 1u : 0u;
+     },
+     "bool"},
+    {"ceil", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::ceil(in[0]); }},
+    {"floor", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::floor(in[0]); }},
+    {"trunc", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::trunc(in[0]); }},
+    {"round", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::round(in[0]); }},
+    {"lround", 1, 1, nullptr,
+     [](const double* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::fp64::lround(in[0])));
+     },
+     "int64"},
+    {"llround", 1, 1, nullptr,
+     [](const double* in, std::uint64_t* out) {
+         out[0] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::fp64::llround(in[0])));
+     },
+     "int64"},
+    {"min", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::min(in[0], in[1]); }},
+    {"max", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::max(in[0], in[1]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

@@ -2837,6 +2837,363 @@ def log64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 service functions: the thirteen bit-level double functions
+#
+# Same contract as the float32 service block above, one word size up: bit-level
+# references on the binary64 pattern with 64-bit masks (exp 0x7FF, fraction 52
+# bits), exact Fraction rounding halfway away from zero, and the shared sample
+# driver. Every stratum covers the eight magnitude buckets the measurement uses.
+# --------------------------------------------------------------------------- #
+
+F64_INTEGER_LIMIT = 2.0 ** 52
+
+
+def ref_abs64(x):
+    """|x|: bit-level sign clear on binary64 (the special hook supplies the bits)."""
+    return abs(x)
+
+
+def ref_copysign64(mag, sgn):
+    """copysign on binary64: bit-level magnitude and sign (the hook supplies the bits)."""
+    return math.copysign(mag, sgn)
+
+
+def ref_isnan64(x):
+    """isnan on binary64: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
+def ref_isinf64(x):
+    """isinf on binary64: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
+def ref_isfinite64(x):
+    """isfinite on binary64: bit-level classification, represented as a bool 0/1 result."""
+    return False
+
+
+def ref_ceil64(x):
+    """ceil(x) on binary64: toward +infinity, signed zero kept; |x| >= 2^52 is integer."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= F64_INTEGER_LIMIT:
+        return x
+    q = math.ceil(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_floor64(x):
+    """floor(x) on binary64: toward -infinity, signed zero kept; |x| >= 2^52 is integer."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= F64_INTEGER_LIMIT:
+        return x
+    q = math.floor(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_trunc64(x):
+    """trunc(x) on binary64: toward zero, signed zero kept; |x| >= 2^52 is integer."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= F64_INTEGER_LIMIT:
+        return x
+    q = math.trunc(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_round64(x):
+    """round(x) on binary64: nearest integer, halfway away from zero, signed zero kept."""
+    if math.isinf(x) or x == 0.0:
+        return x
+    if abs(x) >= F64_INTEGER_LIMIT:
+        return x
+    q = _round_half_away_int(x)
+    return _signed_zero_like(x) if q == 0 else float(q)
+
+
+def ref_lround64(x):
+    """lround(x) on binary64: exact integer for the common 32-bit long range, no specials."""
+    q = _round_half_away_int(x)
+    if q < LONG32_MIN or q > LONG32_MAX:
+        raise ValueError('lround golden sample is limited to [-2^31, 2^31): %r' % (x,))
+    return q
+
+
+def ref_llround64(x):
+    """llround(x) on binary64: halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN."""
+    if math.isnan(x) or math.isinf(x):
+        return LLONG_MIN
+    q = _round_half_away_int(x)
+    if q < LLONG_MIN or q > LLONG_MAX:
+        return LLONG_MIN
+    return q
+
+
+def ref_min64(x, y):
+    """std::fmin on binary64: NaN handled by the hook, min(+-0) = -0."""
+    if x == 0.0 and y == 0.0:
+        return -0.0 if (math.copysign(1.0, x) < 0.0 or math.copysign(1.0, y) < 0.0) else 0.0
+    return x if x < y else y
+
+
+def ref_max64(x, y):
+    """std::fmax on binary64: NaN handled by the hook, max(+-0) = +0."""
+    if x == 0.0 and y == 0.0:
+        return -0.0 if (math.copysign(1.0, x) < 0.0 and math.copysign(1.0, y) < 0.0) else 0.0
+    return x if x > y else y
+
+
+def abs_special_bits64(bits_list, rounding):
+    """Exact bit-level abs on binary64: clear the sign, preserve payload and subnormals."""
+    return [int(bits_list[0]) & 0x7FFFFFFFFFFFFFFF]
+
+
+def copysign_special_bits64(bits_list, rounding):
+    """Exact bit-level copysign on binary64: magnitude of arg 0, sign of arg 1."""
+    return [(int(bits_list[0]) & 0x7FFFFFFFFFFFFFFF) |
+            (int(bits_list[1]) & 0x8000000000000000)]
+
+
+def isnan_special_bits64(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000 and
+                  (bits & 0x000FFFFFFFFFFFFF) != 0) else 0]
+
+
+def isinf_special_bits64(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if (bits & 0x7FFFFFFFFFFFFFFF) == 0x7FF0000000000000 else 0]
+
+
+def isfinite_special_bits64(bits_list, rounding):
+    bits = int(bits_list[0])
+    return [1 if (bits & 0x7FF0000000000000) != 0x7FF0000000000000 else 0]
+
+
+def llround_special_bits64(bits_list, rounding):
+    """IEEE special table for fp64 llround: +-inf and NaN map to LLONG_MIN."""
+    bits = int(bits_list[0])
+    if (bits & 0x7FF0000000000000) == 0x7FF0000000000000:
+        return [LLONG_MIN & 0xFFFFFFFFFFFFFFFF]
+    return None
+
+
+def minmax_special_bits64(bits_list, rounding):
+    """IEEE special table for fp64 min/max: NaN selection on the 64-bit patterns."""
+    x = int(bits_list[0])
+    y = int(bits_list[1])
+    x_nan = (x & 0x7FF0000000000000) == 0x7FF0000000000000 and (x & 0x000FFFFFFFFFFFFF) != 0
+    y_nan = (y & 0x7FF0000000000000) == 0x7FF0000000000000 and (y & 0x000FFFFFFFFFFFFF) != 0
+    if x_nan:
+        return [x if y_nan else y]
+    if y_nan:
+        return [x]
+    return None
+
+
+def sign_specials64():
+    """The sign-service specials on binary64: both NaN signs, both infinities, both zeros."""
+    base = list(special_bits64())
+    base.extend([
+        0x7FF8000000000000,
+        0xFFF8000000000001,
+        0xFFF0000000000001,
+        0x7FF123456789ABCD,
+        0xFFF123456789ABCD,
+    ])
+    return dedupe64(base)
+
+
+def signed_log_uniform_bits64(n, seed, exponent_lo, exponent_hi):
+    """n binary64 normal values, signed, exponent uniform in [lo, hi]."""
+    bits = log_uniform_bits64(n, seed, exponent_lo, exponent_hi)
+    sign = (gr.lcg_u32(n, seed ^ 0x5A5A5A5A).astype(np.uint64) & np.uint64(1)) << np.uint64(63)
+    return (bits | sign).astype(np.uint64)
+
+
+def structural_positive_sample64():
+    """Every normal exponent field x 4 mantissa quarters: the shape of the bit rules."""
+    exps = np.arange(1, 2047, dtype=np.uint64)
+    fracs = np.array([0x0000000000000, 0x4000000000000, 0x8000000000000, 0xC000000000000],
+                     dtype=np.uint64)
+    return ((exps[:, None] << np.uint64(52)) | fracs[None, :]).ravel().astype(np.uint64)
+
+
+def unary_sign64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared sample for fp64 abs and the three predicates: both signs, all buckets."""
+    structural = structural_positive_sample64()
+    structural = np.concatenate([structural, structural | np.uint64(0x8000000000000000)])
+    return [
+        ('uniform', uniform_bits64(uniform_dense, seed, -100.0, 100.0)),
+        ('buckets', signed_log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -2, 12)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('structural', structural.astype(np.uint64)),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', sign_specials64()),
+    ]
+
+
+def copysign64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Pairs (magnitude, sign) on binary64: every magnitude bucket and sign source."""
+    magnitudes = uniform_bits64(uniform_dense, seed, -100.0, 100.0)
+    sign_values = uniform_bits64(uniform_dense, seed ^ 0xA5A5A5A5, -1e30, 1e30)
+    uniform = np.stack([magnitudes, sign_values], axis=1).astype(np.uint64)
+    buckets = np.stack([
+        signed_log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -2, 12),
+        signed_log_uniform_bits64(uniform_dense, seed ^ 0x13572468, -2, 12)], axis=1)
+    wide = np.stack([
+        signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023),
+        signed_log_uniform_bits64(uniform_wide, seed ^ 0x7E57C0DE, -2, 12)], axis=1)
+    structural = structural_positive_sample64()
+    structural = np.concatenate([structural, structural | np.uint64(0x8000000000000000)])
+    cycle = np.array([0x0000000000000000, 0x8000000000000000,
+                      0x3FF0000000000000, 0xBFF0000000000000,
+                      0x7FF8000000000001, 0xFFF8000000000000,
+                      0x7FF0000000000000, 0xFFF0000000000000,
+                      0x0000000000000001, 0x8000000000000001], dtype=np.uint64)
+    signs = cycle[np.arange(structural.size) % cycle.size]
+    structural_pairs = np.stack([structural, signs], axis=1).astype(np.uint64)
+    sub = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    sub_signs = cycle[np.arange(sub.size) % cycle.size]
+    subnormal_pairs = np.stack([sub, sub_signs], axis=1).astype(np.uint64)
+    specials = sign_specials64()
+    special_pairs = np.stack([np.repeat(specials, specials.size),
+                              np.tile(specials, specials.size)], axis=1).astype(np.uint64)
+    return [
+        ('uniform', uniform),
+        ('buckets', buckets),
+        ('wide', wide.astype(np.uint64)),
+        ('structural', structural_pairs),
+        ('subnormal', subnormal_pairs),
+        ('specials', special_pairs),
+    ]
+
+
+def rounding64_borders():
+    """Zeros, subnormals, half-integer ties, powers of two and the 2^52/2^63 edges."""
+    out = []
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x0000000000000001, 0x8000000000000001,
+                 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000,
+                 F64_MAX, 0x8000000000000000 | F64_MAX):
+        out.extend(around64(bits, 4))
+    for k in range(-64, 65):
+        for value in (float(k), k + 0.5):
+            out.extend(around64(gr.float64_to_bits(value), 2))
+    for exponent in range(-1074, 1024, 37):
+        out.extend(around64(gr.float64_to_bits(math.ldexp(1.0, exponent)), 2))
+    for value in (0.5, 1.5, 2.5, -0.5, -1.5, -2.5,
+                  2.0 ** 31, -(2.0 ** 31), 2.0 ** 31 - 1.0, 2.0 ** 31 - 0.5, 2.0 ** 32,
+                  2.0 ** 52, -(2.0 ** 52), 2.0 ** 53,
+                  2.0 ** 62, 2.0 ** 63, -(2.0 ** 63)):
+        out.extend(around64(gr.float64_to_bits(value), 6))
+    return dedupe64(out)
+
+
+def rounding64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by fp64 ceil, floor, trunc, round and llround: all signs and buckets."""
+    dense = uniform_bits64(uniform_dense, seed, -8.0, 8.0)
+    buckets = signed_log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -2, 12)
+    wide = signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)
+    subnormal = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    return [
+        ('dense', dense),
+        ('buckets', buckets),
+        ('wide', wide),
+        ('borders', rounding64_borders()),
+        ('subnormal', subnormal),
+        ('specials', special_bits64()),
+    ]
+
+
+def _filter_lround64_bits(bits):
+    array = np.asarray(bits, dtype=np.uint64)
+    values = array.view(np.float64)
+    keep = np.zeros(values.shape, dtype=bool)
+    for i, value in enumerate(values):
+        x = float(value)
+        if not math.isfinite(x):
+            continue
+        q = _round_half_away_int(x)
+        keep[i] = LONG32_MIN <= q <= LONG32_MAX
+    return array[keep]
+
+
+def lround64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """fp64 lround: finite binary64 arguments whose rounded value fits [-2^31, 2^31)."""
+    dense = uniform_bits64(uniform_dense, seed, -1048576.0, 1048576.0)
+    wide = uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -2147483648.0, 2147483648.0)
+    borders = rounding64_borders()
+    subnormal = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    specials = special_bits64()
+    return [
+        ('dense', _filter_lround64_bits(dense)),
+        ('wide', _filter_lround64_bits(wide)),
+        ('borders', _filter_lround64_bits(borders)),
+        ('subnormal', _filter_lround64_bits(subnormal)),
+        ('specials', _filter_lround64_bits(specials)),
+    ]
+
+
+def llround64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """fp64 llround covers the full binary64 range; out-of-range and NaN map to LLONG_MIN."""
+    return rounding64_sample(seed, uniform_dense, uniform_wide, subnormal_points)
+
+
+def minmax64_borders():
+    """Adjacent and strided binary64 pairs across the rounding ladder: all bucket edges."""
+    base = rounding64_borders()
+    n = base.size
+    out = []
+    for i in range(n):
+        out.append((int(base[i]), int(base[(i + 1) % n])))
+        out.append((int(base[i]), int(base[(i * 37 + 11) % n])))
+    return np.array(out, dtype=np.uint64)
+
+
+def minmax64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Pairs for std::fmin/fmax on binary64: both signs, zeros, NaN pairs, all buckets."""
+    x_dense = uniform_bits64(uniform_dense, seed, -100.0, 100.0)
+    y_dense = uniform_bits64(uniform_dense, seed ^ 0xA5A5A5A5, -100.0, 100.0)
+    x_buckets = signed_log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0E, -2, 12)
+    y_buckets = signed_log_uniform_bits64(uniform_dense, seed ^ 0x13572468, -2, 12)
+    x_wide = signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)
+    y_wide = signed_log_uniform_bits64(uniform_wide, seed ^ 0x7E57C0DE, -2, 12)
+    sub = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    cycle = np.array([0x0000000000000000, 0x8000000000000000,
+                      0x3FF0000000000000, 0xBFF0000000000000,
+                      0x3FE0000000000000, 0xBFE0000000000000,
+                      0x7FF0000000000000, 0xFFF0000000000000,
+                      0x0000000000000001, 0x8000000000000001], dtype=np.uint64)
+    sub_pairs = np.stack([sub, cycle[np.arange(sub.size) % cycle.size]], axis=1)
+    specials = np.array([
+        0x0000000000000000, 0x8000000000000000, 0x0000000000000001, 0x8000000000000001,
+        0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF, 0x0010000000000000, 0x8010000000000000,
+        0x3FE0000000000000, 0xBFE0000000000000, 0x3FF0000000000000, 0xBFF0000000000000,
+        0x4000000000000000, 0xC000000000000000, 0x4008000000000000, 0xC008000000000000,
+        0x4010000000000000, 0xC010000000000000, 0x4018000000000000, 0xC018000000000000,
+        0x4020000000000000, 0xC020000000000000, 0x4030000000000000, 0xC030000000000000,
+        0x4040000000000000, 0xC040000000000000, 0x4050000000000000, 0xC050000000000000,
+        F64_MAX, 0x8000000000000000 | F64_MAX, 0x7FF0000000000000, 0xFFF0000000000000,
+        0x7FF8000000000000, 0x7FF8000000000001, 0x7FF0000000000001, 0xFFF8000000000000,
+        0xFFF123456789ABCD,
+    ], dtype=np.uint64)
+    special_pairs = np.stack([np.repeat(specials, specials.size),
+                              np.tile(specials, specials.size)], axis=1).astype(np.uint64)
+    return [
+        ('uniform', np.stack([x_dense, y_dense], axis=1)),
+        ('buckets', np.stack([x_buckets, y_buckets], axis=1)),
+        ('wide', np.stack([x_wide, y_wide], axis=1)),
+        ('borders', minmax64_borders()),
+        ('subnormal', sub_pairs),
+        ('specials', special_pairs),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -3010,10 +3367,25 @@ OUTPUT_TYPES = {
 
 # The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)
 # and the file stems; the directory is what keeps the two formats apart, plus the
-# schema number in the header of each file.
+# schema number in the header of each file. The thirteen service functions carry
+# the same names and output types as their float32 counterparts, with 64-bit
+# special hooks: the float32 masks would read the wrong exponent field.
 FP64_FUNCTIONS = {
     'exp': (ref_exp64, exp64_sample, 1, 1, F64_DPS),
     'log': (ref_log64, log64_sample, 1, 1, F64_DPS),
+    'abs': (ref_abs64, unary_sign64_sample, 1, 1, F64_DPS, abs_special_bits64),
+    'copysign': (ref_copysign64, copysign64_sample, 2, 1, F64_DPS, copysign_special_bits64),
+    'isnan': (ref_isnan64, unary_sign64_sample, 1, 1, F64_DPS, isnan_special_bits64),
+    'isinf': (ref_isinf64, unary_sign64_sample, 1, 1, F64_DPS, isinf_special_bits64),
+    'isfinite': (ref_isfinite64, unary_sign64_sample, 1, 1, F64_DPS, isfinite_special_bits64),
+    'ceil': (ref_ceil64, rounding64_sample, 1, 1, F64_DPS),
+    'floor': (ref_floor64, rounding64_sample, 1, 1, F64_DPS),
+    'trunc': (ref_trunc64, rounding64_sample, 1, 1, F64_DPS),
+    'round': (ref_round64, rounding64_sample, 1, 1, F64_DPS),
+    'lround': (ref_lround64, lround64_sample, 1, 1, F64_DPS),
+    'llround': (ref_llround64, llround64_sample, 1, 1, F64_DPS, llround_special_bits64),
+    'min': (ref_min64, minmax64_sample, 2, 1, F64_DPS, minmax_special_bits64),
+    'max': (ref_max64, minmax64_sample, 2, 1, F64_DPS, minmax_special_bits64),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any
@@ -3039,6 +3411,33 @@ EXACT_REFERENCE_NOTES = {
     'llround': 'exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN',
     'min': 'exact bit-level fmin selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, min(+-0) = -0',
     'max': 'exact bit-level fmax selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, max(+-0) = +0',
+}
+
+
+# The same notes for the binary64 service functions, where the pattern is 64 bits
+# wide and the rounding threshold is 2^52 rather than 2^23.
+EXACT_REFERENCE_NOTES64 = {
+    'abs': 'bit-level reference on the binary64 pattern: sign bit cleared, payload and '
+           'subnormals preserved',
+    'copysign': 'bit-level reference on the binary64 patterns: magnitude bits of the first '
+                'argument, sign bit of the second',
+    'isfinite': 'bit-level IEEE-754 classification on the binary64 pattern: exponent not all-ones',
+    'isinf': 'bit-level IEEE-754 classification on the binary64 pattern: exponent all-ones and '
+             'zero fraction',
+    'isnan': 'bit-level IEEE-754 classification on the binary64 pattern: exponent all-ones and '
+             'non-zero fraction',
+    'ceil': 'bit-level exact rounding toward +infinity on the binary64 pattern, signed zero kept',
+    'floor': 'bit-level exact rounding toward -infinity on the binary64 pattern, signed zero kept',
+    'trunc': 'bit-level exact truncation toward zero on the binary64 pattern, signed zero kept',
+    'round': 'bit-level exact rounding halfway away from zero on the binary64 pattern, signed '
+             'zero kept',
+    'lround': 'exact Fraction(x) rounded halfway away from zero, common range [-2^31, 2^31)',
+    'llround': 'exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> '
+               'LLONG_MIN',
+    'min': 'exact bit-level fmin selection on the binary64 patterns: one NaN yields the other '
+           'operand, both NaN the first argument bits, min(+-0) = -0',
+    'max': 'exact bit-level fmax selection on the binary64 patterns: one NaN yields the other '
+           'operand, both NaN the first argument bits, max(+-0) = +0',
 }
 
 
@@ -3158,7 +3557,8 @@ def main(argv=None):
             special, infinity_outranks_nan = None, bool(extra)
         digits = max(args.dps, minimum_dps)
         mpmath.mp.dps = digits
-        reference_note = EXACT_REFERENCE_NOTES.get(name)
+        reference_note = (EXACT_REFERENCE_NOTES if precision == 32
+                          else EXACT_REFERENCE_NOTES64).get(name)
         if reference_note is None:
             reference_note = ('mpmath %s at %d decimal digits, direct round-to-nearest-even to '
                               '%s' % (mpmath.__version__, digits, rounding['depth']))
