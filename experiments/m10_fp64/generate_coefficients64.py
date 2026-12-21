@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """Coefficients and thresholds for the fp64 line, and a design-time ULP check.
 
-Writes ``include/ulpgrad/fp64/detail/coefficients64.h``: every constant the two
-headers of ``ulpgrad::fp64`` compute with, generated from an mpmath fit at
-``--dps`` digits and printed next to the binary64 pattern it lands on. The same
-script emulates the headers operation by operation in exact arithmetic rounded
-to binary64, so the design (degree, reduction, correction) is checked before a
-C++ compiler sees it; the *declared* bound is still the one the C++ measurement
-writes, never this estimate.
+Writes ``include/ulpgrad/fp64/detail/coefficients64.h``: every constant the headers
+of ``ulpgrad::fp64`` compute with, generated from an mpmath fit at ``--dps`` digits
+and printed next to the binary64 pattern it lands on. The same script emulates the
+headers operation by operation in exact arithmetic rounded to binary64, so the
+design (degree, reduction, correction) is checked before a C++ compiler sees it;
+the *declared* bound is still the one the C++ measurement writes, never this
+estimate.
 
-The two polynomials:
+The fits:
 
-  exp   S(r) = expm1(r)/r on [-ln2/2, ln2/2], degree 12. ``exp(r) = 1 + r*S(r)``
-        as one fma, so the leading term never picks up a rounding of its own.
-  log   R(z) = (atanh(s)/s - 1)/z on [0, smax^2], degree 9, with s the atanh
-        argument of the reduction. ``ln(m) = 2s + 2s*z*R(z)``.
+  exp    S(r) = expm1(r)/r on [-ln2/2, ln2/2], degree 12. ``exp(r) = 1 + r*S(r)``
+         as one fma, so the leading term never picks up a rounding of its own.
+  log    R(z) = (atanh(s)/s - 1)/z on [0, smax^2], degree 9, with s the atanh
+         argument of the reduction. ``ln(m) = 2s + 2s*z*R(z)``.
+  log2   R2(z) = (log2(m)/(2s) - log2(e))/z on the same interval, degree 9.
+  log10  R10(z) = (log10(m)/(2s) - log10(e))/z on the same interval, degree 9.
+  cbrt   cbrt(y) on [1, 8) in the centred variable t = y - 4.5, degree 26.
+
+Plus the split constants: ``ln2`` (33-bit hi), ``log2(e)``, ``log10(e)`` and
+``log10(2)`` (42-bit hi, so e*hi is exact), all with an exact lo, and the rsqrt
+bit-trick magic and Newton step count.
 
 Thresholds are bisected, not remembered: the smallest argument whose rounded
 ``exp`` overflows and the largest whose rounded ``exp`` underflows to zero are
@@ -45,6 +52,9 @@ HEADER_PATH = os.path.join(REPO, 'include', 'ulpgrad', 'fp64', 'detail', 'coeffi
 DEFAULT_DPS = 60
 EXP_DEGREE = 12
 LOG_DEGREE = 9
+CBRT_DEGREE = 26
+RSQRT_MAGIC = 0x5FE6EB50C7B537A9
+RSQRT_STEPS = 4
 
 
 # --------------------------------------------------------------------------- #
@@ -167,6 +177,67 @@ def fit_log_r(dps):
     return [mpmath.mpf(c) for c in coefficients]
 
 
+def fit_log2_r(dps):
+    """R2(z) = (log2(m)/(2s) - log2(e))/z, the log2 tail after its leading term."""
+    t_max = mpmath.sqrt(2) - 1
+    s_max = t_max / (2 + t_max)
+    z_max = s_max * s_max
+    log2_e = 1 / mpmath.log(2)
+
+    def f(z):
+        if z == 0:
+            return log2_e / 3
+        s = mpmath.sqrt(z)
+        value = mpmath.log((1 + s) / (1 - s)) / (2 * s) / mpmath.log(2)
+        return (value - log2_e) / z
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), z_max), LOG_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_log10_r(dps):
+    """R10(z) = (log10(m)/(2s) - log10(e))/z, the log10 tail after its leading term."""
+    t_max = mpmath.sqrt(2) - 1
+    s_max = t_max / (2 + t_max)
+    z_max = s_max * s_max
+    log10_e = 1 / mpmath.log(10)
+
+    def f(z):
+        if z == 0:
+            return log10_e / 3
+        s = mpmath.sqrt(z)
+        value = mpmath.log((1 + s) / (1 - s)) / (2 * s) / mpmath.log(10)
+        return (value - log10_e) / z
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), z_max), LOG_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_cbrt(dps):
+    """cbrt(y) on y in [1, 8) in the centred variable t = y - 4.5, degree CBRT_DEGREE."""
+    center = mpmath.mpf('4.5')
+
+    def f(t):
+        return mpmath.cbrt(t + center)
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf('-3.5'), mpmath.mpf('3.5')),
+                                       CBRT_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def split_constant(value, keep_bits=53):
+    """Split a constant into a hi with `keep_bits` significand bits and a double lo."""
+    bits = gr.round_to_f64_bits(value)
+    clear = 53 - keep_bits
+    if clear > 0:
+        bits &= ~((1 << clear) - 1)
+    hi = mpmath.mpf(gr.bits_to_float64(bits))
+    return to_double(hi), to_double(value - hi)
+
+
 def exp_overflow_bits():
     """Smallest pattern whose correctly rounded exp is +inf (exp is monotone)."""
     def overflows(bits):
@@ -205,10 +276,20 @@ class Constants:
         # constants in, and the order the float32 table already uses.
         self.exp_s = [to_double(c) for c in reversed(fit_exp_s(dps))]
         self.log_r = [to_double(c) for c in reversed(fit_log_r(dps))]
+        self.log2_r = [to_double(c) for c in reversed(fit_log2_r(dps))]
+        self.log10_r = [to_double(c) for c in reversed(fit_log10_r(dps))]
+        self.cbrt_s = [to_double(c) for c in reversed(fit_cbrt(dps))]
         self.ln2_hi, self.ln2_lo = split_ln2()
         self.ln2_hi = to_double(self.ln2_hi)
         self.ln2_lo = to_double(self.ln2_lo)
         self.inv_ln2 = to_double(1 / mpmath.log(2))
+        self.log2_e_hi, self.log2_e_lo = split_constant(1 / mpmath.log(2))
+        self.log10_e_hi, self.log10_e_lo = split_constant(1 / mpmath.log(10))
+        self.log10_2_hi, self.log10_2_lo = split_constant(
+            mpmath.log(2) / mpmath.log(10), 42)
+        self.cbrt_center = to_double(mpmath.mpf('4.5'))
+        self.rsqrt_magic = RSQRT_MAGIC
+        self.rsqrt_steps = RSQRT_STEPS
         self.overflow = mpmath.mpf(gr.bits_to_float64(exp_overflow_bits()))
         self.underflow = mpmath.mpf(gr.bits_to_float64(exp_underflow_bits()))
         self.sqrt2_fraction = sqrt2_fraction()
@@ -237,9 +318,8 @@ def emulated_exp(c, x):
     return scale_by_pow2(y, int(k))
 
 
-def emulated_log(c, x):
-    x = to_double(x)
-    bits = bits_of(x)
+def log_reduction(c, bits):
+    """m * 2^exponent in [sqrt(1/2), sqrt(2)), as the log headers compute it."""
     fraction = bits & 0x000FFFFFFFFFFFFF
     if (bits >> 52) == 0:  # subnormal: renormalise on the bits
         width = fraction.bit_length()
@@ -252,21 +332,124 @@ def emulated_log(c, x):
         mantissa = gr.bits_to_float64((1022 << 52) | fraction)
     else:
         mantissa = gr.bits_to_float64((1023 << 52) | fraction)
-    t = sub(mpmath.mpf(mantissa), mpmath.mpf(1))
+    return exponent, mpmath.mpf(mantissa)
+
+
+def log_tail(coefficients, mantissa):
+    """2s, series and correction of the atanh evaluation, as the log headers compute them."""
+    t = sub(mantissa, mpmath.mpf(1))
     h = add(mpmath.mpf(2), t)
     d = add(sub(mpmath.mpf(2), h), t)
     s = div(t, h)
     residual = fma(s, h, neg(t))
-    z = mul(s, s)
-    r = horner(c.log_r, z)
+    z = fma(s, s, mpmath.mpf(0))
+    p = horner(coefficients, z)
     two_s = add(s, s)
-    series = fma(mul(two_s, z), r, mpmath.mpf(0))
-    correction = div(mul(mpmath.mpf(2), add(residual, div(fma(t, d, mpmath.mpf(0)), h))), h)
-    correction = -correction
+    series = fma(mul(two_s, z), p, mpmath.mpf(0))
+    correction = neg(div(mul(mpmath.mpf(2), add(residual, div(fma(t, d, mpmath.mpf(0)), h))), h))
+    return two_s, series, correction
+
+
+def emulated_log(c, x):
+    x = to_double(x)
+    exponent, mantissa = log_reduction(c, bits_of(x))
+    two_s, series, correction = log_tail(c.log_r, mantissa)
     log_m = add(two_s, add(series, correction))
     shift = mul(mpmath.mpf(exponent), c.ln2_lo)
     small = add(log_m, shift)
     return fma(mpmath.mpf(exponent), c.ln2_hi, small)
+
+
+def emulated_log2(c, x):
+    x = to_double(x)
+    exponent, mantissa = log_reduction(c, bits_of(x))
+    two_s, series, correction = log_tail(c.log2_r, mantissa)
+    leading = fma(two_s, c.log2_e_hi, mpmath.mpf(0))
+    leading_residual = add(fma(two_s, c.log2_e_hi, neg(leading)),
+                           fma(two_s, c.log2_e_lo, mpmath.mpf(0)))
+    correction_scaled = fma(correction, c.log2_e_hi, mpmath.mpf(0))
+    log_m = add(leading, add(leading_residual, add(series, correction_scaled)))
+    return add(mpmath.mpf(exponent), log_m)
+
+
+def emulated_log10(c, x):
+    x = to_double(x)
+    exponent, mantissa = log_reduction(c, bits_of(x))
+    two_s, series, correction = log_tail(c.log10_r, mantissa)
+    leading = fma(two_s, c.log10_e_hi, mpmath.mpf(0))
+    leading_residual = add(fma(two_s, c.log10_e_hi, neg(leading)),
+                           fma(two_s, c.log10_e_lo, mpmath.mpf(0)))
+    correction_scaled = fma(correction, c.log10_e_hi, mpmath.mpf(0))
+    log_m = add(leading, add(leading_residual, add(series, correction_scaled)))
+    shift = fma(mpmath.mpf(exponent), c.log10_2_lo, mpmath.mpf(0))
+    return fma(mpmath.mpf(exponent), c.log10_2_hi, add(log_m, shift))
+
+
+def emulated_sqrt(c, x):
+    x = to_double(x)
+    magnitude = bits_of(x) & 0x7FFFFFFFFFFFFFFF
+    fraction = magnitude & 0x000FFFFFFFFFFFFF
+    if magnitude < 0x0010000000000000:
+        shift = 53 - fraction.bit_length()
+        fraction = (magnitude << shift) & 0x000FFFFFFFFFFFFF
+        exponent = -1022 - shift
+    else:
+        exponent = (magnitude >> 52) - 1023
+    odd = exponent & 1
+    half = (exponent - odd) // 2
+    mantissa = mpmath.mpf(gr.bits_to_float64(((1023 + odd) << 52) | fraction))
+    return scale_by_pow2(to_double(mpmath.sqrt(mantissa)), half)
+
+
+def emulated_rsqrt(c, x):
+    x = to_double(x)
+    magnitude = bits_of(x) & 0x7FFFFFFFFFFFFFFF
+    fraction = magnitude & 0x000FFFFFFFFFFFFF
+    if magnitude < 0x0010000000000000:
+        width = fraction.bit_length()
+        fraction = (magnitude << (53 - width)) & 0x000FFFFFFFFFFFFF
+        exponent = width - 1075
+    else:
+        exponent = (magnitude >> 52) - 1023
+    odd = exponent & 1
+    half_exponent = (exponent - odd) // 2
+    m_bits = ((1023 + odd) << 52) | fraction
+    m = mpmath.mpf(gr.bits_to_float64(m_bits))
+    half = mul(mpmath.mpf('0.5'), m)
+    y = mpmath.mpf(gr.bits_to_float64(c.rsqrt_magic - (m_bits >> 1)))
+    for _ in range(c.rsqrt_steps):
+        square = fma(y, y, mpmath.mpf(0))
+        correction = fma(neg(half), square, mpmath.mpf('0.5'))
+        y = fma(y, correction, y)
+    return scale_by_pow2(y, -half_exponent)
+
+
+def emulated_cbrt(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    sign = bits & 0x8000000000000000
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    fraction = magnitude & 0x000FFFFFFFFFFFFF
+    if magnitude < 0x0010000000000000:
+        width = fraction.bit_length()
+        fraction = (magnitude << (53 - width)) & 0x000FFFFFFFFFFFFF
+        exponent = width - 1075
+    else:
+        exponent = (magnitude >> 52) - 1023
+    k = int(exponent / 3)  # C++ integer division truncates toward zero
+    r = exponent - 3 * k
+    if r < 0:
+        r += 3
+        k -= 1
+    m_bits = ((1023 + r) << 52) | fraction
+    y = mpmath.mpf(gr.bits_to_float64(m_bits))
+    t = sub(y, c.cbrt_center)
+    q = horner(c.cbrt_s, t)
+    square = fma(q, q, mpmath.mpf(0))
+    residual = fma(neg(square), q, y)
+    root = add(q, div(residual, mul(mpmath.mpf(3), square)))
+    out = bits_of(scale_by_pow2(root, k))
+    return mpmath.mpf(gr.bits_to_float64(out | sign))
 
 
 def monotone_key(bits):
@@ -288,7 +471,39 @@ def reference_log(x):
     return mpmath.log(x)
 
 
-def simulate(c, samples, label, reference):
+def reference_log2(x):
+    return mpmath.log(x) / mpmath.log(2)
+
+
+def reference_log10(x):
+    return mpmath.log(x) / mpmath.log(10)
+
+
+def reference_sqrt(x):
+    return mpmath.sqrt(x)
+
+
+def reference_rsqrt(x):
+    return 1 / mpmath.sqrt(x)
+
+
+def reference_cbrt(x):
+    return mpmath.cbrt(x) if x >= 0 else -mpmath.cbrt(-x)
+
+
+EXPERIMENTS = {
+    'exp': (emulated_exp, reference_exp),
+    'log': (emulated_log, reference_log),
+    'log2': (emulated_log2, reference_log2),
+    'log10': (emulated_log10, reference_log10),
+    'sqrt': (emulated_sqrt, reference_sqrt),
+    'rsqrt': (emulated_rsqrt, reference_rsqrt),
+    'cbrt': (emulated_cbrt, reference_cbrt),
+}
+
+
+def simulate(c, samples, label):
+    emulator, reference = EXPERIMENTS[label]
     worst = 0
     worst_at = None
     start = time.perf_counter()
@@ -297,13 +512,14 @@ def simulate(c, samples, label, reference):
         exact_argument = to_double(x)
         bits = bits_of(exact_argument)
         # The emulator covers the finite branch only: NaN, infinities and the
-        # arguments outside the range are early returns in the header, and the
+        # arguments outside the domain are early returns in the header, and the
         # C++ suites own them.
-        if gr.is_nan_bits64(bits) or gr.is_inf_bits64(bits):
+        if gr.is_nan_bits64(bits) or gr.is_inf_bits64(bits) or bits == 0:
             continue
-        if reference is reference_log and bits == 0:
+        negative = (bits & 0x8000000000000000) != 0
+        if negative and label in ('log', 'log2', 'log10', 'sqrt', 'rsqrt'):
             continue
-        got = emulated_exp(c, exact_argument) if reference is reference_exp else emulated_log(c, exact_argument)
+        got = emulator(c, exact_argument)
         expected = to_double(reference(exact_argument))
         distance = ulp_distance(got, expected)
         points += 1
@@ -311,8 +527,9 @@ def simulate(c, samples, label, reference):
             worst = distance
             worst_at = x
     elapsed = time.perf_counter() - start
-    print('  %-4s %6d points  max %2d ulp  worst %s  (%.1f s)'
-          % (label, points, worst, hex_of(worst_at), elapsed))
+    worst_text = hex_of(worst_at) if worst_at is not None else '-'
+    print('  %-5s %6d points  max %2d ulp  worst %s  (%.1f s)'
+          % (label, points, worst, worst_text, elapsed))
     return worst
 
 
@@ -333,17 +550,19 @@ def design_samples(name, count):
             samples.append(edge)
             samples.append(mpmath.mpf(gr.bits_to_float64(bits_of(edge) ^ 1)))
             samples.append(mpmath.mpf(gr.bits_to_float64(bits_of(edge) ^ 2)))
-    else:
-        for i in range(count):
-            # log-uniform from the smallest subnormal to the largest finite
-            exponent = -1074 + (1024 + 1074) * (i / (count - 1))
-            samples.append(mpmath.mpf(2) ** mpmath.mpf(exponent))
-        samples += [mpmath.mpf(1), mpmath.mpf('0.9999999999999999'),
-                    mpmath.mpf('1.0000000000000002'), mpmath.mpf(2), mpmath.mpf('0.5')]
-        for k in range(-1074, 1023, 3):
-            samples.append(mpmath.mpf(2) ** k)
-            samples.append(mpmath.mpf(2) ** k * (mpmath.sqrt(2) - 1))
-            samples.append(mpmath.mpf(2) ** k * (1 - mpmath.mpf(2) ** -52))
+        return samples
+    for i in range(count):
+        # log-uniform from the smallest subnormal to the largest finite
+        exponent = -1074 + (1024 + 1074) * (i / (count - 1))
+        samples.append(mpmath.mpf(2) ** mpmath.mpf(exponent))
+    samples += [mpmath.mpf(1), mpmath.mpf('0.9999999999999999'),
+                mpmath.mpf('1.0000000000000002'), mpmath.mpf(2), mpmath.mpf('0.5')]
+    for k in range(-1074, 1023, 3):
+        samples.append(mpmath.mpf(2) ** k)
+        samples.append(mpmath.mpf(2) ** k * (mpmath.sqrt(2) - 1))
+        samples.append(mpmath.mpf(2) ** k * (1 - mpmath.mpf(2) ** -52))
+    if name == 'cbrt':
+        samples += [-value for value in samples]
     return samples
 
 
@@ -408,6 +627,43 @@ def emit(c, path):
     lines.append('')
     lines.append('}  // namespace log_coeffs')
     lines.append('')
+    lines.append('namespace rsqrt_coeffs {')
+    lines.append('')
+    lines.append('constexpr std::uint64_t magic = 0x%016Xull;' % RSQRT_MAGIC)
+    lines.append('constexpr int newton_steps = %d;' % RSQRT_STEPS)
+    lines.append('')
+    lines.append('}  // namespace rsqrt_coeffs')
+    lines.append('')
+    lines.append('namespace cbrt_coeffs {')
+    lines.append('')
+    lines.append(declaration('constexpr double center', c.cbrt_center))
+    for index, coefficient in enumerate(c.cbrt_s):
+        lines.append(declaration('constexpr double c%d' % index, coefficient))
+    lines.append('')
+    lines.append('}  // namespace cbrt_coeffs')
+    lines.append('')
+    lines.append('namespace log2_coeffs {')
+    lines.append('')
+    for index, coefficient in enumerate(c.log2_r):
+        lines.append(declaration('constexpr double r%d' % index, coefficient))
+    lines.append('')
+    lines.append(declaration('constexpr double log2_e_hi', c.log2_e_hi))
+    lines.append(declaration('constexpr double log2_e_lo', c.log2_e_lo))
+    lines.append('')
+    lines.append('}  // namespace log2_coeffs')
+    lines.append('')
+    lines.append('namespace log10_coeffs {')
+    lines.append('')
+    for index, coefficient in enumerate(c.log10_r):
+        lines.append(declaration('constexpr double r%d' % index, coefficient))
+    lines.append('')
+    lines.append(declaration('constexpr double log10_e_hi', c.log10_e_hi))
+    lines.append(declaration('constexpr double log10_e_lo', c.log10_e_lo))
+    lines.append(declaration('constexpr double log10_2_hi', c.log10_2_hi))
+    lines.append(declaration('constexpr double log10_2_lo', c.log10_2_lo))
+    lines.append('')
+    lines.append('}  // namespace log10_coeffs')
+    lines.append('')
     lines.append('}  // namespace detail')
     lines.append('}  // namespace fp64')
     lines.append('}  // namespace ulpgrad')
@@ -436,13 +692,16 @@ def main(argv=None):
     print('overflow  %s' % render(c.overflow))
     print('underflow %s' % render(c.underflow))
     print('sqrt2 fraction %d' % c.sqrt2_fraction)
+    print('log2 %d, log10 %d, cbrt %d coefficients; rsqrt magic 0x%016X, %d steps'
+          % (len(c.log2_r), len(c.log10_r), len(c.cbrt_s), c.rsqrt_magic, c.rsqrt_steps))
 
     if args.simulate:
         print('design simulation (exact arithmetic rounded to binary64):')
-        worst_exp = simulate(c, design_samples('exp', args.points), 'exp', reference_exp)
-        worst_log = simulate(c, design_samples('log', args.points), 'log', reference_log)
-        print('design bound: exp %d ulp, log %d ulp (not the declared bound)'
-              % (worst_exp, worst_log))
+        worst = {}
+        for name in ('exp', 'log', 'log2', 'log10', 'sqrt', 'rsqrt', 'cbrt'):
+            worst[name] = simulate(c, design_samples(name, args.points), name)
+        print('design bound: %s (not the declared bound)'
+              % ', '.join('%s %d ulp' % (name, value) for name, value in worst.items()))
         return 0
 
     emit(c, args.out)

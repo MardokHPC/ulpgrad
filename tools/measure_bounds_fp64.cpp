@@ -31,7 +31,9 @@
 #include "ulpgrad/fp64/minmax.h"
 #include "ulpgrad/fp64/predicates.h"
 #include "ulpgrad/fp64/remainder.h"
+#include "ulpgrad/fp64/roots.h"
 #include "ulpgrad/fp64/rounding.h"
+#include "ulpgrad/fp64/rsqrt.h"
 #include "ulpgrad/fp64/sign.h"
 
 #include <cstdint>
@@ -100,6 +102,11 @@ constexpr struct {
      [](const double* in, double* out) {
          out[0] = ulpgrad::fp64::remainder(in[0], in[1]);
      }},
+    {"sqrt", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::sqrt(in[0]); }},
+    {"rsqrt", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::rsqrt(in[0]); }},
+    {"cbrt", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::cbrt(in[0]); }},
+    {"log2", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::log2(in[0]); }},
+    {"log10", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::log10(in[0]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

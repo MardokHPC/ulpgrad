@@ -136,6 +136,8 @@ SUITES64 = [
     'tests/test_fp64_special_cases.cpp',
     'tests/test_fp64_fma.cpp',
     'tests/test_fp64_remainder.cpp',
+    'tests/test_fp64_roots.cpp',
+    'tests/test_fp64_log_scaled.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]
@@ -587,9 +589,10 @@ def fp64_section(data, docs):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference64/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`,'
-                 ' mpmath at 70 digits (direct RNE to binary64) for `exp`/`log`, bit-level'
-                 ' and exact `fractions.Fraction` references on the binary64 patterns for the'
-                 ' service, `fma`, `fmod` and `remainder` functions |')
+                 ' mpmath at 70 digits (direct RNE to binary64) for `exp`, `log`, `log2`,'
+                 ' `log10`, `sqrt`, `rsqrt` and `cbrt`; bit-level and exact'
+                 ' `fractions.Fraction` references on the binary64 patterns for the service,'
+                 ' `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds-fp64.json`,'
                  ' `data/error-bounds-fp64-gcc.json` |')

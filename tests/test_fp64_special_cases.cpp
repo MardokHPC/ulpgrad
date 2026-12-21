@@ -5,7 +5,9 @@
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
 #include <ulpgrad/fp64/remainder.h>
+#include <ulpgrad/fp64/roots.h>
 #include <ulpgrad/fp64/rounding.h>
+#include <ulpgrad/fp64/rsqrt.h>
 #include <ulpgrad/fp64/sign.h>
 
 #include <gtest/gtest.h>
@@ -52,6 +54,11 @@ static_assert(noexcept(ulpgrad::fp64::fma(1.0, 1.0, 1.0)), "fma cannot fail, so 
 static_assert(noexcept(ulpgrad::fp64::fmod(1.0, 1.0)), "fmod cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::fp64::remainder(1.0, 1.0)),
               "remainder cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::sqrt(1.0)), "sqrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::rsqrt(1.0)), "rsqrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::cbrt(1.0)), "cbrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::log2(1.0)), "log2 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::log10(1.0)), "log10 cannot fail, so it cannot throw");
 
 TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
     const std::uint64_t patterns[] = {
@@ -65,6 +72,11 @@ TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
         SCOPED_TRACE("pattern 0x" + std::to_string(bits));
         expect_bits(ulpgrad::fp64::exp(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::log(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::log2(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::log10(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::sqrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::rsqrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::cbrt(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::abs(from_bits(bits)), bits & 0x7FFFFFFFFFFFFFFFull);
         expect_bits(ulpgrad::fp64::ceil(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::floor(from_bits(bits)), bits);
@@ -95,6 +107,26 @@ TEST(Fp64SpecialCases, InfinitiesAndZerosFollowTheContract) {
     expect_bits(ulpgrad::fp64::log(from_bits(kNegZero)), kNegInf);
     expect_bits(ulpgrad::fp64::log(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::log(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::log2(from_bits(kPosZero)), kNegInf);
+    expect_bits(ulpgrad::fp64::log2(from_bits(kNegZero)), kNegInf);
+    expect_bits(ulpgrad::fp64::log2(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::log2(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::log10(from_bits(kPosZero)), kNegInf);
+    expect_bits(ulpgrad::fp64::log10(from_bits(kNegZero)), kNegInf);
+    expect_bits(ulpgrad::fp64::log10(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::log10(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::sqrt(from_bits(kPosZero)), kPosZero);
+    expect_bits(ulpgrad::fp64::sqrt(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fp64::sqrt(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::sqrt(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::rsqrt(from_bits(kPosZero)), kPosInf);
+    expect_bits(ulpgrad::fp64::rsqrt(from_bits(kNegZero)), kNegInf);
+    expect_bits(ulpgrad::fp64::rsqrt(from_bits(kPosInf)), kPosZero);
+    expect_bits(ulpgrad::fp64::rsqrt(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::cbrt(from_bits(kPosZero)), kPosZero);
+    expect_bits(ulpgrad::fp64::cbrt(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fp64::cbrt(from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::cbrt(from_bits(kNegInf)), kNegInf);
 
     expect_bits(ulpgrad::fp64::ceil(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::ceil(from_bits(kNegInf)), kNegInf);
