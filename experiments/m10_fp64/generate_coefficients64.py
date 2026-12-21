@@ -22,14 +22,19 @@ The fits:
   cos    C(z) = (cos(r) - 1)/z on |r| <= 0.883, degree 10.
   atan   P(z) = atan(sqrt(z))/sqrt(z) on |x| <= 0.42, degree 16.
   asin   S(z) = (asin(sqrt(z))/sqrt(z) - 1)/z on |x| <= 0.5, degree 16.
+  erf    P(z) = erf(x)/x on [0, 1) in z = x^2, degree 16; F(x) = e^{x^2} erfc(x) on
+         [1, 2) in t = x - 1.5 (degree 16) and [2, 4) in t = x - 3 (degree 20);
+         x*e^{x^2}*erfc(x) = c0 + u*Q(u), u = 1/x^2, x in [4, 6.5], degree 12.
+  pow    ln(m) = 2s * (1 + z*c1 + ... + z^14*c14), z = s^2, c_k = 1/(2k+1) as hi + lo.
 
 Plus the split constants: ``ln2`` (33-bit hi), ``log2(e)``, ``log10(e)`` and
 ``log10(2)`` (42-bit hi, so e*hi is exact), all with an exact lo, the rsqrt
 bit-trick magic and Newton step count, pi/2 in four binary64 words and 2/pi in
 two words plus its 38 Payne-Hanek limbs, the pi, pi/2 and pi/4 hi+lo pairs of
 the inverse trig core, the tan(pi/8) switch and the bisected atan saturation
-pattern, plus the hyperbolic overflow and tanh saturation edges and the 20 and
-2^-27 switches.
+pattern, plus the hyperbolic overflow and tanh saturation edges, the 20 and
+2^-27 switches, the erf saturation edge, and the pow log-series coefficients as
+hi + lo pairs.
 
 Thresholds are bisected, not remembered: the smallest argument whose rounded
 ``exp`` overflows and the largest whose rounded ``exp`` underflows to zero are
@@ -76,6 +81,12 @@ INVERSE_TRIG_ASIN_R_MAX = '0.5'
 SPLIT_DPS = 450
 HYPERBOLIC_LARGE = '20'
 LOG1P_SERIES_LIMIT = '0.4'
+ERF_P_DEGREE = 16
+ERF_M_DEGREE = 16
+ERF_N_DEGREE = 20
+ERF_T_DEGREE = 12
+ERF_TAIL_X_MAX = '6.5'
+POW_LOG_SERIES_TERMS = 14
 
 
 # --------------------------------------------------------------------------- #
@@ -319,6 +330,58 @@ def fit_asin_tail(dps):
     return [mpmath.mpf(c) for c in coefficients]
 
 
+def fit_erf_p(dps):
+    """P(z) = erf(x)/x with z = x^2, on [0, 1], degree ERF_P_DEGREE."""
+    def f(z):
+        if z == 0:
+            return 2 / mpmath.sqrt(mpmath.pi)
+        x = mpmath.sqrt(z)
+        return mpmath.erf(x) / x
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), mpmath.mpf(1)), ERF_P_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_erf_factor(dps, center, half, degree):
+    """F(x) = e^{x^2} erfc(x) on [center - half, center + half], in t = x - center."""
+    def f(t):
+        x = t + center
+        return mpmath.exp(x * x) * mpmath.erfc(x)
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (-half, half), degree + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_erf_tail(dps):
+    """Q(u) = (x e^{x^2} erfc(x) - c0)/u, u = 1/x^2, x in [4, ERF_TAIL_X_MAX], degree 12."""
+    c0 = 1 / mpmath.sqrt(mpmath.pi)
+    xmax = mpmath.mpf(ERF_TAIL_X_MAX)
+    u_lo = mpmath.mpf(1) / (xmax * xmax)
+    u_hi = mpmath.mpf(1) / 16
+
+    def f(u):
+        x = 1 / mpmath.sqrt(u)
+        return (x * mpmath.exp(x * x) * mpmath.erfc(x) - c0) / u
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (u_lo, u_hi), ERF_T_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def erf_saturation_bits():
+    """Smallest binary64 x whose correctly rounded erf(x) is 1.0."""
+    with mpmath.workdps(90):
+        target = gr.round_to_f64_bits(mpmath.mpf(1))
+
+        def saturates(bits):
+            x = gr.bits_to_float64(bits)
+            return gr.round_to_f64_bits(mpmath.erf(mpmath.mpf(x))) == target
+
+        return gr._bisect_bits(0x4016000000000000, 0x401A000000000000, saturates)
+
+
 def split_words(function, count):
     """successive binary64 residuals of function(): w0 + w1 + ... plus a tail below."""
     with mpmath.workdps(SPLIT_DPS):
@@ -448,6 +511,22 @@ class Constants:
         self.hyperbolic_large = to_double(mpmath.mpf(HYPERBOLIC_LARGE))
         self.inverse_hyperbolic_large_bits = (1023 + 27) << 52
         self.log1p_series_limit = to_double(mpmath.mpf(LOG1P_SERIES_LIMIT))
+        self.erf_p = [to_double(c) for c in reversed(fit_erf_p(dps))]
+        self.erf_m = [to_double(c) for c in reversed(
+            fit_erf_factor(dps, mpmath.mpf('1.5'), mpmath.mpf('0.5'), ERF_M_DEGREE))]
+        self.erf_n = [to_double(c) for c in reversed(
+            fit_erf_factor(dps, mpmath.mpf('3'), mpmath.mpf('1'), ERF_N_DEGREE))]
+        self.erf_t = [to_double(c) for c in reversed(fit_erf_tail(dps))]
+        self.erf_tail_c0 = to_double(1 / mpmath.sqrt(mpmath.pi))
+        self.erf_saturation_bits = erf_saturation_bits()
+        self.pow_log_c = []
+        with mpmath.workdps(80):
+            for k in range(1, POW_LOG_SERIES_TERMS + 1):
+                exact = mpmath.mpf(1) / mpmath.mpf(2 * k + 1)
+                hi = to_double(exact)
+                self.pow_log_c.append((hi, to_double(exact - hi)))
+        self.pow_k_underflow = to_double(mpmath.mpf(-1076))
+        self.pow_k_overflow = to_double(mpmath.mpf(1025))
         self.overflow = mpmath.mpf(gr.bits_to_float64(exp_overflow_bits()))
         self.underflow = mpmath.mpf(gr.bits_to_float64(exp_underflow_bits()))
         self.sqrt2_fraction = sqrt2_fraction()
@@ -1072,6 +1151,146 @@ def emulated_atanh(c, x):
     return neg(half) if negative else half
 
 
+def is_integer64(bits):
+    """True when the finite binary64 pattern encodes an integer with |y| >= 1."""
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < 0x3FF0000000000000 or magnitude >= 0x7FF0000000000000:
+        return False
+    exponent = (magnitude >> 52) - 1023
+    if exponent >= 52:
+        return True
+    shift = 52 - exponent
+    return (magnitude & ((1 << shift) - 1)) == 0
+
+
+def is_odd_integer64(bits):
+    """True when the pattern is an odd integer: the sign of a negative base result."""
+    if not is_integer64(bits):
+        return False
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    exponent = (magnitude >> 52) - 1023
+    if exponent > 52:
+        return False
+    fraction = magnitude & 0x000FFFFFFFFFFFFF
+    if exponent == 52:
+        return (fraction & 1) != 0
+    shift = 52 - exponent
+    return (((0x0010000000000000 | fraction) >> shift) & 1) != 0
+
+
+def emulated_erf(c, x):
+    """erf: x*P(x^2) below 1, 1 - e^{-x^2}*F above, the saturation pattern returns 1."""
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude_bits = bits & 0x7FFFFFFFFFFFFFFF
+    magnitude = mpmath.mpf(gr.bits_to_float64(magnitude_bits))
+    if magnitude_bits >= c.erf_saturation_bits:
+        value = mpmath.mpf(1)
+    elif magnitude_bits < 0x3FF0000000000000:
+        square = fma(magnitude, magnitude, mpmath.mpf(0))
+        p = horner(c.erf_p, square)
+        value = mul(magnitude, p)
+    else:
+        square = fma(magnitude, magnitude, mpmath.mpf(0))
+        square_lo = fma(magnitude, magnitude, neg(square))
+        if magnitude < mpmath.mpf(2):
+            t = sub(magnitude, mpmath.mpf('1.5'))
+            factor = horner(c.erf_m, t)
+        elif magnitude < mpmath.mpf(4):
+            t = sub(magnitude, mpmath.mpf(3))
+            factor = horner(c.erf_n, t)
+        else:
+            u = div(mpmath.mpf(1), square)
+            q = horner(c.erf_t, u)
+            numerator = fma(q, u, c.erf_tail_c0)
+            factor = div(numerator, magnitude)
+        factor = fma(neg(square_lo), factor, factor)
+        tail = mul(emulated_exp(c, neg(square)), factor)
+        value = sub(mpmath.mpf(1), tail)
+    return neg(value) if (bits & 0x8000000000000000) else value
+
+
+def emulated_dd_add(first, second):
+    """Dd add with every intermediate rounded to binary64, as the pow header."""
+    total = emulated_two_sum(first[0], second[0])
+    low = add(add(total[1], first[1]), second[1])
+    out = emulated_two_sum(total[0], low)
+    return out[0], out[1]
+
+
+def emulated_dd_mul(first, second):
+    """Dd multiply with every intermediate rounded to binary64, as the pow header."""
+    hi = mul(first[0], second[0])
+    cross = add(fma(first[0], second[1], mpmath.mpf(0)),
+                fma(first[1], second[0], mpmath.mpf(0)))
+    error = add(fma(first[0], second[0], neg(hi)), cross)
+    out = emulated_two_sum(hi, error)
+    return out[0], out[1]
+
+
+def emulated_log_pair(c, bits):
+    """ln(x) as (hi, lo) for a positive finite pattern, the pow header's log."""
+    exponent, mantissa = log_reduction(c, bits)
+    t = sub(mantissa, mpmath.mpf(1))
+    h = add(mpmath.mpf(2), t)
+    d = add(sub(mpmath.mpf(2), h), t)
+    s0 = div(t, h)
+    residual = fma(s0, h, neg(t))
+    s1 = neg(div(add(residual, div(fma(t, d, mpmath.mpf(0)), h)), h))
+    s = (s0, s1)
+    z = emulated_dd_mul(s, s)
+    p = c.pow_log_c[-1]
+    for k in range(len(c.pow_log_c) - 2, -1, -1):
+        p = emulated_dd_mul(p, z)
+        p = emulated_dd_add(p, c.pow_log_c[k])
+    p = emulated_dd_mul(p, z)
+    p = emulated_dd_add(p, (mpmath.mpf(1), mpmath.mpf(0)))
+    two_s = (mul(mpmath.mpf(2), s0), mul(mpmath.mpf(2), s1))
+    log_m = emulated_dd_mul(two_s, p)
+    e = mpmath.mpf(exponent)
+    ln2_term = (mul(e, c.ln2_hi), fma(e, c.ln2_lo, mpmath.mpf(0)))
+    return emulated_dd_add(log_m, ln2_term)
+
+
+def emulated_exp_from_pair(c, z_hi, z_lo):
+    """e^(z_hi + z_lo): k*ln2_hi exact, the ln2_lo tail folded in, one fma for r_lo."""
+    k = rint(mul(z_hi, c.inv_ln2))
+    r1 = fma(neg(k), c.ln2_hi, z_hi)
+    tail = fma(neg(k), c.ln2_lo, z_lo)
+    reduced = emulated_two_sum(r1, tail)
+    r_hi = reduced[0]
+    r_lo = reduced[1]
+    p = horner(c.exp_s, r_hi)
+    exp_r = fma(r_hi, p, mpmath.mpf(1))
+    scaled = fma(exp_r, r_lo, exp_r)
+    return scale_by_pow2(scaled, int(k))
+
+
+def emulated_pow(c, x, y):
+    """x^y away from the special table: dd log, dd product, dd-argument exp."""
+    x = to_double(x)
+    y = to_double(y)
+    x_bits = bits_of(x)
+    y_bits = bits_of(y)
+    negative = False
+    if (x_bits & 0x8000000000000000) != 0:
+        if not is_integer64(y_bits):
+            return mpmath.nan
+        negative = is_odd_integer64(y_bits)
+        x_bits &= 0x7FFFFFFFFFFFFFFF
+    log_abs_x = emulated_log_pair(c, x_bits)
+    z_hi = mul(y, log_abs_x[0])
+    scaled_z = mul(z_hi, c.inv_ln2)
+    if scaled_z >= c.pow_k_overflow:
+        return mpmath.ninf if negative else mpmath.inf
+    if scaled_z <= c.pow_k_underflow:
+        return mpmath.mpf(0)  # mpmath has no signed zero; the unit suite owns -0
+    z_error = fma(y, log_abs_x[0], neg(z_hi))
+    z_lo = add(z_error, fma(y, log_abs_x[1], mpmath.mpf(0)))
+    magnitude = emulated_exp_from_pair(c, z_hi, z_lo)
+    return neg(magnitude) if negative else magnitude
+
+
 def monotone_key(bits):
     magnitude = bits & 0x7FFFFFFFFFFFFFFF
     if bits & 0x8000000000000000:
@@ -1165,6 +1384,30 @@ def reference_atanh(x):
     return mpmath.atanh(x)
 
 
+def reference_erf(x):
+    if abs(x) >= 6.5:
+        return mpmath.mpf(1) if x > 0 else mpmath.mpf(-1)
+    return mpmath.erf(x)
+
+
+def reference_pow(x, y):
+    """x^y away from the special-case table: finite non-zero x and y, x != 1."""
+    if x < 0:
+        if not float(y).is_integer():
+            return mpmath.nan
+        negative = (int(y) & 1) == 1
+        x = -x
+    else:
+        negative = False
+    z = mpmath.mpf(y) * mpmath.log(mpmath.mpf(x))
+    if z > 710:
+        return -mpmath.inf if negative else mpmath.inf
+    if z < -746:
+        return mpmath.mpf(0)  # the -0 sign of an odd negative base is not visible here
+    value = mpmath.exp(z)
+    return -value if negative else value
+
+
 EXPERIMENTS = {
     'exp': (emulated_exp, reference_exp),
     'log': (emulated_log, reference_log),
@@ -1185,16 +1428,19 @@ EXPERIMENTS = {
     'asinh': (emulated_asinh, reference_asinh),
     'acosh': (emulated_acosh, reference_acosh),
     'atanh': (emulated_atanh, reference_atanh),
+    'erf': (emulated_erf, reference_erf),
 }
 
 PAIR_EXPERIMENTS = {
     'atan2': (emulated_atan2, reference_atan2),
+    'pow': (emulated_pow, reference_pow),
 }
 
 # The trig reference needs pi past 2^1000; the inverse trig angle near an axis
 # needs more than the fit's 60 digits.
 SIMULATION_DPS = {'sin': 420, 'cos': 420, 'tan': 420,
-                  'atan': 90, 'asin': 90, 'acos': 90, 'atan2': 120}
+                  'atan': 90, 'asin': 90, 'acos': 90, 'atan2': 120,
+                  'erf': 90, 'pow': 100}
 
 
 def simulate(c, samples, label):
@@ -1358,6 +1604,35 @@ def design_samples(name, count):
             samples.append(1 - mpmath.mpf(2) ** -k)
             samples.append(-(1 - mpmath.mpf(2) ** -k))
         return samples
+    if name == 'erf':
+        for i in range(count):
+            samples.append(mpmath.mpf(-4) + mpmath.mpf(8) * mpmath.mpf(i) / mpmath.mpf(count - 1))
+        for i in range(count // 2):
+            samples.append(mpmath.mpf(2) ** (mpmath.mpf(-50) + mpmath.mpf(47)
+                                              * mpmath.mpf(i) / mpmath.mpf(count // 2 - 1)))
+        for value in ('0.9999999999999999', '1.0000000000000002', '1.5', '2', '4',
+                      '5.9', '5.95', '6'):
+            samples.append(mpmath.mpf(value))
+            samples.append(-mpmath.mpf(value))
+        return samples
+    if name == 'pow':
+        pairs = []
+        for i in range(count):
+            ex = mpmath.mpf(-40) + mpmath.mpf(80) * mpmath.mpf((i * 7) % count) / mpmath.mpf(count - 1)
+            x = mpmath.mpf(2) ** ex * mpmath.mpf('1.3')
+            z = mpmath.mpf(-745) + mpmath.mpf(1455) * mpmath.mpf((i * 13) % count) / mpmath.mpf(count - 1)
+            pairs.append((x, z / mpmath.log(x)))
+        for i in range(count // 2 + 1):
+            k = 1 + (i * 3) % 52
+            x = 1 + mpmath.mpf(2) ** (-k)
+            z = mpmath.mpf(-700) + mpmath.mpf(1400) * mpmath.mpf(i) / mpmath.mpf(count // 2 + 1)
+            pairs.append((x, z / mpmath.log(x)))
+        for i in range(count // 4 + 1):
+            x = mpmath.mpf(2) ** mpmath.mpf(-1000 + i * 50)
+            pairs.append((x, mpmath.mpf('0.7')))
+            pairs.append((-x, mpmath.mpf(3)))
+            pairs.append((-x, mpmath.mpf(-2)))
+        return pairs
     if name == 'atan2':
         pairs = []
         for i in range(count):
@@ -1583,6 +1858,47 @@ def emit(c, path):
     lines.append('')
     lines.append('}  // namespace inverse_hyperbolic_coeffs')
     lines.append('')
+    lines.append('namespace pow_coeffs {')
+    lines.append('')
+    lines.append('// ln(m) = 2s * (1 + z*c1 + ... + z^%d*c%d), z = s^2, c_k = 1/(2k+1) as hi + lo'
+                 % (POW_LOG_SERIES_TERMS, POW_LOG_SERIES_TERMS))
+    for index, (hi, lo) in enumerate(c.pow_log_c, start=1):
+        lines.append(declaration('constexpr double log_c%d_hi' % index, hi))
+        lines.append(declaration('constexpr double log_c%d_lo' % index, lo))
+    lines.append('')
+    lines.append('// z * log2(e) guards: below k_underflow_limit the result rounds to zero,')
+    lines.append('// at or above k_overflow_limit it overflows')
+    lines.append(declaration('constexpr double k_underflow_limit', c.pow_k_underflow))
+    lines.append(declaration('constexpr double k_overflow_limit', c.pow_k_overflow))
+    lines.append('')
+    lines.append('}  // namespace pow_coeffs')
+    lines.append('')
+    lines.append('namespace erf_coeffs {')
+    lines.append('')
+    lines.append('// erf(x) = x*P(x^2) on [0, 1), degree %d' % ERF_P_DEGREE)
+    for index, coefficient in enumerate(c.erf_p):
+        lines.append(declaration('constexpr double p%d' % index, coefficient))
+    lines.append('')
+    lines.append('// e^{x^2} erfc(x) on [1, 2) in t = x - 1.5, degree %d' % ERF_M_DEGREE)
+    for index, coefficient in enumerate(c.erf_m):
+        lines.append(declaration('constexpr double m%d' % index, coefficient))
+    lines.append('')
+    lines.append('// e^{x^2} erfc(x) on [2, 4) in t = x - 3, degree %d' % ERF_N_DEGREE)
+    for index, coefficient in enumerate(c.erf_n):
+        lines.append(declaration('constexpr double n%d' % index, coefficient))
+    lines.append('')
+    lines.append('// x*e^{x^2}*erfc(x) = c0 + u*Q(u), u = 1/x^2, on [4, %s], degree %d'
+                 % (ERF_TAIL_X_MAX, ERF_T_DEGREE))
+    lines.append(declaration('constexpr double tail_c0', c.erf_tail_c0))
+    for index, coefficient in enumerate(c.erf_t):
+        lines.append(declaration('constexpr double t%d' % index, coefficient))
+    lines.append('')
+    lines.append('// Smallest |x| whose correctly rounded erf(x) is 1.0')
+    lines.append('constexpr std::uint64_t saturation_bits = 0x%016Xull;'
+                 % c.erf_saturation_bits)
+    lines.append('')
+    lines.append('}  // namespace erf_coeffs')
+    lines.append('')
     lines.append('}  // namespace detail')
     lines.append('}  // namespace fp64')
     lines.append('}  // namespace ulpgrad')
@@ -1618,15 +1934,19 @@ def main(argv=None):
              len(c.two_over_pi_words), c.atan_saturation_bits))
     print('sinh overflow 0x%016X, cosh overflow 0x%016X, tanh saturation 0x%016X'
           % (c.sinh_overflow_bits, c.cosh_overflow_bits, c.tanh_saturation_bits))
+    print('erf p %d, m %d, n %d, t %d coefficients; saturation 0x%016X; pow log terms %d'
+          % (len(c.erf_p), len(c.erf_m), len(c.erf_n), len(c.erf_t),
+             c.erf_saturation_bits, len(c.pow_log_c)))
 
     if args.simulate:
         print('design simulation (exact arithmetic rounded to binary64):')
         worst = {}
         for name in ('exp', 'log', 'log2', 'log10', 'sqrt', 'rsqrt', 'cbrt',
                      'sin', 'cos', 'tan', 'atan', 'asin', 'acos',
-                     'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh'):
+                     'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'erf'):
             worst[name] = simulate(c, design_samples(name, args.points), name)
         worst['atan2'] = simulate_pairs(c, design_samples('atan2', args.points), 'atan2')
+        worst['pow'] = simulate_pairs(c, design_samples('pow', args.points), 'pow')
         print('design bound: %s (not the declared bound)'
               % ', '.join('%s %d ulp' % (name, value) for name, value in worst.items()))
         return 0

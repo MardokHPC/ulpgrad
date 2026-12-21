@@ -705,5 +705,41 @@ constexpr ErrorBound atanh_error_bounds[] = {
 
 constexpr int atanh_error_bounds_count = 8;
 
+// Declared bound for fp64 erf, 15,637 points, 93.05% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int erf_max_ulp = 1;
+
+constexpr ErrorBound erf_error_bounds[] = {
+    {"[0, 1)", 1, 5717LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 1810LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 2958LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 0, 1314LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 226LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 236LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 215LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 3161LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int erf_error_bounds_count = 8;
+
+// Declared bound for fp64 pow, 14,247 points, 94.64% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int pow_max_ulp = 1;
+
+constexpr ErrorBound pow_error_bounds[] = {
+    {"[0, 1)", 1, 599LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 838LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1409LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 852LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 502LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 531LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 323LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 1, 9193LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int pow_error_bounds_count = 8;
+
 }  // namespace fp64
 }  // namespace ulpgrad

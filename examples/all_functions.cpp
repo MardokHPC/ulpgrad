@@ -4,6 +4,7 @@
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/fma.h>
+#include <ulpgrad/fp64/erf.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
 #include <ulpgrad/fp64/hyperbolic.h>
@@ -11,6 +12,7 @@
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
+#include <ulpgrad/fp64/pow.h>
 #include <ulpgrad/fp64/predicates.h>
 #include <ulpgrad/fp64/remainder.h>
 #include <ulpgrad/fp64/roots.h>
@@ -88,7 +90,7 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // float64, opt-in: thirty-seven functions, their own table
+    // float64, opt-in: thirty-nine functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
     double dab = ulpgrad::fp64::abs(-0.5);  // bit-level sign clear, payload preserved
@@ -128,6 +130,8 @@ float all_of_them(float x, float y) {
     double dnh = ulpgrad::fp64::asinh(0.5);  // log1p(a + a^2/(1 + sqrt(1 + a^2)))
     double dcc = ulpgrad::fp64::acosh(2.0);  // log1p(t + sqrt(t(x + 1))), t = x - 1
     double dta = ulpgrad::fp64::atanh(0.5);  // 0.5 log1p(2a/(1 - a)), +-inf at +-1
+    double def = ulpgrad::fp64::erf(0.5);  // x*P(x^2) below 1, 1 - e^{-x^2}F above
+    double dpw = ulpgrad::fp64::pow(0.5, -0.75);  // exp(y*ln|x|): double-double log, full table
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
@@ -146,11 +150,12 @@ float all_of_them(float x, float y) {
            static_cast<float>(dco2) + static_cast<float>(dtn) + static_cast<float>(dat) +
            static_cast<float>(da2) + static_cast<float>(das) + static_cast<float>(dac) +
            static_cast<float>(dsh) + static_cast<float>(dch) + static_cast<float>(dth) +
-           static_cast<float>(dnh) + static_cast<float>(dcc) + static_cast<float>(dta);
+           static_cast<float>(dnh) + static_cast<float>(dcc) + static_cast<float>(dta) +
+           static_cast<float>(def) + static_cast<float>(dpw);
 }
 
 int main() {
-    std::printf("sum of the eighty-six results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the eighty-eight results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }
