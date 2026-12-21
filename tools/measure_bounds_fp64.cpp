@@ -25,6 +25,7 @@
 #include "measurement_env.h"
 #include "reference_csv.h"
 
+#include "ulpgrad/fp64/erf.h"
 #include "ulpgrad/fp64/exp.h"
 #include "ulpgrad/fp64/fma.h"
 #include "ulpgrad/fp64/hyperbolic.h"
@@ -32,6 +33,7 @@
 #include "ulpgrad/fp64/inverse_trig.h"
 #include "ulpgrad/fp64/log.h"
 #include "ulpgrad/fp64/minmax.h"
+#include "ulpgrad/fp64/pow.h"
 #include "ulpgrad/fp64/predicates.h"
 #include "ulpgrad/fp64/remainder.h"
 #include "ulpgrad/fp64/roots.h"
@@ -127,6 +129,8 @@ constexpr struct {
     {"asinh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::asinh(in[0]); }},
     {"acosh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::acosh(in[0]); }},
     {"atanh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::atanh(in[0]); }},
+    {"erf", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::erf(in[0]); }},
+    {"pow", 2, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::pow(in[0], in[1]); }},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

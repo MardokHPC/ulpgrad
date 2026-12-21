@@ -2,7 +2,7 @@
 // declared bound against the committed golden reference.
 //
 // A separate translation unit on purpose. The float32 smoke file compiles
-// forty-seven functions for `sm_75`; adding thirty-seven binary64 ones there would put
+// forty-seven functions for `sm_75`; adding thirty-nine binary64 ones there would put
 // the slowest device code in the way of the one every run pays for, and the fp64
 // line is opt-in anyway. The driver is tests/device/harness64.h, the binary64
 // counterpart of tests/device/harness.h: same arity rules, same typed-output
@@ -22,6 +22,7 @@
 
 #include "harness64.h"
 
+#include <ulpgrad/fp64/erf.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
 #include <ulpgrad/fp64/hyperbolic.h>
@@ -29,6 +30,7 @@
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
+#include <ulpgrad/fp64/pow.h>
 #include <ulpgrad/fp64/predicates.h>
 #include <ulpgrad/fp64/remainder.h>
 #include <ulpgrad/fp64/roots.h>
@@ -153,6 +155,11 @@ constexpr ulpgrad_harness64::Slot kSlots[] = {
      {ulpgrad::fp64::acosh_max_ulp, 0}},
     {"atanh", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::atanh(in[0]); },
      {ulpgrad::fp64::atanh_max_ulp, 0}},
+    {"erf", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::erf(in[0]); },
+     {ulpgrad::fp64::erf_max_ulp, 0}},
+    {"pow", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::pow(in[0], in[1]); },
+     {ulpgrad::fp64::pow_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -200,6 +207,7 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
             y[(34 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::asinh(x[i]);
             y[(35 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::acosh(x[i]);
             y[(36 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::atanh(x[i]);
+            y[(37 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::erf(x[i]);
         } else if (arity == 2) {
             y[(3 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::copysign(x[i], x[1 * n + i]);
             y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::min(x[i], x[1 * n + i]);
@@ -208,6 +216,7 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
             y[(17 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fp64::remainder(x[i], x[1 * n + i]);
             y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::atan2(x[i], x[1 * n + i]);
+            y[(38 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::pow(x[i], x[1 * n + i]);
         } else {
             y[(15 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fp64::fma(x[i], x[1 * n + i], x[2 * n + i]);

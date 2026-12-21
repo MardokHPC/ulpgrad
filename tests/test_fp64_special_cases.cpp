@@ -1,5 +1,6 @@
 #include <ulpgrad/fp64/detail/coefficients64.h>
 #include <ulpgrad/fp64/detail/fp64_bits.h>
+#include <ulpgrad/fp64/erf.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
 #include <ulpgrad/fp64/hyperbolic.h>
@@ -7,6 +8,7 @@
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
+#include <ulpgrad/fp64/pow.h>
 #include <ulpgrad/fp64/predicates.h>
 #include <ulpgrad/fp64/remainder.h>
 #include <ulpgrad/fp64/roots.h>
@@ -66,6 +68,8 @@ static_assert(noexcept(ulpgrad::fp64::rsqrt(1.0)), "rsqrt cannot fail, so it can
 static_assert(noexcept(ulpgrad::fp64::cbrt(1.0)), "cbrt cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::fp64::log2(1.0)), "log2 cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::fp64::log10(1.0)), "log10 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::erf(1.0)), "erf cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::fp64::pow(1.0, 2.0)), "pow cannot fail, so it cannot throw");
 
 TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
     const std::uint64_t patterns[] = {
@@ -101,6 +105,9 @@ TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
         expect_bits(ulpgrad::fp64::asinh(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::acosh(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::atanh(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::erf(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::pow(from_bits(bits), 2.0), bits);
+        expect_bits(ulpgrad::fp64::pow(2.0, from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::abs(from_bits(bits)), bits & 0x7FFFFFFFFFFFFFFFull);
         expect_bits(ulpgrad::fp64::ceil(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::floor(from_bits(bits)), bits);
@@ -177,6 +184,21 @@ TEST(Fp64SpecialCases, InfinitiesAndZerosFollowTheContract) {
     expect_bits(ulpgrad::fp64::acosh(from_bits(0xBFF0000000000000ull)), 0x7FF8000000000000ull);
     expect_bits(ulpgrad::fp64::atanh(from_bits(kOne)), kPosInf);
     expect_bits(ulpgrad::fp64::atanh(from_bits(0xBFF0000000000000ull)), kNegInf);
+    expect_bits(ulpgrad::fp64::erf(from_bits(kPosZero)), kPosZero);
+    expect_bits(ulpgrad::fp64::erf(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fp64::erf(from_bits(kPosInf)), kOne);
+    expect_bits(ulpgrad::fp64::erf(from_bits(kNegInf)), kOne | 0x8000000000000000ull);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kPosInf), 2.0), kPosInf);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kPosInf), -2.0), kPosZero);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kNegInf), 3.0), kNegInf);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kPosZero), 2.0), kPosZero);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kNegZero), 3.0), kNegZero);
+    expect_bits(ulpgrad::fp64::pow(from_bits(kNegZero), -3.0), kNegInf);
+    expect_bits(ulpgrad::fp64::pow(2.0, from_bits(kPosInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::pow(0.5, from_bits(kNegInf)), kPosInf);
+    expect_bits(ulpgrad::fp64::pow(-2.0, 0.5), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::pow(from_bits(0x7FF8000000000001ull), 0.0), kOne);
+    expect_bits(ulpgrad::fp64::pow(1.0, from_bits(0xFFF123456789ABCDull)), kOne);
 
     expect_bits(ulpgrad::fp64::ceil(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::ceil(from_bits(kNegInf)), kNegInf);

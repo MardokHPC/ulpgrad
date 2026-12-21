@@ -4243,6 +4243,272 @@ def atanh64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 erf and pow functions
+#
+# erf switches formula at 1 (x*P(x^2) then 1 - e^{-x^2}F(x)) and saturates at
+# the bisected pattern near 5.92: the sample walks every factor and the edges.
+# pow is exp(y*ln|x|): the sample walks z = y*ln x across the whole result range,
+# the near-one amplification, negative bases with integer exponents, subnormal
+# arguments in both columns, and the IEEE 754-2019 9.2.1 special matrix.
+# --------------------------------------------------------------------------- #
+
+
+def ref_erf64(x):
+    """erf(x): odd, -0 at -0, +-1 at +-inf, mpmath elsewhere."""
+    if x == 0.0:
+        return x
+    if math.isinf(x) or abs(x) >= 6.5:
+        return 1.0 if x > 0 else -1.0
+    return mpmath.erf(mpmath.mpf(x))
+
+
+def erf64_saturation_bits():
+    """Smallest binary64 x whose correctly rounded erf(x) is 1.0."""
+    with mpmath.workdps(90):
+        target = gr.round_to_f64_bits(mpmath.mpf(1))
+
+        def rounds_to_one(bits):
+            return gr.round_to_f64_bits(ref_erf64(gr.bits_to_float64(bits))) == target
+
+        return bisect_bits(0x4016000000000000, 0x401A000000000000, rounds_to_one)
+
+
+def erf64_borders():
+    """Zero, +-1, the erfc range boundaries, the saturation edge, every binade."""
+    saturation = erf64_saturation_bits()
+    out = []
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x0000000000000001, 0x8000000000000001,
+                 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000,
+                 0x3FF0000000000000, 0xBFF0000000000000):
+        out.extend(around64(bits, 8))
+    for value in (0.5, 1.5, 2.0, 3.0, 4.0):
+        base = gr.round_to_f64_bits(mpmath.mpf(value))
+        out.extend(around64(base, 6))
+        out.extend(around64(base | (1 << 63), 6))
+    out.extend(around64(saturation, 24))
+    out.extend(around64(saturation | (1 << 63), 24))
+    for k in range(-1074, 1024, 37):
+        base = gr.round_to_f64_bits(mpmath.mpf(2) ** k)
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    out.extend(around64(F64_MAX, 4))
+    out.extend(around64(F64_MAX | (1 << 63), 4))
+    return dedupe64(out)
+
+
+def erf64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 erf: dense, mid, wide, small, every bucket, borders."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -4.0, 4.0)),
+        ('middle', uniform_bits64(uniform_dense, seed ^ 0x51F15EED, -1.5, 6.0)),
+        ('buckets', log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0F, -2, 12)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('small', signed_log_uniform_bits64(uniform_wide // 2, seed ^ 0x0BAC0FFE, -1022, -8)),
+        ('borders', erf64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def _pow_bits_integer64(bits):
+    value = gr.bits_to_float64(bits & 0x7FFFFFFFFFFFFFFF)
+    return math.isfinite(value) and value >= 1.0 and value == math.floor(value)
+
+
+def _pow_bits_odd_integer64(bits):
+    if not _pow_bits_integer64(bits):
+        return False
+    return (int(gr.bits_to_float64(bits & 0x7FFFFFFFFFFFFFFF)) & 1) == 1
+
+
+def pow_special_bits64(bits_list, rounding):
+    """IEEE 754-2019 9.2.1 rules that decide before the numeric reference (binary64)."""
+    xb, yb = int(bits_list[0]), int(bits_list[1])
+    xm, ym = xb & 0x7FFFFFFFFFFFFFFF, yb & 0x7FFFFFFFFFFFFFFF
+    if ym == 0:
+        return [0x3FF0000000000000]               # x^+-0 = 1, even for NaN x
+    if xb == 0x3FF0000000000000:
+        return [0x3FF0000000000000]               # 1^y = 1, even for NaN y
+    if xb == 0xBFF0000000000000 and ym == 0x7FF0000000000000:
+        return [0x3FF0000000000000]               # (-1)^+-inf = 1
+    if xm > 0x7FF0000000000000:
+        return [xb]
+    if ym > 0x7FF0000000000000:
+        return [yb]
+    x_negative = (xb >> 63) != 0
+    y_negative = (yb >> 63) != 0
+    if xm == 0x7FF0000000000000:
+        odd = ym != 0x7FF0000000000000 and _pow_bits_odd_integer64(yb)
+        sign = 0x8000000000000000 if (x_negative and odd) else 0
+        return [sign if y_negative else (sign | 0x7FF0000000000000)]
+    if ym == 0x7FF0000000000000:
+        return [0x7FF0000000000000 if ((xm < 0x3FF0000000000000) == y_negative) else 0]
+    if xm == 0:
+        odd = _pow_bits_odd_integer64(yb)
+        sign = 0x8000000000000000 if (x_negative and odd) else 0
+        return [sign | (0x7FF0000000000000 if y_negative else 0)]
+    return None
+
+
+def ref_pow64(x, y):
+    """x^y away from the special-case table: finite non-zero x and y, x != 1."""
+    if x < 0.0:
+        if not float(y).is_integer():
+            return mpmath.nan
+        negative = (int(y) & 1) == 1
+        x = -x
+    else:
+        negative = False
+    z = mpmath.mpf(y) * mpmath.log(mpmath.mpf(x))
+    if z > 710.0:
+        return -mpmath.inf if negative else mpmath.inf
+    if z < -746.0:
+        return -0.0 if negative else 0.0
+    value = mpmath.exp(z)
+    return -value if negative else value
+
+
+def pow64_borders():
+    pairs = []
+
+    def add(x, y):
+        pairs.append((np.float64(x), np.float64(y)))
+
+    # Around 1 and -1, with small, half-integer and odd/even integer exponents.
+    for base in (0x3FF0000000000000, 0xBFF0000000000000):
+        for bits in around64(base, 12):
+            x = float(np.uint64(bits).view(np.float64))
+            for y in (1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 0.5, -0.5, 1.5, -1.5, 1.0e15):
+                add(x, y)
+
+    # Integer parity edges: the 2^52 and 2^53 boundaries, the large even integers.
+    integer_edges = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, -0.5, -1.0, -1.5, -2.0,
+                     2.0 ** 52 - 1.0, 2.0 ** 52, 2.0 ** 52 + 1.0,
+                     2.0 ** 53, 2.0 ** 53 + 2.0, 1.0e30, -1.0e30, 1.0e300, -1.0e300]
+    for value in integer_edges:
+        base_bits = int(np.float64(value).view(np.uint64))
+        for ybits in around64(base_bits, 2):
+            y = float(np.uint64(ybits).view(np.float64))
+            for x in (-2.0, -0.5, -1.0, -1.5, -3.0, 0.5, 1.5, 2.0, 3.0, 10.0):
+                add(x, y)
+
+    # The exp thresholds mapped through y = z / ln|x|, for several bases and for
+    # x one ULP from 1: the last finite result, the subnormal onset, the smallest
+    # subnormal and the tie-to-zero edge (2^-1075, half the smallest subnormal).
+    thresholds = (mpmath.log(mpmath.mpf(2) ** 1024 - mpmath.mpf(2) ** 971),
+                  mpmath.log(mpmath.mpf(2) ** -1022),
+                  mpmath.log(mpmath.mpf(2) ** -1074),
+                  mpmath.log(mpmath.mpf(2) ** -1075))
+    bases = (0x3FF0000000000001, 0x3FEFFFFFFFFFFFFF, 0.5, 1.5, 2.0, 3.0, 10.0)
+    for base in bases:
+        x = np.float64(gr.bits_to_float64(int(base)) if isinstance(base, int) else base)
+        logx = mpmath.log(mpmath.mpf(float(x)))
+        if logx == 0:
+            continue
+        for threshold in thresholds:
+            center = gr.round_to_f64_bits(threshold / logx)
+            for ybits in around64(center, 4):
+                for sx in (1.0, -1.0):
+                    if sx < 0 and not _pow_bits_integer64(int(ybits)):
+                        continue
+                    add(np.float64(sx) * x,
+                        gr.bits_to_float64(int(ybits)))
+
+    # Explicit 1 - 2^-k and 1 + 2^-k couples with exponents that make y*ln x
+    # land near the top of the result range: the amplification pow must hold.
+    for k in range(1, 53):
+        for value in (1.0 - 2.0 ** -k, 1.0 + 2.0 ** -k):
+            x = np.float64(value)
+            if x == np.float64(1.0):
+                continue
+            logx = float(mpmath.log(mpmath.mpf(float(x))))
+            for z in (-700.0, -1.0, 1.0, 700.0):
+                y = np.float64(z / logx)
+                for xbits in around64(int(x.view(np.uint64)), 1):
+                    for ybits in around64(int(y.view(np.uint64)), 1):
+                        add(gr.bits_to_float64(int(xbits)), gr.bits_to_float64(int(ybits)))
+    return pairs
+
+
+def pow64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two argument columns: base x first, exponent y second."""
+    rng = np.random.default_rng(seed)
+
+    # Positive bases log-uniform over a wide middle band, exponents ordinary.
+    x_uniform = np.exp2(rng.uniform(-60.0, 60.0, uniform_dense))
+    y_uniform = rng.uniform(-6.0, 6.0, uniform_dense)
+    uniform_pairs = np.stack([x_uniform, y_uniform], axis=1).view(np.uint64)
+
+    # y chosen so z = y*ln x scans the whole result range and past both ends.
+    x_scan = np.exp2(rng.uniform(-60.0, 60.0, uniform_wide))
+    log_scan = np.log(x_scan)
+    near = np.abs(log_scan) < 1e-9
+    x_scan = np.where(near, 2.0, x_scan)
+    log_scan = np.where(near, np.log(2.0), log_scan)
+    z_scan = rng.uniform(-746.0, 711.0, uniform_wide)
+    y_scan = z_scan / log_scan
+    scan_pairs = np.stack([x_scan, y_scan], axis=1).view(np.uint64)
+
+    # x near 1: the relative error of ln x is multiplied by a large y.
+    count = max(600, uniform_wide // 2)
+    steps = rng.integers(1, 53, count)
+    signs = rng.choice(np.array([-1.0, 1.0]), count)
+    x_near = 1.0 + signs * (2.0 ** -steps) * (1.0 + rng.random(count))
+    bad = (x_near <= 0.0) | (x_near == 1.0)
+    x_near = np.where(bad, 1.0000000000000002, x_near)
+    log_near = np.log(x_near)
+    z_near = rng.uniform(-740.0, 705.0, count)
+    y_near = z_near / log_near
+    near_pairs = np.stack([x_near, y_near], axis=1).view(np.uint64)
+
+    # Negative bases: integers (odd and even), half-integers and non-integers.
+    count = max(500, uniform_dense // 3)
+    x_negative = -np.exp2(rng.uniform(-60.0, 60.0, count))
+    integer_y = rng.integers(-40, 41, count).astype(np.float64)
+    random_y = rng.uniform(-40.0, 40.0, count)
+    y_negative = np.where(rng.random(count) < 0.5, integer_y, random_y)
+    negative_pairs = np.stack([x_negative, y_negative], axis=1).view(np.uint64)
+
+    # Subnormal arguments in both positions.
+    count = subnormal_points
+    x_subnormal = subnormal_bits64(count, seed ^ 0x51ED270B).view(np.float64)
+    exponents = np.array([0.5, -0.5, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 0.25, -0.25,
+                          1.5, -1.5], dtype=np.float64)
+    y_for_subnormal_x = exponents[rng.integers(0, exponents.size, count)]
+    subnormal_x_pairs = np.stack([x_subnormal, y_for_subnormal_x], axis=1).view(np.uint64)
+    y_subnormal = subnormal_bits64(count, seed ^ 0x77AA55CC).view(np.float64)
+    companions = np.array([0.5, 1.0000000000000002, 1.5, 2.0, 3.0, 10.0, -0.5, -2.0, -3.0,
+                           1.7976931348623157e308, 2.2250738585072014e-308,
+                           4.9406564584124654e-324], dtype=np.float64)
+    x_for_subnormal_y = companions[rng.integers(0, companions.size, count)]
+    subnormal_y_pairs = np.stack([x_for_subnormal_y, y_subnormal], axis=1).view(np.uint64)
+
+    special = np.array([
+        0x7FF8000000000001, 0xFFF8000000000000, 0x7FF0000000000000, 0xFFF0000000000000,
+        0x0000000000000000, 0x8000000000000000, 0x3FF0000000000000, 0xBFF0000000000000,
+        0x4000000000000000, 0xC000000000000000, 0x4008000000000000, 0xC008000000000000,
+        0x3FE0000000000000, 0xBFE0000000000000, 0x3FF0000000000001, 0x3FEFFFFFFFFFFFFF,
+        0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x0000000000000001, 0x8000000000000001,
+        0x433FFFFFFFFFFFFF, 0x4340000000000000, 0x4330000000000001, 0xC330000000000001,
+    ], dtype=np.uint64)
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1)
+
+    return [
+        ('uniform', uniform_pairs),
+        ('scan', scan_pairs),
+        ('near-one', near_pairs),
+        ('negative-base', negative_pairs),
+        ('subnormal-x', subnormal_x_pairs),
+        ('subnormal-y', subnormal_y_pairs),
+        ('borders', np.array(pow64_borders()).view(np.uint64)),
+        ('specials', special_pairs),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -4458,6 +4724,8 @@ FP64_FUNCTIONS = {
     'asinh': (ref_asinh64, asinh64_sample, 1, 1, F64_DPS),
     'acosh': (ref_acosh64, acosh64_sample, 1, 1, F64_DPS),
     'atanh': (ref_atanh64, atanh64_sample, 1, 1, F64_DPS),
+    'erf': (ref_erf64, erf64_sample, 1, 1, F64_DPS),
+    'pow': (ref_pow64, pow64_sample, 2, 1, F64_DPS, pow_special_bits64),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any

@@ -1653,8 +1653,7 @@ own measurement
 `data/error-bounds-fp64.json` with one `output_type` per record. Every binary64
 output carries ULP statistics; `bool` and `int64` outputs are exact comparisons
 with `mismatches`, emitted as `ExactBound` constants like the float32 ones. No
-float32 header includes it, and `pow` is not part of it: it is the most
-expensive table of special cases in the library and it is not in this milestone.
+float32 header includes it.
 
 The distance is taken on `ulp_distance64`, the unsigned 64-bit image of the
 double: from -inf to +inf are 1.8e19 positions, more than an `int64` can hold,
@@ -1667,12 +1666,12 @@ else, not under a second mode.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference64/exp.csv`, `data/reference64/log.csv`, `data/reference64/abs.csv`, `data/reference64/copysign.csv`, `data/reference64/isnan.csv`, `data/reference64/isinf.csv`, `data/reference64/isfinite.csv`, `data/reference64/ceil.csv`, `data/reference64/floor.csv`, `data/reference64/trunc.csv`, `data/reference64/round.csv`, `data/reference64/lround.csv`, `data/reference64/llround.csv`, `data/reference64/min.csv`, `data/reference64/max.csv`, `data/reference64/fma.csv`, `data/reference64/fmod.csv`, `data/reference64/remainder.csv`, `data/reference64/sqrt.csv`, `data/reference64/rsqrt.csv`, `data/reference64/cbrt.csv`, `data/reference64/log2.csv`, `data/reference64/log10.csv`, `data/reference64/sin.csv`, `data/reference64/cos.csv`, `data/reference64/sincos.csv`, `data/reference64/tan.csv`, `data/reference64/atan.csv`, `data/reference64/atan2.csv`, `data/reference64/asin.csv`, `data/reference64/acos.csv`, `data/reference64/sinh.csv`, `data/reference64/cosh.csv`, `data/reference64/tanh.csv`, `data/reference64/asinh.csv`, `data/reference64/acosh.csv`, `data/reference64/atanh.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`, mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023), direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh`; bit-level and exact `fractions.Fraction` references on the binary64 patterns for the service, `fma`, `fmod` and `remainder` functions |
+| golden reference | `data/reference64/exp.csv`, `data/reference64/log.csv`, `data/reference64/abs.csv`, `data/reference64/copysign.csv`, `data/reference64/isnan.csv`, `data/reference64/isinf.csv`, `data/reference64/isfinite.csv`, `data/reference64/ceil.csv`, `data/reference64/floor.csv`, `data/reference64/trunc.csv`, `data/reference64/round.csv`, `data/reference64/lround.csv`, `data/reference64/llround.csv`, `data/reference64/min.csv`, `data/reference64/max.csv`, `data/reference64/fma.csv`, `data/reference64/fmod.csv`, `data/reference64/remainder.csv`, `data/reference64/sqrt.csv`, `data/reference64/rsqrt.csv`, `data/reference64/cbrt.csv`, `data/reference64/log2.csv`, `data/reference64/log10.csv`, `data/reference64/sin.csv`, `data/reference64/cos.csv`, `data/reference64/sincos.csv`, `data/reference64/tan.csv`, `data/reference64/atan.csv`, `data/reference64/atan2.csv`, `data/reference64/asin.csv`, `data/reference64/acos.csv`, `data/reference64/sinh.csv`, `data/reference64/cosh.csv`, `data/reference64/tanh.csv`, `data/reference64/asinh.csv`, `data/reference64/acosh.csv`, `data/reference64/atanh.csv`, `data/reference64/erf.csv`, `data/reference64/pow.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`, mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023), direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `pow`; bit-level and exact `fractions.Fraction` references on the binary64 patterns for the service, `fma`, `fmod` and `remainder` functions |
 | the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |
 | measured numbers | `data/error-bounds-fp64.json`, `data/error-bounds-fp64-gcc.json` |
 | declared numbers | `include/ulpgrad/fp64/tables64.h`, this file |
-| tests that keep them honest | `tests/test_fp64_bits.cpp`, `tests/test_fp64_exp.cpp`, `tests/test_fp64_log.cpp`, `tests/test_fp64_sign.cpp`, `tests/test_fp64_predicates.cpp`, `tests/test_fp64_rounding.cpp`, `tests/test_fp64_minmax.cpp`, `tests/test_fp64_special_cases.cpp`, `tests/test_fp64_fma.cpp`, `tests/test_fp64_remainder.cpp`, `tests/test_fp64_roots.cpp`, `tests/test_fp64_log_scaled.cpp`, `tests/test_fp64_trig.cpp`, `tests/test_fp64_inverse_trig.cpp`, `tests/test_fp64_hyperbolic.cpp`, `tests/test_fp64_table_freshness.cpp`, `tests/test_reference_csv.cpp` |
+| tests that keep them honest | `tests/test_fp64_bits.cpp`, `tests/test_fp64_exp.cpp`, `tests/test_fp64_log.cpp`, `tests/test_fp64_sign.cpp`, `tests/test_fp64_predicates.cpp`, `tests/test_fp64_rounding.cpp`, `tests/test_fp64_minmax.cpp`, `tests/test_fp64_special_cases.cpp`, `tests/test_fp64_fma.cpp`, `tests/test_fp64_remainder.cpp`, `tests/test_fp64_roots.cpp`, `tests/test_fp64_log_scaled.cpp`, `tests/test_fp64_trig.cpp`, `tests/test_fp64_inverse_trig.cpp`, `tests/test_fp64_hyperbolic.cpp`, `tests/test_fp64_erf.cpp`, `tests/test_fp64_pow.cpp`, `tests/test_fp64_table_freshness.cpp`, `tests/test_reference_csv.cpp` |
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
@@ -2937,6 +2936,74 @@ The rounding of the reference is done on the significand, never through
 | [64, inf) | 0 | 0 | 0 | 0 | 0.00 % |
 
 The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`long double`, which would round twice and disagree on exact ties.
+
+## `erf` (fp64)
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,662 |
+| points carrying a ULP distance | 15,637 |
+| NaN inputs, checked bit for bit | 25 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 93.05 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3FD2A82FA5F1FF20` |
+| GCC 15.2.0 | 1 | `0x3FD2A82FA5F1FF20` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 5,717 | 1 | 1 | 1 | 82.30 % |
+| [1, 2) | 1,810 | 1 | 1 | 1 | 95.97 % |
+| [2, 4) | 2,958 | 1 | 1 | 1 | 99.93 % |
+| [4, 8) | 1,314 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 226 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 236 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 215 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 3,161 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`long double`, which would round twice and disagree on exact ties.
+
+## `pow` (fp64)
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,568 |
+| points carrying a ULP distance | 14,247 |
+| NaN inputs, checked bit for bit | 92 (0 mismatches) |
+| NaN results for a real argument | 1,229 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 94.64 % |
+| reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to binary64 |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x402CA76EBA59B495 0x3FFADFA8C3BB338C` |
+| GCC 15.2.0 | 1 | `0x402CA76EBA59B495 0x3FFADFA8C3BB338C` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 599 | 1 | 1 | 1 | 95.33 % |
+| [1, 2) | 838 | 1 | 1 | 1 | 96.66 % |
+| [2, 4) | 1,409 | 1 | 1 | 1 | 96.17 % |
+| [4, 8) | 852 | 1 | 1 | 1 | 94.37 % |
+| [8, 16) | 502 | 1 | 1 | 1 | 93.43 % |
+| [16, 32) | 531 | 1 | 1 | 1 | 95.48 % |
+| [32, 64) | 323 | 1 | 1 | 1 | 96.90 % |
+| [64, inf) | 9,193 | 1 | 1 | 1 | 94.15 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.
 The rounding of the reference is done on the significand, never through
 `long double`, which would round twice and disagree on exact ties.

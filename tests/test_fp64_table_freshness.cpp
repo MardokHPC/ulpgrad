@@ -95,6 +95,10 @@ constexpr UlpFunction kUlpFunctions[] = {
      ulpgrad::fp64::acosh_max_ulp},
     {"atanh", ulpgrad::fp64::atanh_error_bounds, ulpgrad::fp64::atanh_error_bounds_count,
      ulpgrad::fp64::atanh_max_ulp},
+    {"erf", ulpgrad::fp64::erf_error_bounds, ulpgrad::fp64::erf_error_bounds_count,
+     ulpgrad::fp64::erf_max_ulp},
+    {"pow", ulpgrad::fp64::pow_error_bounds, ulpgrad::fp64::pow_error_bounds_count,
+     ulpgrad::fp64::pow_max_ulp},
 };
 
 struct ExactFunction {
@@ -186,7 +190,7 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 38u);
+    EXPECT_EQ(functions.size(), 40u);
     for (const UlpFunction& function : kUlpFunctions) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name

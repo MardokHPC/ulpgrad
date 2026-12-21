@@ -16,11 +16,11 @@ measurements in `data/error-bounds.json` and `data/error-bounds-gcc.json` agains
 reference in `data/reference/`, and the tests fail if code, measurement and table disagree.
 
 Status: **v0.8.0**. `float32` is the product; `ulpgrad::fp64` is a separate opt-in
-line on `double` with thirty-seven functions (`exp`, `log`, `log2`, `log10`, the roots
+line on `double` with thirty-nine functions (`exp`, `log`, `log2`, `log10`, the roots
 `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`, the inverse trig
 `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the inverse
-hyperbolic `asinh`, `acosh`, `atanh`, the thirteen bit-level service functions and
-`fma`, `fmod`, `remainder`).
+hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
+functions and `fma`, `fmod`, `remainder`).
 
 ## When to use it
 
@@ -210,6 +210,8 @@ the table shows both.
 | `fp64::sinh`, `fp64::tanh` (opt-in) | `ulpgrad/fp64/hyperbolic.h` | 2 ULP |
 | `fp64::cosh` (opt-in) | `ulpgrad/fp64/hyperbolic.h` | 1 ULP |
 | `fp64::asinh`, `fp64::acosh`, `fp64::atanh` (opt-in) | `ulpgrad/fp64/inverse_hyperbolic.h` | 2 ULP |
+| `fp64::erf` (opt-in) | `ulpgrad/fp64/erf.h` | 1 ULP |
+| `fp64::pow` (opt-in) | `ulpgrad/fp64/pow.h` | 1 ULP |
 | `fp64::abs`, `fp64::copysign` (opt-in) | `ulpgrad/fp64/sign.h` | 0 ULP |
 | `fp64::isnan`, `fp64::isinf`, `fp64::isfinite` (opt-in) | `ulpgrad/fp64/predicates.h` | bool, exact |
 | `fp64::ceil`, `fp64::floor`, `fp64::trunc`, `fp64::round` (opt-in) | `ulpgrad/fp64/rounding.h` | 0 ULP |
@@ -233,8 +235,8 @@ the caller. The opt-in `float64` line has its own headers, golden files, measure
 (`include/ulpgrad/fp64/tables64.h`); it carries the same bit-level service semantics on
 `double` (threshold `2^52`, `LONG_MIN` width for `lround`, `ExactBound` rows for the
 predicates and integer rounding), the roots, the scaled logs, the trig and inverse trig, the
-hyperbolic and inverse hyperbolic, plus exact `fma`, `fmod` and `remainder`; no `float32`
-header includes it, and there is no `fp64::pow`.
+hyperbolic and inverse hyperbolic, `erf` and `pow`, plus exact `fma`, `fmod` and `remainder`; no
+`float32` header includes it.
 
 ## How the bound is verified
 
@@ -254,7 +256,7 @@ bit-level references (no arithmetic). The fp64 files carry schema 4 with `# outp
 `tests/test_table_freshness.cpp` fails if the generated header and either committed measurement
 disagree.
 
-- **Host suites:** 41 host suites, 407 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 43 host suites, 418 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
@@ -262,8 +264,8 @@ disagree.
   equals the host result bit for bit and stays within `tables.h`; the bound side counts 474,691
   points (432,228 float checks — 424,468 by ULP, 7,760 bit for bit — plus 42,463 exact
   bool/int64 comparisons; `sincos` has two outputs); the parity side counts 14,302,926 comparisons.
-  `fp64_smoke.cu` does the same for the thirty-seven fp64 functions on 597,963 points:
-  15,409,738 parity comparisons, 0 mismatch, and 611,445 bound comparisons (512,436 by ULP
+  `fp64_smoke.cu` does the same for the thirty-nine fp64 functions on 629,193 points:
+  16,605,393 parity comparisons, 0 mismatch, and 642,675 bound comparisons (543,666 by ULP
   or bit for bit, 99,009 exact); `fp64_selfcheck.cu` drives the typed bool/int64 fixture
   with its mutation control. The harnesses are told the file's arity, so two- and
   three-argument functions never read a column that was not uploaded.
@@ -326,14 +328,15 @@ the probe output are in [`docs/ftz.md`](docs/ftz.md).
 
 ## fp64 and alpaka (opt-in)
 
-`ulpgrad::fp64` is a separate, opt-in line on `double`: thirty-seven functions (`exp`, `log`,
+`ulpgrad::fp64` is a separate, opt-in line on `double`: thirty-nine functions (`exp`, `log`,
 `log2`, `log10`, the roots `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`,
 the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the
-inverse hyperbolic `asinh`, `acosh`, `atanh`, the thirteen bit-level service functions and
-`fma`, `fmod`, `remainder`), with their own headers under `include/ulpgrad/fp64/`, golden
-files in `data/reference64/` (597,963 points, schema 4 with typed outputs), measurement and
-generated table `include/ulpgrad/fp64/tables64.h`. No `float32` header includes it; there is no
-`fp64::pow`, no `expm1`, no `log1p`, no vectors, no `half` and no alpaka adapter for the line.
+inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
+functions and `fma`, `fmod`, `remainder`), with their own headers under
+`include/ulpgrad/fp64/`, golden files in `data/reference64/` (629,193 points, schema 4 with
+typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`. No
+`float32` header includes it; there is no `expm1`, no `log1p`, no vectors, no `half` and no
+alpaka adapter for the line.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
 `include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 39 of alpaka's 41 functors
@@ -370,12 +373,12 @@ instruction-issue case.
   subnormal sweep behind the FTZ claim, the `gelu_tanh` tail scan — are in
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
-- **`float32` is the product.** `float64` is an opt-in thirty-seven-function line (`exp`, `log`,
+- **`float32` is the product.** `float64` is an opt-in thirty-nine-function line (`exp`, `log`,
   `log2`, `log10`, the roots `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`,
   the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the
-  inverse hyperbolic `asinh`, `acosh`, `atanh`, the thirteen bit-level service functions
-  and `fma`, `fmod`, `remainder`), with
-  no `pow`, no `expm1`, no `log1p`, no vectors, no `half`, and no alpaka adapter. `erfc` is
+  inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
+  functions and `fma`, `fmod`, `remainder`), with
+  no `expm1`, no `log1p`, no vectors, no `half`, and no alpaka adapter. `erfc` is
   3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;

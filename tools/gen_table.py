@@ -65,7 +65,7 @@ CANONICAL = os.path.join(REPO, 'data', 'error-bounds.json')
 DEFAULT_COMPARE = [os.path.join(REPO, 'data', 'error-bounds-gcc.json')]
 
 # The fp64 line, same schema and same merge: one table for the opt-in namespace,
-# generated from its own two measurements. `pow` is not in it on purpose.
+# generated from its own two measurements.
 HEADER64_PATH = os.path.join(REPO, 'include', 'ulpgrad', 'fp64', 'tables64.h')
 CANONICAL64 = os.path.join(REPO, 'data', 'error-bounds-fp64.json')
 DEFAULT_COMPARE64 = [os.path.join(REPO, 'data', 'error-bounds-fp64-gcc.json')]
@@ -141,6 +141,8 @@ SUITES64 = [
     'tests/test_fp64_trig.cpp',
     'tests/test_fp64_inverse_trig.cpp',
     'tests/test_fp64_hyperbolic.cpp',
+    'tests/test_fp64_erf.cpp',
+    'tests/test_fp64_pow.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]
@@ -576,8 +578,7 @@ def fp64_section(data, docs):
     lines.append('`data/error-bounds-fp64.json` with one `output_type` per record. Every binary64')
     lines.append('output carries ULP statistics; `bool` and `int64` outputs are exact comparisons')
     lines.append('with `mismatches`, emitted as `ExactBound` constants like the float32 ones. No')
-    lines.append('float32 header includes it, and `pow` is not part of it: it is the most')
-    lines.append('expensive table of special cases in the library and it is not in this milestone.')
+    lines.append('float32 header includes it.')
     lines.append('')
     lines.append('The distance is taken on `ulp_distance64`, the unsigned 64-bit image of the')
     lines.append('double: from -inf to +inf are 1.8e19 positions, more than an `int64` can hold,')
@@ -596,7 +597,7 @@ def fp64_section(data, docs):
                  ' mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023),'
                  ' direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`,'
                  ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`,'
-                 ' `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh`;'
+                 ' `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `pow`;'
                  ' bit-level and exact `fractions.Fraction` references on the binary64 patterns'
                  ' for the service, `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')

@@ -313,6 +313,129 @@ constexpr double log1p_series_limit = 0.4;  // 0x3FD999999999999A
 
 }  // namespace inverse_hyperbolic_coeffs
 
+namespace pow_coeffs {
+
+// ln(m) = 2s * (1 + z*c1 + ... + z^14*c14), z = s^2, c_k = 1/(2k+1) as hi + lo
+constexpr double log_c1_hi = 0.3333333333333333;  // 0x3FD5555555555555
+constexpr double log_c1_lo = 1.850371707708594e-17;  // 0x3C75555555555555
+constexpr double log_c2_hi = 0.2;  // 0x3FC999999999999A
+constexpr double log_c2_lo = -1.1102230246251566e-17;  // 0xBC6999999999999A
+constexpr double log_c3_hi = 0.14285714285714285;  // 0x3FC2492492492492
+constexpr double log_c3_lo = 7.93016446160826e-18;  // 0x3C62492492492492
+constexpr double log_c4_hi = 0.1111111111111111;  // 0x3FBC71C71C71C71C
+constexpr double log_c4_lo = 6.1679056923619804e-18;  // 0x3C5C71C71C71C71C
+constexpr double log_c5_hi = 0.09090909090909091;  // 0x3FB745D1745D1746
+constexpr double log_c5_lo = -2.523234146875356e-18;  // 0xBC4745D1745D1746
+constexpr double log_c6_hi = 0.07692307692307693;  // 0x3FB3B13B13B13B14
+constexpr double log_c6_lo = -4.270088556250602e-18;  // 0xBC53B13B13B13B14
+constexpr double log_c7_hi = 0.06666666666666667;  // 0x3FB1111111111111
+constexpr double log_c7_lo = 9.251858538542971e-19;  // 0x3C31111111111111
+constexpr double log_c8_hi = 0.058823529411764705;  // 0x3FAE1E1E1E1E1E1E
+constexpr double log_c8_lo = 8.163404592832033e-19;  // 0x3C2E1E1E1E1E1E1E
+constexpr double log_c9_hi = 0.05263157894736842;  // 0x3FAAF286BCA1AF28
+constexpr double log_c9_lo = 2.921639538487254e-18;  // 0x3C4AF286BCA1AF28
+constexpr double log_c10_hi = 0.047619047619047616;  // 0x3FA8618618618618
+constexpr double log_c10_lo = 2.64338815386942e-18;  // 0x3C48618618618618
+constexpr double log_c11_hi = 0.043478260869565216;  // 0x3FA642C8590B2164
+constexpr double log_c11_lo = 1.206764157201257e-18;  // 0x3C3642C8590B2164
+constexpr double log_c12_hi = 0.04;  // 0x3FA47AE147AE147B
+constexpr double log_c12_lo = -8.326672684688674e-19;  // 0xBC2EB851EB851EB8
+constexpr double log_c13_hi = 0.037037037037037035;  // 0x3FA2F684BDA12F68
+constexpr double log_c13_lo = 2.05596856412066e-18;  // 0x3C42F684BDA12F68
+constexpr double log_c14_hi = 0.034482758620689655;  // 0x3FA1A7B9611A7B96
+constexpr double log_c14_lo = 4.785444071660157e-19;  // 0x3C21A7B9611A7B96
+
+// z * log2(e) guards: below k_underflow_limit the result rounds to zero,
+// at or above k_overflow_limit it overflows
+constexpr double k_underflow_limit = -1076.0;  // 0xC090D00000000000
+constexpr double k_overflow_limit = 1025.0;  // 0x4090040000000000
+
+}  // namespace pow_coeffs
+
+namespace erf_coeffs {
+
+// erf(x) = x*P(x^2) on [0, 1), degree 16
+constexpr double p0 = 1.1283791670955126;  // 0x3FF20DD750429B6D
+constexpr double p1 = -0.37612638903183754;  // 0xBFD812746B0379E7
+constexpr double p2 = 0.11283791670955126;  // 0x3FBCE2F21A042BE2
+constexpr double p3 = -0.026866170645131252;  // 0xBF9B82CE31288B51
+constexpr double p4 = 0.005223977625442188;  // 0x3F7565BCD0E6A53F
+constexpr double p5 = -0.0008548327023450818;  // 0xBF4C02DB40040B65
+constexpr double p6 = 0.00012055332981786873;  // 0x3F1F9A326F9B81AC
+constexpr double p7 = -1.4925650358250584e-05;  // 0xBEEF4D25C3DF5BFA
+constexpr double p8 = 1.646211435963896e-06;  // 0x3EBB9E6C9D9947E4
+constexpr double p9 = -1.636584450650579e-07;  // 0xBE85F742E81B0304
+constexpr double p10 = 1.4807188745599973e-08;  // 0x3E4FCC568DBC98F8
+constexpr double p11 = -1.2290488135612006e-09;  // 0xBE151D69F1D77078
+constexpr double p12 = 9.421931953721263e-11;  // 0x3DD9E6185E93545B
+constexpr double p13 = -6.7038645696110264e-12;  // 0xBD9D7BE16814E9EF
+constexpr double p14 = 4.4143876160686014e-13;  // 0x3D5F1040F7034F61
+constexpr double p15 = -2.565756308325045e-14;  // 0xBD1CE349FFBEEE2F
+constexpr double p16 = 1.0234910735667391e-15;  // 0x3CD27004FC3EB71F
+
+// e^{x^2} erfc(x) on [1, 2) in t = x - 1.5, degree 16
+constexpr double m0 = 0.3215854164543175;  // 0x3FD494DAFFA2AD68
+constexpr double m1 = -0.16362291773256005;  // 0xBFC4F1988444CAF6
+constexpr double m2 = 0.0761510398554774;  // 0x3FB37EA271BC54BD
+constexpr double m3 = -0.03293090529956527;  // 0xBFA0DC51D2941FE8
+constexpr double m4 = 0.013377340953067394;  // 0x3F8B65944F34F932
+constexpr double m5 = -0.0051459575478377826;  // 0xBF7513ED75FE3AA1
+constexpr double m6 = 0.0018861348769919975;  // 0x3F5EE705E7339EA0
+constexpr double m7 = -0.0006619300701084315;  // 0xBF45B0AC006DED44
+constexpr double m8 = 0.0002233099453004411;  // 0x3F2D4509D2E96628
+constexpr double m9 = -7.265887301589559e-05;  // 0xBF130C0DEEF7E30B
+constexpr double m10 = 2.2864299608127746e-05;  // 0x3EF7F996B47B4062
+constexpr double m11 = -6.97536222785843e-06;  // 0xBEDD41BCF828A13D
+constexpr double m12 = 2.0670657912156654e-06;  // 0x3EC156FD6FB88DA9
+constexpr double m13 = -5.944961119917664e-07;  // 0xBEA3F2AEC68E0EF9
+constexpr double m14 = 1.6714292901928126e-07;  // 0x3E866EFCC06CA710
+constexpr double m15 = -4.9545807838901603e-08;  // 0xBE6A998623712D22
+constexpr double m16 = 1.3242541506849586e-08;  // 0x3E4C702A07F72A49
+
+// e^{x^2} erfc(x) on [2, 4) in t = x - 3, degree 20
+constexpr double n0 = 0.17900115118138996;  // 0x3FC6E9827D229D2D
+constexpr double n1 = -0.05437226000717287;  // 0xBFABD6AE4D14B16F
+constexpr double n2 = 0.015884371159871336;  // 0x3F9043FE1A98C0CD
+constexpr double n3 = -0.004479431018372594;  // 0xBF7259061BA856A8
+constexpr double n4 = 0.0012230390523768093;  // 0x3F5409CC2ED3FF0D
+constexpr double n5 = -0.0003241255444964565;  // 0xBF353DEC9D087803
+constexpr double n6 = 8.355413962866053e-05;  // 0x3F15E73930483978
+constexpr double n7 = -2.0989464464206213e-05;  // 0xBEF6025103D3B493
+constexpr double n8 = 5.146436562817232e-06;  // 0x3ED595F1B5EA5BBB
+constexpr double n9 = -1.2333677057386366e-06;  // 0xBEB4B146223F9AF1
+constexpr double n10 = 2.8926667168215056e-07;  // 0x3E93699046B31997
+constexpr double n11 = -6.64669256579962e-08;  // 0xBE71D79285A0355B
+constexpr double n12 = 1.4977699021190157e-08;  // 0x3E501509DEEC3C79
+constexpr double n13 = -3.312747133326865e-09;  // 0xBE2C74CED82ACA93
+constexpr double n14 = 7.198306445968793e-10;  // 0x3E08BBB282EA5609
+constexpr double n15 = -1.5396135668406077e-10;  // 0xBDE529089DFFBE4E
+constexpr double n16 = 3.235213376454834e-11;  // 0x3DC1C92875E5825C
+constexpr double n17 = -6.540458204066614e-12;  // 0xBD9CC3E6BA75F9D4
+constexpr double n18 = 1.3344054762727914e-12;  // 0x3D7779A0C4FB5558
+constexpr double n19 = -3.3570439531078767e-13;  // 0xBD579F83442454F5
+constexpr double n20 = 6.610607207775789e-14;  // 0x3D329B71CB181B72
+
+// x*e^{x^2}*erfc(x) = c0 + u*Q(u), u = 1/x^2, on [4, 6.5], degree 12
+constexpr double tail_c0 = 0.5641895835477563;  // 0x3FE20DD750429B6D
+constexpr double t0 = -0.2820947917459298;  // 0xBFD20DD7503AECBC
+constexpr double t1 = 0.4231421779185206;  // 0x3FDB14C2EDEDF7F6
+constexpr double t2 = -1.0578539069206951;  // 0xBFF0ECF837E2B932
+constexpr double t3 = 3.70234121118386;  // 0x400D9E6511A55777
+constexpr double t4 = -16.650993205632865;  // 0xC030A6A77DA01C82
+constexpr double t5 = 91.1403883793773;  // 0x4056C8FC1F8A8A7E
+constexpr double t6 = -577.529464998318;  // 0xC0820C3C58252138
+constexpr double t7 = 3957.7022346787803;  // 0x40AEEB678B4DC6F5
+constexpr double t8 = -26668.97984929367;  // 0xC0DA0B3EB5D9CFD5
+constexpr double t9 = 157957.19875649118;  // 0x41034829970DA4AC
+constexpr double t10 = -727456.9818661488;  // 0xC1263341F6B728EC
+constexpr double t11 = 2226590.6560585713;  // 0x4140FCCF53F9BA2E
+constexpr double t12 = -3317460.7194259726;  // 0xC1494F6A5C162678
+
+// Smallest |x| whose correctly rounded erf(x) is 1.0
+constexpr std::uint64_t saturation_bits = 0x4017AFB48DC96627ull;
+
+}  // namespace erf_coeffs
+
 }  // namespace detail
 }  // namespace fp64
 }  // namespace ulpgrad
