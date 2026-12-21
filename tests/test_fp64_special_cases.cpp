@@ -1,6 +1,8 @@
+#include <ulpgrad/fp64/detail/coefficients64.h>
 #include <ulpgrad/fp64/detail/fp64_bits.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
+#include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
@@ -9,6 +11,7 @@
 #include <ulpgrad/fp64/rounding.h>
 #include <ulpgrad/fp64/rsqrt.h>
 #include <ulpgrad/fp64/sign.h>
+#include <ulpgrad/fp64/trig.h>
 
 #include <gtest/gtest.h>
 
@@ -25,6 +28,8 @@ using ulpgrad::fp64::detail::bit_pattern_to_double;
 using ulpgrad::fp64::detail::double_to_bit_pattern;
 
 double from_bits(std::uint64_t bits) { return bit_pattern_to_double(bits); }
+
+std::uint64_t bits_of(double value) { return double_to_bit_pattern(value); }
 
 void expect_bits(double actual, std::uint64_t expected) {
     EXPECT_EQ(double_to_bit_pattern(actual), expected)
@@ -77,6 +82,17 @@ TEST(Fp64SpecialCases, NanKeepsItsPayloadOrSelectsTheOtherOperand) {
         expect_bits(ulpgrad::fp64::sqrt(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::rsqrt(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::cbrt(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::sin(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::cos(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::tan(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::atan(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::asin(from_bits(bits)), bits);
+        expect_bits(ulpgrad::fp64::acos(from_bits(bits)), bits);
+        double sine = 0.0;
+        double cosine = 0.0;
+        ulpgrad::fp64::sincos(from_bits(bits), &sine, &cosine);
+        expect_bits(sine, bits);
+        expect_bits(cosine, bits);
         expect_bits(ulpgrad::fp64::abs(from_bits(bits)), bits & 0x7FFFFFFFFFFFFFFFull);
         expect_bits(ulpgrad::fp64::ceil(from_bits(bits)), bits);
         expect_bits(ulpgrad::fp64::floor(from_bits(bits)), bits);
@@ -127,6 +143,22 @@ TEST(Fp64SpecialCases, InfinitiesAndZerosFollowTheContract) {
     expect_bits(ulpgrad::fp64::cbrt(from_bits(kNegZero)), kNegZero);
     expect_bits(ulpgrad::fp64::cbrt(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::cbrt(from_bits(kNegInf)), kNegInf);
+    expect_bits(ulpgrad::fp64::sin(from_bits(kPosZero)), kPosZero);
+    expect_bits(ulpgrad::fp64::sin(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fp64::cos(from_bits(kPosZero)), kOne);
+    expect_bits(ulpgrad::fp64::cos(from_bits(kNegZero)), kOne);
+    expect_bits(ulpgrad::fp64::tan(from_bits(kNegZero)), kNegZero);
+    expect_bits(ulpgrad::fp64::sin(from_bits(kPosInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::cos(from_bits(kNegInf)), 0x7FF8000000000000ull);
+    expect_bits(ulpgrad::fp64::tan(from_bits(kPosInf)), 0x7FF8000000000000ull);
+    constexpr double kHalfPi = ulpgrad::fp64::detail::inverse_trig_coeffs::pi_over_two_hi;
+    expect_bits(ulpgrad::fp64::atan(from_bits(kPosInf)), bits_of(kHalfPi));
+    expect_bits(ulpgrad::fp64::atan(from_bits(kNegInf)), bits_of(-kHalfPi));
+    expect_bits(ulpgrad::fp64::asin(from_bits(kOne)), bits_of(kHalfPi));
+    expect_bits(ulpgrad::fp64::acos(from_bits(kOne)), kPosZero);
+    expect_bits(ulpgrad::fp64::acos(from_bits(kNegZero)), bits_of(kHalfPi));
+    expect_bits(ulpgrad::fp64::atan2(from_bits(kPosZero), from_bits(kNegInf)),
+                bits_of(ulpgrad::fp64::detail::inverse_trig_coeffs::pi));
 
     expect_bits(ulpgrad::fp64::ceil(from_bits(kPosInf)), kPosInf);
     expect_bits(ulpgrad::fp64::ceil(from_bits(kNegInf)), kNegInf);

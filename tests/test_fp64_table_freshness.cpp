@@ -69,6 +69,20 @@ constexpr UlpFunction kUlpFunctions[] = {
      ulpgrad::fp64::log2_max_ulp},
     {"log10", ulpgrad::fp64::log10_error_bounds, ulpgrad::fp64::log10_error_bounds_count,
      ulpgrad::fp64::log10_max_ulp},
+    {"sin", ulpgrad::fp64::sin_error_bounds, ulpgrad::fp64::sin_error_bounds_count,
+     ulpgrad::fp64::sin_max_ulp},
+    {"cos", ulpgrad::fp64::cos_error_bounds, ulpgrad::fp64::cos_error_bounds_count,
+     ulpgrad::fp64::cos_max_ulp},
+    {"tan", ulpgrad::fp64::tan_error_bounds, ulpgrad::fp64::tan_error_bounds_count,
+     ulpgrad::fp64::tan_max_ulp},
+    {"atan", ulpgrad::fp64::atan_error_bounds, ulpgrad::fp64::atan_error_bounds_count,
+     ulpgrad::fp64::atan_max_ulp},
+    {"atan2", ulpgrad::fp64::atan2_error_bounds, ulpgrad::fp64::atan2_error_bounds_count,
+     ulpgrad::fp64::atan2_max_ulp},
+    {"asin", ulpgrad::fp64::asin_error_bounds, ulpgrad::fp64::asin_error_bounds_count,
+     ulpgrad::fp64::asin_max_ulp},
+    {"acos", ulpgrad::fp64::acos_error_bounds, ulpgrad::fp64::acos_error_bounds_count,
+     ulpgrad::fp64::acos_max_ulp},
 };
 
 struct ExactFunction {
@@ -160,7 +174,7 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 23u);
+    EXPECT_EQ(functions.size(), 32u);
     for (const UlpFunction& function : kUlpFunctions) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
@@ -168,6 +182,14 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
         EXPECT_EQ(parsed->output_type, "binary64") << function.name;
         EXPECT_EQ(parsed->buckets.size(), 8u) << function.name << " has no bucket table";
     }
+    const ParsedFunction* sincos_first = find(functions, "sincos", 0);
+    const ParsedFunction* sincos_second = find(functions, "sincos", 1);
+    ASSERT_NE(sincos_first, nullptr) << "data/error-bounds-fp64.json has no sincos output 0";
+    ASSERT_NE(sincos_second, nullptr) << "data/error-bounds-fp64.json has no sincos output 1";
+    EXPECT_EQ(sincos_first->output_type, "binary64");
+    EXPECT_EQ(sincos_second->output_type, "binary64");
+    EXPECT_EQ(sincos_first->buckets.size(), 8u);
+    EXPECT_EQ(sincos_second->buckets.size(), 8u);
     for (const ExactFunction& function : kExactFunctions) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
@@ -191,6 +213,18 @@ TEST(Fp64TableFreshness, EveryUlpBoundMatchesTheMeasuredJson) {
         SCOPED_TRACE(std::string("fp64 ") + function.name);
         expect_matches(*parsed, function.bounds, function.count, function.max_ulp);
     }
+    const ParsedFunction* sincos_first = find(functions, "sincos", 0);
+    const ParsedFunction* sincos_second = find(functions, "sincos", 1);
+    ASSERT_NE(sincos_first, nullptr) << "data/error-bounds-fp64.json has no sincos output 0";
+    ASSERT_NE(sincos_second, nullptr) << "data/error-bounds-fp64.json has no sincos output 1";
+    SCOPED_TRACE("fp64 sincos output 0");
+    expect_matches(*sincos_first, ulpgrad::fp64::sincos_out0_error_bounds,
+                   ulpgrad::fp64::sincos_out0_error_bounds_count,
+                   ulpgrad::fp64::sincos_out0_max_ulp);
+    SCOPED_TRACE("fp64 sincos output 1");
+    expect_matches(*sincos_second, ulpgrad::fp64::sincos_out1_error_bounds,
+                   ulpgrad::fp64::sincos_out1_error_bounds_count,
+                   ulpgrad::fp64::sincos_out1_max_ulp);
 }
 
 TEST(Fp64TableFreshness, EveryExactBoundMatchesTheMeasuredJson) {
@@ -215,9 +249,14 @@ TEST(Fp64TableFreshness, TheTwoCompilersWereMeasuredOnTheSameSample) {
     ASSERT_TRUE(error.empty()) << error;
     for (const ParsedFunction& function : functions) {
         const bool exact = function.output_type == "bool" || function.output_type == "int64";
+        // asin and acos live on [-1, 1]: the buckets above 2 have no point, and that is
+        // the domain, not a hole in the sample.
+        const bool bounded_domain = function.name == "asin" || function.name == "acos";
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
         for (const ulpgrad_json::ParsedBound& bucket : function.buckets) {
-            EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
+            if (!bounded_domain) {
+                EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
+            }
             if (exact) {
                 EXPECT_LE(bucket.mismatches, function.mismatches)
                     << function.name << " " << bucket.range

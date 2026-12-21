@@ -2,7 +2,7 @@
 // declared bound against the committed golden reference.
 //
 // A separate translation unit on purpose. The float32 smoke file compiles
-// forty-seven functions for `sm_75`; adding twenty-three binary64 ones there would put
+// forty-seven functions for `sm_75`; adding thirty-one binary64 ones there would put
 // the slowest device code in the way of the one every run pays for, and the fp64
 // line is opt-in anyway. The driver is tests/device/harness64.h, the binary64
 // counterpart of tests/device/harness.h: same arity rules, same typed-output
@@ -24,6 +24,7 @@
 
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
+#include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
@@ -33,6 +34,7 @@
 #include <ulpgrad/fp64/rsqrt.h>
 #include <ulpgrad/fp64/sign.h>
 #include <ulpgrad/fp64/tables64.h>
+#include <ulpgrad/fp64/trig.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -119,6 +121,24 @@ constexpr ulpgrad_harness64::Slot kSlots[] = {
      {ulpgrad::fp64::log2_max_ulp, 0}},
     {"log10", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::log10(in[0]); },
      {ulpgrad::fp64::log10_max_ulp, 0}},
+    {"sin", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::sin(in[0]); },
+     {ulpgrad::fp64::sin_max_ulp, 0}},
+    {"cos", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::cos(in[0]); },
+     {ulpgrad::fp64::cos_max_ulp, 0}},
+    {"sincos", 1, 2,
+     [](const double* in, double* out) { ulpgrad::fp64::sincos(in[0], &out[0], &out[1]); },
+     {ulpgrad::fp64::sincos_out0_max_ulp, ulpgrad::fp64::sincos_out1_max_ulp}},
+    {"tan", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::tan(in[0]); },
+     {ulpgrad::fp64::tan_max_ulp, 0}},
+    {"atan", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::atan(in[0]); },
+     {ulpgrad::fp64::atan_max_ulp, 0}},
+    {"atan2", 2, 1,
+     [](const double* in, double* out) { out[0] = ulpgrad::fp64::atan2(in[0], in[1]); },
+     {ulpgrad::fp64::atan2_max_ulp, 0}},
+    {"asin", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::asin(in[0]); },
+     {ulpgrad::fp64::asin_max_ulp, 0}},
+    {"acos", 1, 1, [](const double* in, double* out) { out[0] = ulpgrad::fp64::acos(in[0]); },
+     {ulpgrad::fp64::acos_max_ulp, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -149,6 +169,17 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
             y[(20 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::cbrt(x[i]);
             y[(21 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::log2(x[i]);
             y[(22 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::log10(x[i]);
+            y[(23 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::sin(x[i]);
+            y[(24 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::cos(x[i]);
+            double sine = 0.0;
+            double cosine = 0.0;
+            ulpgrad::fp64::sincos(x[i], &sine, &cosine);
+            y[(25 * kSlotOutputs + 0) * n + i] = sine;
+            y[(25 * kSlotOutputs + 1) * n + i] = cosine;
+            y[(26 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::tan(x[i]);
+            y[(27 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::atan(x[i]);
+            y[(29 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::asin(x[i]);
+            y[(30 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::acos(x[i]);
         } else if (arity == 2) {
             y[(3 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::copysign(x[i], x[1 * n + i]);
             y[(13 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::min(x[i], x[1 * n + i]);
@@ -156,6 +187,7 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
             y[(16 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::fmod(x[i], x[1 * n + i]);
             y[(17 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fp64::remainder(x[i], x[1 * n + i]);
+            y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::atan2(x[i], x[1 * n + i]);
         } else {
             y[(15 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fp64::fma(x[i], x[1 * n + i], x[2 * n + i]);

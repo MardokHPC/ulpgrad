@@ -3657,6 +3657,407 @@ def log64_scaled_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 trig and inverse trig functions
+#
+# The trig reference needs more than 70 digits: x reaches 2^1023 and sin(x)
+# needs pi to beyond that, so the reference runs at 400 decimal digits (~1329
+# bits) with room to round to binary64. The inverse trig domain is [-1, 1] (or
+# the whole line for atan/atan2, where a 70-digit pi decides the rounding of an
+# angle near an axis) and keeps the 70-digit floor.
+# --------------------------------------------------------------------------- #
+
+TRIG64_DPS = 400
+INVERSE_TRIG64_DPS = 70
+
+
+def _f64_constant(value_function):
+    with mpmath.workdps(80):
+        return gr.bits_to_float64(gr.round_to_f64_bits(value_function()))
+
+
+_F64_PI = _f64_constant(lambda: mpmath.pi)
+_F64_PI_OVER_TWO = _f64_constant(lambda: mpmath.pi / 2)
+_F64_PI_OVER_FOUR = _f64_constant(lambda: mpmath.pi / 4)
+_F64_THREE_PI_OVER_FOUR = _f64_constant(lambda: 3 * mpmath.pi / 4)
+
+
+def ref_sin64(x):
+    """sin(x): -0 at -0, +-inf has no sine."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.nan
+    return mpmath.sin(mpmath.mpf(x))
+
+
+def ref_cos64(x):
+    """cos(x): 1 at either zero, +-inf has no cosine."""
+    if math.isinf(x):
+        return mpmath.nan
+    return mpmath.cos(mpmath.mpf(x))
+
+
+def ref_sincos64(x):
+    """Both results of one argument, so sincos measures the pair it returns."""
+    if x == 0.0:
+        return (x, 1.0)
+    if math.isinf(x):
+        return (mpmath.nan, mpmath.nan)
+    value = mpmath.mpf(x)
+    return (mpmath.sin(value), mpmath.cos(value))
+
+
+def ref_tan64(x):
+    """tan(x): -0 at -0, +-inf has no tangent."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.nan
+    return mpmath.tan(mpmath.mpf(x))
+
+
+def ref_atan64(x):
+    """atan(x): odd, the sign of a zero preserved, +-pi/2 at +-inf."""
+    if x == 0.0:
+        return x
+    if math.isinf(x):
+        return mpmath.pi / 2 if x > 0 else -mpmath.pi / 2
+    return mpmath.atan(mpmath.mpf(x))
+
+
+def ref_asin64(x):
+    """asin: the sign of a zero preserved, a NaN outside [-1, 1]."""
+    if x == 0.0:
+        return x
+    if x > 1.0 or x < -1.0:
+        return mpmath.nan
+    return mpmath.asin(mpmath.mpf(x))
+
+
+def ref_acos64(x):
+    """acos: 0 at 1, pi at -1, a NaN outside the domain."""
+    if x > 1.0 or x < -1.0:
+        return mpmath.nan
+    return mpmath.acos(mpmath.mpf(x))
+
+
+def ref_atan2_64(y, x):
+    """atan2(y, x) with the signed zeros and the infinities mpmath folds.
+
+    The boundaries are returned as Python floats of the correctly rounded
+    binary64 values, sign of zero included, so the driver takes the pattern verbatim.
+    """
+    if y == 0.0:
+        if _negative(x):
+            return -_F64_PI if _negative(y) else _F64_PI
+        return y
+    if x == 0.0:
+        return -_F64_PI_OVER_TWO if _negative(y) else _F64_PI_OVER_TWO
+    if math.isinf(y):
+        if math.isinf(x):
+            if _negative(x):
+                return -_F64_THREE_PI_OVER_FOUR if _negative(y) else _F64_THREE_PI_OVER_FOUR
+            return -_F64_PI_OVER_FOUR if _negative(y) else _F64_PI_OVER_FOUR
+        return -_F64_PI_OVER_TWO if _negative(y) else _F64_PI_OVER_TWO
+    if math.isinf(x):
+        if _negative(x):
+            return -_F64_PI if _negative(y) else _F64_PI
+        return -0.0 if _negative(y) else 0.0
+    return mpmath.atan2(mpmath.mpf(y), mpmath.mpf(x))
+
+
+def _best_convergent_ratio(value, lo_den, hi_den):
+    """A denominator q in [lo_den, hi_den) whose multiple of `value` is near an integer.
+
+    Convergents alone can jump over the window; the semiconvergents q_{k-2} + m q_{k-1}
+    are scanned at the two ends of their allowed m range and the best error wins.
+    """
+    alpha = mpmath.mpf(value)
+    terms = []
+    v = alpha
+    while len(terms) < 400 and mpmath.isfinite(v):
+        term = int(mpmath.floor(v))
+        terms.append(term)
+        fraction = v - term
+        if fraction == 0:
+            break
+        v = 1 / fraction
+    p_prev, p_cur = 0, 1
+    q_prev, q_cur = 1, 0
+    best_q = None
+    best_err = None
+    for term in terms:
+        if q_cur > 0:
+            m_low = max(1, -(-(lo_den - q_prev) // q_cur))
+            m_high = min(term, (hi_den - 1 - q_prev) // q_cur)
+            for m in (m_low, m_high):
+                if m_low <= m <= m_high:
+                    q = q_prev + m * q_cur
+                    err = abs(q * alpha - mpmath.nint(q * alpha))
+                    if best_err is None or err < best_err:
+                        best_err = err
+                        best_q = q
+        p_next = term * p_cur + p_prev
+        q_next = term * q_cur + q_prev
+        p_prev, p_cur = p_cur, p_next
+        q_prev, q_cur = q_cur, q_next
+        if q_cur >= hi_den:
+            break
+    return best_q
+
+
+def trig64_structural_sample():
+    """Every fifth normal exponent, four mantissa quarters, both signs."""
+    exps = np.arange(1, 2047, 5, dtype=np.uint64)
+    fracs = np.array([0x0000000000000, 0x4000000000000, 0x8000000000000, 0xC000000000000],
+                     dtype=np.uint64)
+    pos = ((exps[:, None] << np.uint64(52)) | fracs[None, :]).ravel().astype(np.uint64)
+    return np.concatenate([pos, pos | np.uint64(0x8000000000000000)]).astype(np.uint64)
+
+
+def trig64_borders():
+    """Near multiples of pi/2 and pi/4 in every selected binade, the branch edges."""
+    dps = mpmath.mp.dps
+    mpmath.mp.dps = TRIG64_DPS
+    out = []
+    try:
+        for bits in (0x0000000000000000, 0x8000000000000000,
+                     0x0000000000000001, 0x8000000000000001,
+                     0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                     0x0010000000000000, 0x8010000000000000,
+                     0x3FF0000000000000, 0xBFF0000000000000,
+                     0x4000000000000000, 0xC000000000000000,
+                     0x3E40000000000000, 0xBE40000000000000,   # |x| = 2^-27
+                     0x41A0000000000000, 0xC1A0000000000000):  # |x| = 2^27
+            out.extend(around64(bits, 4))
+        for value in (mpmath.pi / 2, mpmath.pi, mpmath.pi / 4, 3 * mpmath.pi / 4):
+            base = gr.round_to_f64_bits(value)
+            out.extend(around64(base, 2))
+            out.extend(around64(base | (1 << 63), 2))
+        exponents = list(range(-27, 27)) + list(range(-1022, -28, 13)) + list(range(28, 1024, 13))
+        for exponent in exponents:
+            q = _best_convergent_ratio(2 * mpmath.mpf(2) ** (exponent - 52) / mpmath.pi,
+                                       1 << 52, 1 << 53)
+            if q is None:
+                continue
+            x = mpmath.mpf(q) * mpmath.mpf(2) ** (exponent - 52)
+            base = gr.round_to_f64_bits(x)
+            out.extend(around64(base, 2))
+            out.extend(around64(base | (1 << 63), 2))
+        for n in list(range(0, 16)) + [2 ** 10, 2 ** 16, 2 ** 20, 2 ** 30, 2 ** 50,
+                                       2 ** 100, 2 ** 200, 2 ** 500, 2 ** 1000]:
+            x = (mpmath.mpf(n) + mpmath.mpf(1) / 2) * (mpmath.pi / 2)
+            base = gr.round_to_f64_bits(x)
+            out.extend(around64(base, 2))
+            out.extend(around64(base | (1 << 63), 2))
+        out.extend(around64(F64_MAX, 4))
+        out.extend(around64(F64_MAX | (1 << 63), 4))
+    finally:
+        mpmath.mp.dps = dps
+    return dedupe64(out)
+
+
+def trig64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by sin, cos, sincos and tan: one sample, one set of points."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -3.2, 3.2)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('small', signed_log_uniform_bits64(uniform_wide // 2, seed ^ 0x0BAC0FFE, -1022, -28)),
+        ('structural', trig64_structural_sample()),
+        ('borders', trig64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def atan64_saturation_bits():
+    """Smallest binary64 x whose correctly rounded atan(x) is binary64(pi/2)."""
+    with mpmath.workdps(90):
+        target = gr.round_to_f64_bits(mpmath.pi / 2)
+
+        def rounds_to_half_pi(bits):
+            return gr.round_to_f64_bits(ref_atan64(gr.bits_to_float64(bits))) == target
+
+        return bisect_bits((1023 + 52) << 52, (1023 + 60) << 52, rounds_to_half_pi)
+
+
+def atan64_borders():
+    """Zero, +-1, the polynomial split, the small guard, the saturation edge."""
+    dps = mpmath.mp.dps
+    mpmath.mp.dps = 90
+    try:
+        split = gr.round_to_f64_bits(mpmath.tan(mpmath.pi / 8))
+        saturation = atan64_saturation_bits()
+    finally:
+        mpmath.mp.dps = dps
+    out = []
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x0000000000000001, 0x8000000000000001,
+                 0x000FFFFFFFFFFFFF, 0x800FFFFFFFFFFFFF,
+                 0x0010000000000000, 0x8010000000000000,
+                 0x3FF0000000000000, 0xBFF0000000000000,
+                 0x3E40000000000000, 0xBE40000000000000):
+        out.extend(around64(bits, 12))
+    out.extend(around64(split, 16))
+    out.extend(around64(split | (1 << 63), 16))
+    out.extend(around64(saturation, 24))
+    out.extend(around64(saturation | (1 << 63), 24))
+    for k in range(1, 55):
+        base = gr.round_to_f64_bits(mpmath.mpf(2) ** (-k))
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    out.extend(around64(F64_MAX, 4))
+    out.extend(around64(F64_MAX | (1 << 63), 4))
+    return dedupe64(out)
+
+
+def atan64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Strata for the binary64 atan: dense, wide, tiny, every bucket, structural, borders."""
+    return [
+        ('dense', uniform_bits64(uniform_dense, seed, -4.0, 4.0)),
+        ('wide', signed_log_uniform_bits64(uniform_wide, seed ^ 0x9E3779B9, -1022, 1023)),
+        ('near-zero', signed_log_uniform_bits64(uniform_wide // 2, seed ^ 0x0B0C0D0E,
+                                                -1022, -8)),
+        ('buckets', log_uniform_bits64(uniform_dense, seed ^ 0x0B0C0D0F, -2, 12)),
+        ('structural', trig64_structural_sample()),
+        ('borders', atan64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def inverse_trig64_borders():
+    """+-1, the 0.5 split, every 1 - 2^-k, the values just outside."""
+    out = []
+    for bits in (0x0000000000000000, 0x8000000000000000,
+                 0x3FF0000000000000, 0xBFF0000000000000,
+                 0x3FE0000000000000, 0xBFE0000000000000):
+        out.extend(around64(bits, 12))
+    for k in range(1, 54):
+        value = 1.0 - math.ldexp(1.0, -k)
+        base = int(np.float64(value).view(np.uint64))
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    for boundary in (0x3FF0000000000000, 0xBFF0000000000000):
+        out.extend(around64(boundary + 1, 2))
+        out.extend(around64(boundary - 1, 2))
+    for k in range(1, 55):
+        base = gr.round_to_f64_bits(mpmath.mpf(2) ** (-k))
+        out.extend(around64(base, 2))
+        out.extend(around64(base | (1 << 63), 2))
+    out.extend(around64(F64_MAX, 4))
+    out.extend(around64(F64_MAX | (1 << 63), 4))
+    return dedupe64(out)
+
+
+def inverse_trig64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by asin and acos: same domain, same edge, different reference."""
+    rng = np.random.default_rng(seed)
+    dense = rng.uniform(-1.0, 1.0, uniform_dense).astype(np.float64).view(np.uint64)
+    count = max(1, uniform_wide // 2)
+    u = np.exp(rng.uniform(np.log(2.0 ** -53), np.log(0.5), count))
+    near_one = np.concatenate([1.0 - u, -(1.0 - u)]).astype(np.float64).view(np.uint64)
+    near_half = rng.uniform(0.4, 0.6, count)
+    near_half = np.concatenate([near_half, -near_half]).astype(np.float64).view(np.uint64)
+    return [
+        ('dense', dense),
+        ('near-one', near_one),
+        ('near-half', near_half),
+        ('borders', inverse_trig64_borders()),
+        ('subnormal', subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)),
+        ('specials', special_bits64()),
+    ]
+
+
+def atan2_64_borders():
+    """The diagonal, the axes, tan(pi/8) at every selected binade."""
+    pairs = []
+    split = _f64_constant(lambda: mpmath.tan(mpmath.pi / 8))
+    values = [1.0, 0.5, 2.0, 3.0, split, 0.2679491924311227, 1.4142135623730951]
+    for exponent in range(-1000, 1001, 100):
+        values.append(float(math.ldexp(1.0, exponent)))
+    for value in values:
+        base = np.float64(value)
+        above = np.nextafter(base, np.float64(np.inf))
+        below = np.nextafter(base, np.float64(-np.inf))
+        for magnitude in (base, above, below):
+            for sy in (1.0, -1.0):
+                for sx in (1.0, -1.0):
+                    pairs.append((np.float64(sy) * magnitude, np.float64(sx) * magnitude))
+        for sy in (1.0, -1.0):
+            pairs.append((np.float64(sy) * above, base))
+            pairs.append((np.float64(sy) * below, base))
+            pairs.append((base, np.float64(sy) * above))
+            pairs.append((base, np.float64(sy) * below))
+    for sy in (1.0, -1.0):
+        for sx in (1.0, -1.0):
+            pairs.append((np.float64(sy) * split, np.float64(sx)))
+            pairs.append((np.float64(sy), np.float64(sx) * split))
+    return pairs
+
+
+def atan2_64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two argument columns: y first, then x, both exact binary64 patterns."""
+    rng = np.random.default_rng(seed)
+    angles = rng.uniform(-math.pi, math.pi, uniform_dense)
+    exponents = rng.uniform(np.log(2.0 ** -1000), np.log(2.0 ** 900), uniform_dense)
+    radii = np.exp(exponents)
+    uniform_y = (radii * np.sin(angles)).astype(np.float64)
+    uniform_x = (radii * np.cos(angles)).astype(np.float64)
+    uniform_pairs = np.stack([uniform_y, uniform_x], axis=1).view(np.uint64)
+
+    ratio = np.exp(rng.uniform(np.log(2.0 ** -1000), 0.0, uniform_wide))
+    magnitude = np.exp(rng.uniform(np.log(2.0 ** -500), np.log(2.0 ** 500), uniform_wide))
+    small = magnitude * ratio
+    large = magnitude
+    signs = rng.choice(np.array([-1.0, 1.0]), (uniform_wide, 2))
+    ratio_pairs = np.stack([small * signs[:, 0], large * signs[:, 1]], axis=1).view(np.uint64)
+    swapped_pairs = np.stack([large * signs[:, 0], small * signs[:, 1]], axis=1).view(np.uint64)
+
+    count = subnormal_points
+    y_sub = subnormal_bits64(count, seed ^ 0x51ED270B).view(np.float64)
+    x_normal = uniform_bits64(count, seed ^ 0x2A1B3C4D, 0.5, 2.0).view(np.float64)
+    normal_signs = rng.choice(np.array([-1.0, 1.0]), count)
+    y_sub_pairs = np.stack([y_sub * normal_signs, x_normal * normal_signs],
+                           axis=1).view(np.uint64)
+    x_sub_pairs = np.stack([x_normal * normal_signs, y_sub * normal_signs],
+                           axis=1).view(np.uint64)
+    other_sub = subnormal_bits64(count, seed ^ 0x77AA55CC).view(np.float64)
+    both_signs = rng.choice(np.array([-1.0, 1.0]), (count, 2))
+    both_pairs = np.stack([other_sub * both_signs[:, 0], y_sub * both_signs[:, 1]],
+                          axis=1).view(np.uint64)
+
+    # Patterns carry either sign; the loop applies sy and sx, so both signs are covered.
+    base_values = signed_log_uniform_bits64(1000, seed ^ 0x13572468, -500, 500)
+    diagonal = []
+    for bits in base_values:
+        x = np.float64(np.uint64(bits).view(np.float64))
+        y_up = np.nextafter(x, np.float64(np.inf))
+        for sy in (1.0, -1.0):
+            for sx in (1.0, -1.0):
+                diagonal.append((np.float64(sy) * x, np.float64(sx) * x))
+                diagonal.append((np.float64(sy) * y_up, np.float64(sx) * x))
+                diagonal.append((np.float64(sy) * x, np.float64(sx) * y_up))
+    diagonal_pairs = np.array(diagonal).view(np.uint64)
+
+    special = special_bits64()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1)
+
+    return [
+        ('uniform', uniform_pairs),
+        ('ratio', ratio_pairs),
+        ('ratio-swapped', swapped_pairs),
+        ('diagonal', diagonal_pairs),
+        ('subnormal-y', y_sub_pairs),
+        ('subnormal-x', x_sub_pairs),
+        ('subnormal-both', both_pairs),
+        ('borders', np.array(atan2_64_borders()).view(np.uint64)),
+        ('specials', special_pairs),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -3858,6 +4259,14 @@ FP64_FUNCTIONS = {
     'cbrt': (ref_cbrt64, cbrt64_sample, 1, 1, F64_DPS),
     'log2': (ref_log2_64, log64_scaled_sample, 1, 1, F64_DPS),
     'log10': (ref_log10_64, log64_scaled_sample, 1, 1, F64_DPS),
+    'sin': (ref_sin64, trig64_sample, 1, 1, TRIG64_DPS),
+    'cos': (ref_cos64, trig64_sample, 1, 1, TRIG64_DPS),
+    'sincos': (ref_sincos64, trig64_sample, 1, 2, TRIG64_DPS),
+    'tan': (ref_tan64, trig64_sample, 1, 1, TRIG64_DPS),
+    'atan': (ref_atan64, atan64_sample, 1, 1, INVERSE_TRIG64_DPS),
+    'atan2': (ref_atan2_64, atan2_64_sample, 2, 1, INVERSE_TRIG64_DPS),
+    'asin': (ref_asin64, inverse_trig64_sample, 1, 1, INVERSE_TRIG64_DPS),
+    'acos': (ref_acos64, inverse_trig64_sample, 1, 1, INVERSE_TRIG64_DPS),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any

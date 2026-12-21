@@ -6,6 +6,7 @@
 #include <ulpgrad/fma.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
+#include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/log.h>
 #include <ulpgrad/fp64/minmax.h>
 #include <ulpgrad/fp64/predicates.h>
@@ -14,6 +15,7 @@
 #include <ulpgrad/fp64/rounding.h>
 #include <ulpgrad/fp64/rsqrt.h>
 #include <ulpgrad/fp64/sign.h>
+#include <ulpgrad/fp64/trig.h>
 #include <ulpgrad/gelu.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
@@ -84,7 +86,7 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // float64, opt-in: twenty-three functions, their own table
+    // float64, opt-in: thirty-one functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
     double dab = ulpgrad::fp64::abs(-0.5);  // bit-level sign clear, payload preserved
@@ -108,6 +110,16 @@ float all_of_them(float x, float y) {
     double dcb = ulpgrad::fp64::cbrt(8.0);  // exponent mod 3, one fit and one Newton step
     double dlg2 = ulpgrad::fp64::log2(8.0);  // the log series scaled by log2(e) with hi+lo
     double dlg10 = ulpgrad::fp64::log10(100.0);  // the same series scaled by log10(e)
+    double dsn = ulpgrad::fp64::sin(0.5);  // Cody-Waite below 2^27, Payne-Hanek above
+    double dco = ulpgrad::fp64::cos(0.5);  // the same reduction and polynomial pair
+    double dsn2 = 0.0;
+    double dco2 = 0.0;
+    ulpgrad::fp64::sincos(0.5, &dsn2, &dco2);  // one reduction, both results
+    double dtn = ulpgrad::fp64::tan(0.5);  // stacked sin over cos, sign on the bits
+    double dat = ulpgrad::fp64::atan(0.5);  // pi/4 + atan((t-1)/(t+1)) above tan(pi/8)
+    double da2 = ulpgrad::fp64::atan2(0.5, -0.75);  // the angle of (x, y), boundaries on bits
+    double das = ulpgrad::fp64::asin(0.5);  // polynomial at 0.5, half-angle above it
+    double dac = ulpgrad::fp64::acos(0.5);  // the complement, never pi/2 - asin near 1
 
     // one sum so that no result is an unused local under /W4 /WX or -Werror
     return ex + ex2 + exm1 + rsq + sqr + cb + ln + lg2 + lg10 + ln1p + th + sh + ch + sg + sw +
@@ -121,11 +133,14 @@ float all_of_them(float x, float y) {
            static_cast<float>(dlr) + static_cast<float>(dllr) + static_cast<float>(dmn) +
            static_cast<float>(dmx) + static_cast<float>(dfm) + static_cast<float>(dfd) +
            static_cast<float>(drm) + static_cast<float>(dsq) + static_cast<float>(drs) +
-           static_cast<float>(dcb) + static_cast<float>(dlg2) + static_cast<float>(dlg10);
+           static_cast<float>(dcb) + static_cast<float>(dlg2) + static_cast<float>(dlg10) +
+           static_cast<float>(dsn) + static_cast<float>(dco) + static_cast<float>(dsn2) +
+           static_cast<float>(dco2) + static_cast<float>(dtn) + static_cast<float>(dat) +
+           static_cast<float>(da2) + static_cast<float>(das) + static_cast<float>(dac);
 }
 
 int main() {
-    std::printf("sum of the seventy-one results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the eighty results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

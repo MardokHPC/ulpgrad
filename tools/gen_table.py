@@ -138,6 +138,8 @@ SUITES64 = [
     'tests/test_fp64_remainder.cpp',
     'tests/test_fp64_roots.cpp',
     'tests/test_fp64_log_scaled.cpp',
+    'tests/test_fp64_trig.cpp',
+    'tests/test_fp64_inverse_trig.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]
@@ -567,7 +569,8 @@ def fp64_section(data, docs):
     lines.append('`include/ulpgrad/fp64/`, its own table (`include/ulpgrad/fp64/tables64.h`),')
     lines.append('its own golden files in `data/reference64/`, whose rows carry schema 4')
     lines.append('(16 hexadecimal digits per field and `# output_types:`; 70 decimal digits for')
-    lines.append('the analytic functions, read by `kSchema64`), and its own measurement')
+    lines.append('the analytic functions, 400 for the trig files, read by `kSchema64`), and its')
+    lines.append('own measurement')
     lines.append('(`tools/measure_bounds_fp64.cpp`), which writes schema 3 into')
     lines.append('`data/error-bounds-fp64.json` with one `output_type` per record. Every binary64')
     lines.append('output carries ULP statistics; `bool` and `int64` outputs are exact comparisons')
@@ -589,10 +592,11 @@ def fp64_section(data, docs):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference64/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`,'
-                 ' mpmath at 70 digits (direct RNE to binary64) for `exp`, `log`, `log2`,'
-                 ' `log10`, `sqrt`, `rsqrt` and `cbrt`; bit-level and exact'
-                 ' `fractions.Fraction` references on the binary64 patterns for the service,'
-                 ' `fma`, `fmod` and `remainder` functions |')
+                 ' mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023),'
+                 ' direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`,'
+                 ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos` and `tan`;'
+                 ' bit-level and exact `fractions.Fraction` references on the binary64 patterns'
+                 ' for the service, `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds-fp64.json`,'
                  ' `data/error-bounds-fp64-gcc.json` |')
