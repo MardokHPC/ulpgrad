@@ -88,6 +88,19 @@ namespace detail {
     return bits;
 }
 
+// Error-free sum (Knuth): sum + error == a + b exactly, for any finite pair.
+struct TwoSumResult {
+    double sum;
+    double error;
+};
+
+[[nodiscard]] ULPGRAD_HD inline TwoSumResult two_sum(double a, double b) noexcept {
+    const double sum = a + b;
+    const double virtual_b = sum - a;
+    const double error = (a - (sum - virtual_b)) + (b - virtual_b);
+    return TwoSumResult{sum, error};
+}
+
 // Position of a double on the total order of the non-NaN doubles, as an unsigned
 // index: 0 at -inf, 0x7FF0000000000000 at either zero, 0xFFE0000000000000 at +inf.
 // The span is 2^64 - 2^53 + 2 positions, so it fits in 64 unsigned bits and in no

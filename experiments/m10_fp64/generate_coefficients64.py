@@ -18,10 +18,17 @@ The fits:
   log2   R2(z) = (log2(m)/(2s) - log2(e))/z on the same interval, degree 9.
   log10  R10(z) = (log10(m)/(2s) - log10(e))/z on the same interval, degree 9.
   cbrt   cbrt(y) on [1, 8) in the centred variable t = y - 4.5, degree 26.
+  sin    S(z) = (sin(r)/r - 1)/z on |r| <= 0.883, degree 10.
+  cos    C(z) = (cos(r) - 1)/z on |r| <= 0.883, degree 10.
+  atan   P(z) = atan(sqrt(z))/sqrt(z) on |x| <= 0.42, degree 16.
+  asin   S(z) = (asin(sqrt(z))/sqrt(z) - 1)/z on |x| <= 0.5, degree 16.
 
 Plus the split constants: ``ln2`` (33-bit hi), ``log2(e)``, ``log10(e)`` and
-``log10(2)`` (42-bit hi, so e*hi is exact), all with an exact lo, and the rsqrt
-bit-trick magic and Newton step count.
+``log10(2)`` (42-bit hi, so e*hi is exact), all with an exact lo, the rsqrt
+bit-trick magic and Newton step count, pi/2 in four binary64 words and 2/pi in
+two words plus its 38 Payne-Hanek limbs, the pi, pi/2 and pi/4 hi+lo pairs of
+the inverse trig core, the tan(pi/8) switch and the bisected atan saturation
+pattern.
 
 Thresholds are bisected, not remembered: the smallest argument whose rounded
 ``exp`` overflows and the largest whose rounded ``exp`` underflows to zero are
@@ -55,6 +62,17 @@ LOG_DEGREE = 9
 CBRT_DEGREE = 26
 RSQRT_MAGIC = 0x5FE6EB50C7B537A9
 RSQRT_STEPS = 4
+TRIG_SIN_DEGREE = 10
+TRIG_COS_DEGREE = 10
+TRIG_R_MAX = '0.883'
+PAYNE_HANEK_WORDS = 38
+INVERSE_TRIG_ATAN_DEGREE = 16
+INVERSE_TRIG_ASIN_DEGREE = 16
+INVERSE_TRIG_ATAN_R_MAX = '0.42'
+INVERSE_TRIG_ASIN_R_MAX = '0.5'
+# pi/2's four words, 2/pi's limbs and the inverse-trig splits need more than the
+# fit's 60 digits: the last word of pi/2 sits near 2^-212.
+SPLIT_DPS = 450
 
 
 # --------------------------------------------------------------------------- #
@@ -238,6 +256,98 @@ def split_constant(value, keep_bits=53):
     return to_double(hi), to_double(value - hi)
 
 
+def fit_trig_sin(dps):
+    """S(z) = (sin(r)/r - 1)/z with r = sqrt(z), on |r| <= TRIG_R_MAX, degree 10."""
+    zmax = mpmath.mpf(TRIG_R_MAX) ** 2
+
+    def f(z):
+        if z == 0:
+            return mpmath.mpf(-1) / 6
+        r = mpmath.sqrt(z)
+        return (mpmath.sin(r) / r - 1) / z
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), zmax), TRIG_SIN_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_trig_cos(dps):
+    """C(z) = (cos(r) - 1)/z with r = sqrt(z), on |r| <= TRIG_R_MAX, degree 10."""
+    zmax = mpmath.mpf(TRIG_R_MAX) ** 2
+
+    def f(z):
+        if z == 0:
+            return mpmath.mpf(-1) / 2
+        r = mpmath.sqrt(z)
+        return (mpmath.cos(r) - 1) / z
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), zmax), TRIG_COS_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_atan_tail(dps):
+    """P(z) = atan(sqrt(z))/sqrt(z) on |x| <= 0.42, degree 16."""
+    zmax = mpmath.mpf(INVERSE_TRIG_ATAN_R_MAX) ** 2
+
+    def f(z):
+        if z == 0:
+            return mpmath.mpf(1)
+        x = mpmath.sqrt(z)
+        return mpmath.atan(x) / x
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), zmax), INVERSE_TRIG_ATAN_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def fit_asin_tail(dps):
+    """S(z) = (asin(sqrt(z))/sqrt(z) - 1)/z on |x| <= 0.5, degree 16."""
+    zmax = mpmath.mpf(INVERSE_TRIG_ASIN_R_MAX) ** 2
+
+    def f(z):
+        if z == 0:
+            return mpmath.mpf(1) / 6
+        x = mpmath.sqrt(z)
+        return (mpmath.asin(x) / x - 1) / z
+
+    with mpmath.workdps(dps):
+        coefficients = mpmath.chebyfit(f, (mpmath.mpf(0), zmax), INVERSE_TRIG_ASIN_DEGREE + 1)
+    return [mpmath.mpf(c) for c in coefficients]
+
+
+def split_words(function, count):
+    """successive binary64 residuals of function(): w0 + w1 + ... plus a tail below."""
+    with mpmath.workdps(SPLIT_DPS):
+        residual = mpmath.mpf(function())
+        words = []
+        for _ in range(count):
+            word = to_double(residual)
+            words.append(word)
+            residual = residual - word
+    return words
+
+
+def payne_hanek_words(count):
+    """The first `count` 32-bit limbs of 2/pi: floor(2/pi * 2^(32*count))."""
+    with mpmath.workdps(SPLIT_DPS):
+        value = 2 / mpmath.pi
+        whole = int(mpmath.floor(value * mpmath.mpf(2) ** (32 * count)))
+    return [(whole >> (32 * (count - 1 - i))) & 0xFFFFFFFF for i in range(count)]
+
+
+def atan_saturation_bits():
+    """Smallest binary64 x whose correctly rounded atan(x) is binary64(pi/2)."""
+    with mpmath.workdps(90):
+        target = gr.round_to_f64_bits(mpmath.pi / 2)
+
+        def rounds_to_half_pi(bits):
+            x = gr.bits_to_float64(bits)
+            return gr.round_to_f64_bits(mpmath.atan(mpmath.mpf(x))) == target
+
+        return gr._bisect_bits((1023 + 52) << 52, (1023 + 60) << 52, rounds_to_half_pi)
+
+
 def exp_overflow_bits():
     """Smallest pattern whose correctly rounded exp is +inf (exp is monotone)."""
     def overflows(bits):
@@ -290,6 +400,23 @@ class Constants:
         self.cbrt_center = to_double(mpmath.mpf('4.5'))
         self.rsqrt_magic = RSQRT_MAGIC
         self.rsqrt_steps = RSQRT_STEPS
+        self.pi_over_two = split_words(lambda: mpmath.pi / 2, 4)
+        self.two_over_pi_hi, self.two_over_pi_lo = split_words(lambda: 2 / mpmath.pi, 2)
+        self.two_over_pi_words = payne_hanek_words(PAYNE_HANEK_WORDS)
+        self.sin_tail = [to_double(c) for c in reversed(fit_trig_sin(dps))]
+        self.cos_tail = [to_double(c) for c in reversed(fit_trig_cos(dps))]
+        self.atan_tail = [to_double(c) for c in reversed(fit_atan_tail(dps))]
+        self.asin_tail = [to_double(c) for c in reversed(fit_asin_tail(dps))]
+        self.pi_hi, self.pi_lo = split_words(lambda: mpmath.pi, 2)
+        self.pi_over_four_hi, self.pi_over_four_lo = split_words(lambda: mpmath.pi / 4, 2)
+        self.pi_single = to_double(mpmath.pi)
+        self.pi_over_four_single = to_double(mpmath.pi / 4)
+        self.three_pi_over_four = to_double(3 * mpmath.pi / 4)
+        self.atan_split = to_double(mpmath.tan(mpmath.pi / 8))
+        self.atan_split_bits = bits_of(self.atan_split)
+        self.atan_saturation_bits = atan_saturation_bits()
+        self.small_threshold_bits = (1023 - 27) << 52
+        self.cody_waite_limit_bits = (1023 + 27) << 52
         self.overflow = mpmath.mpf(gr.bits_to_float64(exp_overflow_bits()))
         self.underflow = mpmath.mpf(gr.bits_to_float64(exp_underflow_bits()))
         self.sqrt2_fraction = sqrt2_fraction()
@@ -452,6 +579,321 @@ def emulated_cbrt(c, x):
     return mpmath.mpf(gr.bits_to_float64(out | sign))
 
 
+# --------------------------------------------------------------------------- #
+# the trig and inverse trig emulators
+# --------------------------------------------------------------------------- #
+
+
+def emulated_two_sum(a, b):
+    """Knuth two-sum with every intermediate rounded to binary64, as the header. """
+    s = add(a, b)
+    virtual_b = sub(s, a)
+    error = add(sub(a, sub(s, virtual_b)), sub(b, virtual_b))
+    return s, error
+
+
+def emulated_subtract_dd(pair, term):
+    first = emulated_two_sum(pair[0], neg(term))
+    return emulated_two_sum(first[0], add(first[1], pair[1]))
+
+
+def _leading_zeros64(value):
+    count = 0
+    for shift in (32, 16, 8, 4, 2, 1):
+        if (value & (((1 << shift) - 1) << (64 - shift))) == 0:
+            count += shift
+            value = (value << shift) & 0xFFFFFFFFFFFFFFFF
+    return count
+
+
+def emulated_trig_cw(c, x):
+    """Cody-Waite reduction, |x| < 2^27: quadrant and the two-word r."""
+    q_high = mul(x, c.two_over_pi_hi)
+    q_low = fma(x, c.two_over_pi_hi, neg(q_high))
+    q_tail = fma(x, c.two_over_pi_lo, q_low)
+    q_whole = rint(q_high)
+    q_fraction = sub(q_high, q_whole)
+    q = add(q_whole, rint(add(q_fraction, q_tail)))
+    words = c.pi_over_two
+    products = []
+    for word in words:
+        top = fma(q, word, mpmath.mpf(0))
+        products.append((top, fma(q, word, neg(top))))
+    r = emulated_two_sum(x, neg(products[0][0]))
+    r = emulated_subtract_dd(r, products[0][1])
+    for index in (1, 2, 3):
+        r = emulated_subtract_dd(r, products[index][0])
+        r = emulated_subtract_dd(r, products[index][1])
+    return int(q) & 3, r[0], r[1]
+
+
+def emulated_payne_hanek(c, x):
+    """Payne-Hanek reduction, |x| >= 2^27: 192-bit window normalized to two doubles."""
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    significand = (magnitude & 0x000FFFFFFFFFFFFF) | 0x0010000000000000
+    exponent = (magnitude >> 52) - 1075
+    words = c.two_over_pi_words
+    count = len(words)
+    product = [0] * (count + 2)
+    carry = 0
+    for index in range(count - 1, -1, -1):
+        low = significand & 0xFFFFFFFF
+        high = significand >> 32
+        word = words[index]
+        total = ((low * word) & 0xFFFFFFFF) + (carry & 0xFFFFFFFF)
+        product[index + 2] = total & 0xFFFFFFFF
+        carry = ((low * word) >> 32) + (total >> 32) + (carry >> 32) + high * word
+    product[1] = carry & 0xFFFFFFFF
+    product[0] = carry >> 32
+    point = 32 * count - exponent
+
+    def bit_at(position):
+        return (product[(count + 1) - position // 32] >> (position % 32)) & 1
+
+    def window(position):
+        index = (count + 1) - position // 32
+        offset = position % 32
+        value = ((product[index] >> offset) | (product[index - 1] << (32 - offset))) \
+            & 0xFFFFFFFFFFFFFFFF
+        if offset != 0:
+            value |= (product[index - 2] << (64 - offset)) & 0xFFFFFFFFFFFFFFFF
+        return value
+
+    quadrant = bit_at(point) | (bit_at(point + 1) << 1)
+    top = window(point - 64)
+    middle = window(point - 128)
+    bottom = window(point - 192)
+    negative_fraction = False
+    if (top >> 63) != 0:
+        bottom = (0 - bottom) & 0xFFFFFFFFFFFFFFFF
+        if bottom == 0:
+            middle = (0 - middle) & 0xFFFFFFFFFFFFFFFF
+            top = ((0 - top) if middle == 0 else (~top)) & 0xFFFFFFFFFFFFFFFF
+        else:
+            middle = (~middle) & 0xFFFFFFFFFFFFFFFF
+            top = (~top) & 0xFFFFFFFFFFFFFFFF
+        quadrant = (quadrant + 1) & 3
+        negative_fraction = True
+
+    if top != 0:
+        length = 128 + (64 - _leading_zeros64(top))
+    elif middle != 0:
+        length = 64 + (64 - _leading_zeros64(middle))
+    elif bottom != 0:
+        length = 64 - _leading_zeros64(bottom)
+    else:
+        length = 0
+    fraction_hi = mpmath.mpf(0)
+    fraction_lo = mpmath.mpf(0)
+    if length != 0:
+        hi_shift = (length - 53) if length > 53 else 0
+        lo_shift = (length - 106) if length > 106 else 0
+        lo_bits = 53 if length > 106 else ((length - 53) if length > 53 else 0)
+
+        def bits53(start):
+            if start < 64:
+                low, high = bottom, middle
+            elif start < 128:
+                low, high = middle, top
+            else:
+                low, high = top, 0
+            offset = start & 63
+            value = low if offset == 0 else ((low >> offset) | (high << (64 - offset)))
+            return value & 0x001FFFFFFFFFFFFF
+
+        hi_int = bits53(hi_shift)
+        lo_int = 0 if lo_bits == 0 else (bits53(lo_shift) & ((1 << lo_bits) - 1))
+        fraction_hi = scale_by_pow2(mpmath.mpf(hi_int), hi_shift - 192)
+        fraction_lo = (scale_by_pow2(mpmath.mpf(lo_int), lo_shift - 192)
+                       if lo_int != 0 else mpmath.mpf(0))
+
+    words = c.pi_over_two
+    high = fma(fraction_hi, words[0], mpmath.mpf(0))
+    error = fma(fraction_hi, words[0], neg(high))
+    error = fma(fraction_hi, words[1], error)
+    error = fma(fraction_lo, words[0], error)
+    r = emulated_two_sum(high, error)
+    sum_value, sum_error = r
+    if negative_fraction:
+        sum_value = neg(sum_value)
+        sum_error = neg(sum_error)
+    if (bits & 0x8000000000000000) != 0:
+        quadrant = (4 - quadrant) & 3
+        sum_value = neg(sum_value)
+        sum_error = neg(sum_error)
+    return quadrant, sum_value, sum_error
+
+
+def emulated_sin_cos_of(c, quadrant, rh, rl):
+    z = fma(rh, rh, mpmath.mpf(0))
+    ps = horner(c.sin_tail, z)
+    pc = horner(c.cos_tail, z)
+    sin_hi = fma(fma(rh, z, mpmath.mpf(0)), ps, rh)
+    cos_hi = fma(pc, z, mpmath.mpf(1))
+    sin_value = fma(rl, cos_hi, sin_hi)
+    cos_value = fma(neg(rl), sin_hi, cos_hi)
+    swapped = (quadrant & 1) != 0
+    s = cos_value if swapped else sin_value
+    cosine = neg(sin_value) if swapped else cos_value
+    if quadrant >= 2:
+        s = neg(s)
+        cosine = neg(cosine)
+    return s, cosine
+
+
+def emulated_sin_cos(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x, mpmath.mpf(1)
+    if magnitude < c.cody_waite_limit_bits:
+        quadrant, rh, rl = emulated_trig_cw(c, x)
+    else:
+        quadrant, rh, rl = emulated_payne_hanek(c, x)
+    return emulated_sin_cos_of(c, quadrant, rh, rl)
+
+
+def emulated_sin(c, x):
+    return emulated_sin_cos(c, x)[0]
+
+
+def emulated_cos(c, x):
+    return emulated_sin_cos(c, x)[1]
+
+
+def emulated_tan(c, x):
+    x = to_double(x)
+    magnitude = bits_of(x) & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return x
+    if magnitude < c.cody_waite_limit_bits:
+        quadrant, rh, rl = emulated_trig_cw(c, x)
+    else:
+        quadrant, rh, rl = emulated_payne_hanek(c, x)
+    sine, cosine = emulated_sin_cos_of(c, quadrant, rh, rl)
+    s_bits = bits_of(sine)
+    c_bits = bits_of(cosine)
+    sign = (s_bits ^ c_bits) & 0x8000000000000000
+    numerator = mpmath.mpf(gr.bits_to_float64(s_bits & 0x7FFFFFFFFFFFFFFF))
+    denominator = mpmath.mpf(gr.bits_to_float64(c_bits & 0x7FFFFFFFFFFFFFFF))
+    quotient = div(numerator, denominator)
+    return mpmath.mpf(gr.bits_to_float64(bits_of(quotient) | sign))
+
+
+def emulated_atan_poly(c, x):
+    z = fma(x, x, mpmath.mpf(0))
+    p = horner(c.atan_tail, z)
+    return fma(x, p, mpmath.mpf(0))
+
+
+def emulated_add_comp(hi, lo, value):
+    s, e = emulated_two_sum(hi, value)
+    return add(s, add(e, lo))
+
+
+def emulated_sub_comp(hi, lo, value):
+    s, e = emulated_two_sum(hi, neg(value))
+    return add(s, add(e, lo))
+
+
+def emulated_atan_unit(c, t):
+    magnitude = bits_of(t) & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return t
+    if magnitude <= c.atan_split_bits:
+        return emulated_atan_poly(c, t)
+    u = div(sub(t, mpmath.mpf(1)), add(t, mpmath.mpf(1)))
+    return emulated_add_comp(c.pi_over_four_hi, c.pi_over_four_lo,
+                             emulated_atan_poly(c, u))
+
+
+def emulated_asin_small(c, t):
+    magnitude = bits_of(t) & 0x7FFFFFFFFFFFFFFF
+    if magnitude < c.small_threshold_bits:
+        return t
+    z = fma(t, t, mpmath.mpf(0))
+    p = horner(c.asin_tail, z)
+    product = fma(t, z, mpmath.mpf(0))
+    return fma(product, p, t)
+
+
+def emulated_asin_unit(c, x):
+    magnitude = bits_of(x) & 0x7FFFFFFFFFFFFFFF
+    ax = mpmath.mpf(gr.bits_to_float64(magnitude))
+    if magnitude <= 0x3FE0000000000000:
+        return emulated_asin_small(c, ax)
+    t = mul(sub(mpmath.mpf(1), ax), mpmath.mpf('0.5'))
+    a = emulated_asin_small(c, to_double(mpmath.sqrt(to_double(t))))
+    return emulated_sub_comp(c.pi_over_two[0], c.pi_over_two[1], add(a, a))
+
+
+def emulated_atan(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    ax = mpmath.mpf(gr.bits_to_float64(magnitude))
+    negative = (bits & 0x8000000000000000) != 0
+    if magnitude < c.small_threshold_bits:
+        return x
+    if magnitude >= c.atan_saturation_bits:
+        angle = c.pi_over_two[0]
+    elif magnitude <= 0x3FF0000000000000:
+        angle = emulated_atan_unit(c, ax)
+    else:
+        reciprocal = div(mpmath.mpf(1), ax)
+        angle = emulated_sub_comp(c.pi_over_two[0], c.pi_over_two[1],
+                                  emulated_atan_unit(c, reciprocal))
+    return neg(angle) if negative else angle
+
+
+def emulated_asin(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    value = emulated_asin_unit(c, mpmath.mpf(gr.bits_to_float64(magnitude)))
+    return neg(value) if (bits & 0x8000000000000000) != 0 else value
+
+
+def emulated_acos(c, x):
+    x = to_double(x)
+    bits = bits_of(x)
+    magnitude = bits & 0x7FFFFFFFFFFFFFFF
+    ax = mpmath.mpf(gr.bits_to_float64(magnitude))
+    negative = (bits & 0x8000000000000000) != 0
+    if magnitude <= 0x3FE0000000000000:
+        a = emulated_asin_small(c, ax)
+        return (emulated_add_comp(c.pi_over_two[0], c.pi_over_two[1], a) if negative
+                else emulated_sub_comp(c.pi_over_two[0], c.pi_over_two[1], a))
+    t = mul(sub(mpmath.mpf(1), ax), mpmath.mpf('0.5'))
+    a = emulated_asin_small(c, to_double(mpmath.sqrt(to_double(t))))
+    twice = add(a, a)
+    return (emulated_sub_comp(c.pi_hi, c.pi_lo, twice) if negative else twice)
+
+
+def emulated_atan2(c, y, x):
+    y = to_double(y)
+    x = to_double(x)
+    y_bits = bits_of(y)
+    x_bits = bits_of(x)
+    y_magnitude = y_bits & 0x7FFFFFFFFFFFFFFF
+    x_magnitude = x_bits & 0x7FFFFFFFFFFFFFFF
+    y_negative = (y_bits & 0x8000000000000000) != 0
+    x_negative = (x_bits & 0x8000000000000000) != 0
+    y_is_smaller = y_magnitude <= x_magnitude
+    a = mpmath.mpf(gr.bits_to_float64(y_magnitude if y_is_smaller else x_magnitude))
+    b = mpmath.mpf(gr.bits_to_float64(x_magnitude if y_is_smaller else y_magnitude))
+    angle = emulated_atan_unit(c, div(a, b))
+    if y_is_smaller:
+        result = emulated_sub_comp(c.pi_hi, c.pi_lo, angle) if x_negative else angle
+    else:
+        result = (emulated_add_comp(c.pi_over_two[0], c.pi_over_two[1], angle)
+                  if x_negative else
+                  emulated_sub_comp(c.pi_over_two[0], c.pi_over_two[1], angle))
+    return neg(result) if y_negative else result
+
+
 def monotone_key(bits):
     magnitude = bits & 0x7FFFFFFFFFFFFFFF
     if bits & 0x8000000000000000:
@@ -491,6 +933,34 @@ def reference_cbrt(x):
     return mpmath.cbrt(x) if x >= 0 else -mpmath.cbrt(-x)
 
 
+def reference_sin(x):
+    return mpmath.sin(x)
+
+
+def reference_cos(x):
+    return mpmath.cos(x)
+
+
+def reference_tan(x):
+    return mpmath.tan(x)
+
+
+def reference_atan(x):
+    return mpmath.atan(x)
+
+
+def reference_asin(x):
+    return mpmath.asin(x)
+
+
+def reference_acos(x):
+    return mpmath.acos(x)
+
+
+def reference_atan2(y, x):
+    return mpmath.atan2(y, x)
+
+
 EXPERIMENTS = {
     'exp': (emulated_exp, reference_exp),
     'log': (emulated_log, reference_log),
@@ -499,35 +969,95 @@ EXPERIMENTS = {
     'sqrt': (emulated_sqrt, reference_sqrt),
     'rsqrt': (emulated_rsqrt, reference_rsqrt),
     'cbrt': (emulated_cbrt, reference_cbrt),
+    'sin': (emulated_sin, reference_sin),
+    'cos': (emulated_cos, reference_cos),
+    'tan': (emulated_tan, reference_tan),
+    'atan': (emulated_atan, reference_atan),
+    'asin': (emulated_asin, reference_asin),
+    'acos': (emulated_acos, reference_acos),
 }
+
+PAIR_EXPERIMENTS = {
+    'atan2': (emulated_atan2, reference_atan2),
+}
+
+# The trig reference needs pi past 2^1000; the inverse trig angle near an axis
+# needs more than the fit's 60 digits.
+SIMULATION_DPS = {'sin': 420, 'cos': 420, 'tan': 420,
+                  'atan': 90, 'asin': 90, 'acos': 90, 'atan2': 120}
 
 
 def simulate(c, samples, label):
     emulator, reference = EXPERIMENTS[label]
+    saved_dps = mpmath.mp.dps
+    mpmath.mp.dps = max(saved_dps, SIMULATION_DPS.get(label, 0))
     worst = 0
     worst_at = None
     start = time.perf_counter()
     points = 0
-    for x in samples:
-        exact_argument = to_double(x)
-        bits = bits_of(exact_argument)
-        # The emulator covers the finite branch only: NaN, infinities and the
-        # arguments outside the domain are early returns in the header, and the
-        # C++ suites own them.
-        if gr.is_nan_bits64(bits) or gr.is_inf_bits64(bits) or bits == 0:
-            continue
-        negative = (bits & 0x8000000000000000) != 0
-        if negative and label in ('log', 'log2', 'log10', 'sqrt', 'rsqrt'):
-            continue
-        got = emulator(c, exact_argument)
-        expected = to_double(reference(exact_argument))
-        distance = ulp_distance(got, expected)
-        points += 1
-        if distance > worst:
-            worst = distance
-            worst_at = x
+    try:
+        for x in samples:
+            exact_argument = to_double(x)
+            bits = bits_of(exact_argument)
+            # The emulator covers the finite branch only: NaN, infinities and the
+            # arguments outside the domain are early returns in the header, and the
+            # C++ suites own them.
+            if gr.is_nan_bits64(bits) or gr.is_inf_bits64(bits) or bits == 0:
+                continue
+            negative = (bits & 0x8000000000000000) != 0
+            if negative and label in ('log', 'log2', 'log10', 'sqrt', 'rsqrt'):
+                continue
+            if label in ('asin', 'acos') and (bits & 0x7FFFFFFFFFFFFFFF) > 0x3FF0000000000000:
+                continue
+            got = emulator(c, exact_argument)
+            expected = to_double(reference(exact_argument))
+            distance = ulp_distance(got, expected)
+            points += 1
+            if distance > worst:
+                worst = distance
+                worst_at = x
+    finally:
+        mpmath.mp.dps = saved_dps
     elapsed = time.perf_counter() - start
     worst_text = hex_of(worst_at) if worst_at is not None else '-'
+    print('  %-5s %6d points  max %2d ulp  worst %s  (%.1f s)'
+          % (label, points, worst, worst_text, elapsed))
+    return worst
+
+
+def simulate_pairs(c, samples, label):
+    emulator, reference = PAIR_EXPERIMENTS[label]
+    saved_dps = mpmath.mp.dps
+    mpmath.mp.dps = max(saved_dps, SIMULATION_DPS.get(label, 0))
+    worst = 0
+    worst_at = None
+    start = time.perf_counter()
+    points = 0
+    try:
+        for first, second in samples:
+            y = to_double(first)
+            x = to_double(second)
+            y_bits = bits_of(y)
+            x_bits = bits_of(x)
+            # Finite non-zero pairs only: the zero, infinity and NaN boundaries are
+            # early returns in the header and the C++ suites own them.
+            if (gr.is_nan_bits64(y_bits) or gr.is_inf_bits64(y_bits) or
+                    gr.is_nan_bits64(x_bits) or gr.is_inf_bits64(x_bits) or
+                    (y_bits & 0x7FFFFFFFFFFFFFFF) == 0 or
+                    (x_bits & 0x7FFFFFFFFFFFFFFF) == 0):
+                continue
+            got = emulator(c, y, x)
+            expected = to_double(reference(y, x))
+            distance = ulp_distance(got, expected)
+            points += 1
+            if distance > worst:
+                worst = distance
+                worst_at = (first, second)
+    finally:
+        mpmath.mp.dps = saved_dps
+    elapsed = time.perf_counter() - start
+    worst_text = ('%s %s' % (hex_of(worst_at[0]), hex_of(worst_at[1]))
+                  if worst_at is not None else '-')
     print('  %-5s %6d points  max %2d ulp  worst %s  (%.1f s)'
           % (label, points, worst, worst_text, elapsed))
     return worst
@@ -551,6 +1081,38 @@ def design_samples(name, count):
             samples.append(mpmath.mpf(gr.bits_to_float64(bits_of(edge) ^ 1)))
             samples.append(mpmath.mpf(gr.bits_to_float64(bits_of(edge) ^ 2)))
         return samples
+    if name in ('sin', 'cos', 'tan', 'atan'):
+        for i in range(count):
+            exponent = -300.0 + 600.0 * (i / (count - 1))
+            magnitude = mpmath.mpf(2) ** mpmath.mpf(exponent) * mpmath.mpf('1.3')
+            samples.append(-magnitude if i % 2 else magnitude)
+        if name in ('sin', 'cos', 'tan'):
+            for edge in (mpmath.mpf(2) ** 27, mpmath.mpf(2) ** -27):
+                samples += [edge, -edge]
+        else:
+            samples += [mpmath.mpf(1), mpmath.mpf(-1),
+                        mpmath.mpf('0.41421356237309503'), mpmath.mpf('0.41421356237309514')]
+        return samples
+    if name in ('asin', 'acos'):
+        for i in range(count):
+            u = mpmath.mpf(i + 1) / mpmath.mpf(count + 1)
+            samples.append(2 * u - 1)
+        for k in range(1, 53, 3):
+            samples.append(1 - mpmath.mpf(2) ** -k)
+            samples.append(-(1 - mpmath.mpf(2) ** -k))
+        samples += [mpmath.mpf('0.5'), mpmath.mpf('-0.5'), mpmath.mpf(1), mpmath.mpf(-1)]
+        return samples
+    if name == 'atan2':
+        pairs = []
+        for i in range(count):
+            ey = -200.0 + 400.0 * ((i * 37) % count) / (count - 1)
+            ex = -200.0 + 400.0 * ((i * 53) % count) / (count - 1)
+            y = mpmath.mpf(2) ** mpmath.mpf(ey) * (-1 if i % 3 == 0 else 1)
+            x = mpmath.mpf(2) ** mpmath.mpf(ex) * (-1 if i % 5 == 0 else 1)
+            pairs.append((y, x))
+        pairs += [(mpmath.mpf(1), mpmath.mpf(1)), (mpmath.mpf(-1), mpmath.mpf(1)),
+                  (mpmath.mpf(1), mpmath.mpf(-1)), (mpmath.mpf(-1), mpmath.mpf(-1))]
+        return pairs
     for i in range(count):
         # log-uniform from the smallest subnormal to the largest finite
         exponent = -1074 + (1024 + 1074) * (i / (count - 1))
@@ -664,6 +1226,77 @@ def emit(c, path):
     lines.append('')
     lines.append('}  // namespace log10_coeffs')
     lines.append('')
+    lines.append('namespace trig_coeffs {')
+    lines.append('')
+    lines.append('// pi/2 = pi_over_two_0 + ... + pi_over_two_3, successive binary64 residuals')
+    for index, value in enumerate(c.pi_over_two):
+        lines.append(declaration('constexpr double pi_over_two_%d' % index, value))
+    lines.append('')
+    lines.append('// 2/pi = two_over_pi_hi + two_over_pi_lo: enough to round the quotient')
+    lines.append(declaration('constexpr double two_over_pi_hi', c.two_over_pi_hi))
+    lines.append(declaration('constexpr double two_over_pi_lo', c.two_over_pi_lo))
+    lines.append('')
+    lines.append('// Payne-Hanek: 2/pi = sum(two_over_pi_i * 2^(-32*(i+1))), %d limbs'
+                 % PAYNE_HANEK_WORDS)
+    lines.append('// Scalars, not an array: nvcc does not allow a host constexpr array in device')
+    lines.append('// code, and the product in trig.h adds one limb per line instead.')
+    lines.append('constexpr int payne_hanek_words = %d;' % PAYNE_HANEK_WORDS)
+    for index, word in enumerate(c.two_over_pi_words):
+        lines.append('constexpr std::uint32_t two_over_pi_%d = 0x%08Xu;' % (index, word))
+    lines.append('')
+    lines.append('// sin(r) = r + r*z*S(z) and cos(r) = 1 + z*C(z), z = r^2, degree %d and %d'
+                 % (TRIG_SIN_DEGREE, TRIG_COS_DEGREE))
+    for index, coefficient in enumerate(c.sin_tail):
+        lines.append(declaration('constexpr double sin_%d' % index, coefficient))
+    lines.append('')
+    for index, coefficient in enumerate(c.cos_tail):
+        lines.append(declaration('constexpr double cos_%d' % index, coefficient))
+    lines.append('')
+    lines.append('// |x| < 2^-27: sin(x) rounds to x and cos(x) to 1; |x| < 2^27: Cody-Waite')
+    lines.append('constexpr std::uint64_t small_threshold_bits = 0x%016Xull;'
+                 % c.small_threshold_bits)
+    lines.append('constexpr std::uint64_t cody_waite_limit_bits = 0x%016Xull;'
+                 % c.cody_waite_limit_bits)
+    lines.append('')
+    lines.append('}  // namespace trig_coeffs')
+    lines.append('')
+    lines.append('namespace inverse_trig_coeffs {')
+    lines.append('')
+    lines.append('// pi/2 = hi + lo, pi = hi + lo, pi/4 = hi + lo')
+    lines.append(declaration('constexpr double pi_over_two_hi', c.pi_over_two[0]))
+    lines.append(declaration('constexpr double pi_over_two_lo', c.pi_over_two[1]))
+    lines.append(declaration('constexpr double pi_hi', c.pi_hi))
+    lines.append(declaration('constexpr double pi_lo', c.pi_lo))
+    lines.append(declaration('constexpr double pi_over_four_hi', c.pi_over_four_hi))
+    lines.append(declaration('constexpr double pi_over_four_lo', c.pi_over_four_lo))
+    lines.append('')
+    lines.append('// The boundaries that are returned as one value, rounded once')
+    lines.append(declaration('constexpr double pi', c.pi_single))
+    lines.append(declaration('constexpr double pi_over_four', c.pi_over_four_single))
+    lines.append(declaration('constexpr double three_pi_over_four', c.three_pi_over_four))
+    lines.append('')
+    lines.append('// atan(t) = pi/4 + atan((t-1)/(t+1)) above tan(pi/8)')
+    lines.append(declaration('constexpr double atan_split', c.atan_split))
+    lines.append('constexpr std::uint64_t atan_split_bits = 0x%016Xull;' % c.atan_split_bits)
+    lines.append('// atan(x) rounds to pi/2 from here: the complement guard')
+    lines.append('constexpr std::uint64_t atan_saturation_bits = 0x%016Xull;'
+                 % c.atan_saturation_bits)
+    lines.append('// |x| < 2^-27: atan(x) and asin(x) round to x')
+    lines.append('constexpr std::uint64_t small_threshold_bits = 0x%016Xull;'
+                 % c.small_threshold_bits)
+    lines.append('')
+    lines.append('// atan(x) = x * P(x^2) on |x| <= %s, degree %d'
+                 % (INVERSE_TRIG_ATAN_R_MAX, INVERSE_TRIG_ATAN_DEGREE))
+    for index, coefficient in enumerate(c.atan_tail):
+        lines.append(declaration('constexpr double atan_%d' % index, coefficient))
+    lines.append('')
+    lines.append('// asin(x) = x + x*z*S(z) on |x| <= %s, degree %d'
+                 % (INVERSE_TRIG_ASIN_R_MAX, INVERSE_TRIG_ASIN_DEGREE))
+    for index, coefficient in enumerate(c.asin_tail):
+        lines.append(declaration('constexpr double asin_%d' % index, coefficient))
+    lines.append('')
+    lines.append('}  // namespace inverse_trig_coeffs')
+    lines.append('')
     lines.append('}  // namespace detail')
     lines.append('}  // namespace fp64')
     lines.append('}  // namespace ulpgrad')
@@ -694,12 +1327,17 @@ def main(argv=None):
     print('sqrt2 fraction %d' % c.sqrt2_fraction)
     print('log2 %d, log10 %d, cbrt %d coefficients; rsqrt magic 0x%016X, %d steps'
           % (len(c.log2_r), len(c.log10_r), len(c.cbrt_s), c.rsqrt_magic, c.rsqrt_steps))
+    print('sin %d, cos %d, atan %d, asin %d coefficients; 2/pi limbs %d; atan saturation 0x%016X'
+          % (len(c.sin_tail), len(c.cos_tail), len(c.atan_tail), len(c.asin_tail),
+             len(c.two_over_pi_words), c.atan_saturation_bits))
 
     if args.simulate:
         print('design simulation (exact arithmetic rounded to binary64):')
         worst = {}
-        for name in ('exp', 'log', 'log2', 'log10', 'sqrt', 'rsqrt', 'cbrt'):
+        for name in ('exp', 'log', 'log2', 'log10', 'sqrt', 'rsqrt', 'cbrt',
+                     'sin', 'cos', 'tan', 'atan', 'asin', 'acos'):
             worst[name] = simulate(c, design_samples(name, args.points), name)
+        worst['atan2'] = simulate_pairs(c, design_samples('atan2', args.points), 'atan2')
         print('design bound: %s (not the declared bound)'
               % ', '.join('%s %d ulp' % (name, value) for name, value in worst.items()))
         return 0

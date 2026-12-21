@@ -9,7 +9,7 @@ rem                  bit for bit, on every point of the committed CSV files;
 rem                  then harness_selfcheck, the same driver on a two-argument,
 rem                  two-output function, a three-argument function and a typed
 rem                  bool/int64 fixture with its mutation control; then the
-rem                  fp64 line (twenty-three binary64 functions) and its typed
+rem                  fp64 line (thirty-one binary64 functions) and its typed
 rem                  fixture with its own mutation control.
 rem   --ftz          ftz_check: the same headers compiled -ftz=false and
 rem                  -ftz=true in one process, compared bit for bit on the
@@ -71,7 +71,7 @@ if not "%RC%"=="0" (
   endlocal & exit /b %RC%
 )
 
-rem The fp64 line is a separate translation unit: twenty-three binary64 functions cost
+rem The fp64 line is a separate translation unit: thirty-one binary64 functions cost
 rem the device more registers than the forty-seven float32 ones, and they are opt-in.
 "%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_smoke.exe fp64_smoke.cu
 if errorlevel 1 exit /b 1

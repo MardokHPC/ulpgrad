@@ -140,6 +140,155 @@ constexpr double log10_2_lo = 2.8363394551044964e-14;  // 0x3D1FEF311F12B358
 
 }  // namespace log10_coeffs
 
+namespace trig_coeffs {
+
+// pi/2 = pi_over_two_0 + ... + pi_over_two_3, successive binary64 residuals
+constexpr double pi_over_two_0 = 1.5707963267948966;  // 0x3FF921FB54442D18
+constexpr double pi_over_two_1 = 6.123233995736766e-17;  // 0x3C91A62633145C07
+constexpr double pi_over_two_2 = -1.4973849048591698e-33;  // 0xB91F1976B7ED8FBC
+constexpr double pi_over_two_3 = 5.562271104316826e-50;  // 0x35B4CF98E804177D
+
+// 2/pi = two_over_pi_hi + two_over_pi_lo: enough to round the quotient
+constexpr double two_over_pi_hi = 0.6366197723675814;  // 0x3FE45F306DC9C883
+constexpr double two_over_pi_lo = -3.935735335036497e-17;  // 0xBC86B01EC5417056
+
+// Payne-Hanek: 2/pi = sum(two_over_pi_i * 2^(-32*(i+1))), 38 limbs
+// Scalars, not an array: nvcc does not allow a host constexpr array in device
+// code, and the product in trig.h adds one limb per line instead.
+constexpr int payne_hanek_words = 38;
+constexpr std::uint32_t two_over_pi_0 = 0xA2F9836Eu;
+constexpr std::uint32_t two_over_pi_1 = 0x4E441529u;
+constexpr std::uint32_t two_over_pi_2 = 0xFC2757D1u;
+constexpr std::uint32_t two_over_pi_3 = 0xF534DDC0u;
+constexpr std::uint32_t two_over_pi_4 = 0xDB629599u;
+constexpr std::uint32_t two_over_pi_5 = 0x3C439041u;
+constexpr std::uint32_t two_over_pi_6 = 0xFE5163ABu;
+constexpr std::uint32_t two_over_pi_7 = 0xDEBBC561u;
+constexpr std::uint32_t two_over_pi_8 = 0xB7246E3Au;
+constexpr std::uint32_t two_over_pi_9 = 0x424DD2E0u;
+constexpr std::uint32_t two_over_pi_10 = 0x06492EEAu;
+constexpr std::uint32_t two_over_pi_11 = 0x09D1921Cu;
+constexpr std::uint32_t two_over_pi_12 = 0xFE1DEB1Cu;
+constexpr std::uint32_t two_over_pi_13 = 0xB129A73Eu;
+constexpr std::uint32_t two_over_pi_14 = 0xE88235F5u;
+constexpr std::uint32_t two_over_pi_15 = 0x2EBB4484u;
+constexpr std::uint32_t two_over_pi_16 = 0xE99C7026u;
+constexpr std::uint32_t two_over_pi_17 = 0xB45F7E41u;
+constexpr std::uint32_t two_over_pi_18 = 0x3991D639u;
+constexpr std::uint32_t two_over_pi_19 = 0x835339F4u;
+constexpr std::uint32_t two_over_pi_20 = 0x9C845F8Bu;
+constexpr std::uint32_t two_over_pi_21 = 0xBDF9283Bu;
+constexpr std::uint32_t two_over_pi_22 = 0x1FF897FFu;
+constexpr std::uint32_t two_over_pi_23 = 0xDE05980Fu;
+constexpr std::uint32_t two_over_pi_24 = 0xEF2F118Bu;
+constexpr std::uint32_t two_over_pi_25 = 0x5A0A6D1Fu;
+constexpr std::uint32_t two_over_pi_26 = 0x6D367ECFu;
+constexpr std::uint32_t two_over_pi_27 = 0x27CB09B7u;
+constexpr std::uint32_t two_over_pi_28 = 0x4F463F66u;
+constexpr std::uint32_t two_over_pi_29 = 0x9E5FEA2Du;
+constexpr std::uint32_t two_over_pi_30 = 0x7527BAC7u;
+constexpr std::uint32_t two_over_pi_31 = 0xEBE5F17Bu;
+constexpr std::uint32_t two_over_pi_32 = 0x3D0739F7u;
+constexpr std::uint32_t two_over_pi_33 = 0x8A5292EAu;
+constexpr std::uint32_t two_over_pi_34 = 0x6BFB5FB1u;
+constexpr std::uint32_t two_over_pi_35 = 0x1F8D5D08u;
+constexpr std::uint32_t two_over_pi_36 = 0x56033046u;
+constexpr std::uint32_t two_over_pi_37 = 0xFC7B6BABu;
+
+// sin(r) = r + r*z*S(z) and cos(r) = 1 + z*C(z), z = r^2, degree 10 and 10
+constexpr double sin_0 = -0.16666666666666666;  // 0xBFC5555555555555
+constexpr double sin_1 = 0.008333333333333333;  // 0x3F81111111111111
+constexpr double sin_2 = -0.0001984126984126984;  // 0xBF2A01A01A01A01A
+constexpr double sin_3 = 2.7557319223985893e-06;  // 0x3EC71DE3A556C734
+constexpr double sin_4 = -2.505210838544172e-08;  // 0xBE5AE64567F544E4
+constexpr double sin_5 = 1.605904383682161e-10;  // 0x3DE6124613A86D08
+constexpr double sin_6 = -7.647163731818372e-13;  // 0xBD6AE7F3E733B289
+constexpr double sin_7 = 2.811457253999361e-15;  // 0x3CE952C770234917
+constexpr double sin_8 = -8.220634713681484e-18;  // 0xBC62F49B31E33EB4
+constexpr double sin_9 = 1.9572431476463945e-20;  // 0x3BD71B67897442FB
+constexpr double sin_10 = -3.840619522301213e-23;  // 0xBB473712236A5C50
+
+constexpr double cos_0 = -0.5;  // 0xBFE0000000000000
+constexpr double cos_1 = 0.041666666666666664;  // 0x3FA5555555555555
+constexpr double cos_2 = -0.001388888888888889;  // 0xBF56C16C16C16C17
+constexpr double cos_3 = 2.48015873015873e-05;  // 0x3EFA01A01A01A01A
+constexpr double cos_4 = -2.755731922398589e-07;  // 0xBE927E4FB7789F5C
+constexpr double cos_5 = 2.0876756987868088e-09;  // 0x3E21EED8EFF8D895
+constexpr double cos_6 = -1.1470745597726115e-11;  // 0xBDA93974A8C073E3
+constexpr double cos_7 = 4.779477331522367e-14;  // 0x3D2AE7F3E71ECDEB
+constexpr double cos_8 = -1.5619205636781468e-16;  // 0xBCA68278438604B7
+constexpr double cos_9 = 4.110190273626056e-19;  // 0x3C1E53EE0EE15B86
+constexpr double cos_10 = -8.827933876823654e-22;  // 0xBB90ACED47F179DB
+
+// |x| < 2^-27: sin(x) rounds to x and cos(x) to 1; |x| < 2^27: Cody-Waite
+constexpr std::uint64_t small_threshold_bits = 0x3E40000000000000ull;
+constexpr std::uint64_t cody_waite_limit_bits = 0x41A0000000000000ull;
+
+}  // namespace trig_coeffs
+
+namespace inverse_trig_coeffs {
+
+// pi/2 = hi + lo, pi = hi + lo, pi/4 = hi + lo
+constexpr double pi_over_two_hi = 1.5707963267948966;  // 0x3FF921FB54442D18
+constexpr double pi_over_two_lo = 6.123233995736766e-17;  // 0x3C91A62633145C07
+constexpr double pi_hi = 3.141592653589793;  // 0x400921FB54442D18
+constexpr double pi_lo = 1.2246467991473532e-16;  // 0x3CA1A62633145C07
+constexpr double pi_over_four_hi = 0.7853981633974483;  // 0x3FE921FB54442D18
+constexpr double pi_over_four_lo = 3.061616997868383e-17;  // 0x3C81A62633145C07
+
+// The boundaries that are returned as one value, rounded once
+constexpr double pi = 3.141592653589793;  // 0x400921FB54442D18
+constexpr double pi_over_four = 0.7853981633974483;  // 0x3FE921FB54442D18
+constexpr double three_pi_over_four = 2.356194490192345;  // 0x4002D97C7F3321D2
+
+// atan(t) = pi/4 + atan((t-1)/(t+1)) above tan(pi/8)
+constexpr double atan_split = 0.41421356237309503;  // 0x3FDA827999FCEF32
+constexpr std::uint64_t atan_split_bits = 0x3FDA827999FCEF32ull;
+// atan(x) rounds to pi/2 from here: the complement guard
+constexpr std::uint64_t atan_saturation_bits = 0x43349FF16B9C1E3Full;
+// |x| < 2^-27: atan(x) and asin(x) round to x
+constexpr std::uint64_t small_threshold_bits = 0x3E40000000000000ull;
+
+// atan(x) = x * P(x^2) on |x| <= 0.42, degree 16
+constexpr double atan_0 = 1.0;  // 0x3FF0000000000000
+constexpr double atan_1 = -0.3333333333333333;  // 0xBFD5555555555555
+constexpr double atan_2 = 0.2;  // 0x3FC999999999999A
+constexpr double atan_3 = -0.1428571428571428;  // 0xBFC2492492492490
+constexpr double atan_4 = 0.11111111111110515;  // 0x3FBC71C71C71C56F
+constexpr double atan_5 = -0.09090909090867846;  // 0xBFB745D1745CA32E
+constexpr double atan_6 = 0.07692307690423802;  // 0x3FB3B13B139C8466
+constexpr double atan_7 = -0.06666666606733021;  // 0xBFB111110E7E16DA
+constexpr double atan_8 = 0.0588235156591383;  // 0x3FAE1E1DA7FBC5B9
+constexpr double atan_9 = -0.052631346101918074;  // 0xBFAAF27EEC811FBB
+constexpr double atan_10 = 0.047616098969271485;  // 0x3FA8612327AC17F7
+constexpr double atan_11 = -0.04345016447457811;  // 0xBFA63F1996D92818
+constexpr double atan_12 = 0.03979879454463948;  // 0x3FA46081F1FA9929
+constexpr double atan_13 = -0.03596354143724789;  // 0xBFA269D034A48420
+constexpr double atan_14 = 0.03028944964019323;  // 0x3F9F04328E794FE9
+constexpr double atan_15 = -0.02059229760938474;  // 0xBF951625B32091DE
+constexpr double atan_16 = 0.008014961413064537;  // 0x3F806A25E92EB92D
+
+// asin(x) = x + x*z*S(z) on |x| <= 0.5, degree 16
+constexpr double asin_0 = 0.16666666666666666;  // 0x3FC5555555555555
+constexpr double asin_1 = 0.075;  // 0x3FB3333333333333
+constexpr double asin_2 = 0.04464285714285733;  // 0x3FA6DB6DB6DB6DD2
+constexpr double asin_3 = 0.030381944444416026;  // 0x3F9F1C71C71C51C8
+constexpr double asin_4 = 0.02237215909317005;  // 0x3F96E8BA2E959486
+constexpr double asin_5 = 0.017352764314166404;  // 0x3F91C4EC4CE5EDF7
+constexpr double asin_6 = 0.013964847201078209;  // 0x3F8C999A102D9ADE
+constexpr double asin_7 = 0.011551725096369309;  // 0x3F87A86E4C02A39D
+constexpr double asin_8 = 0.00976280315377276;  // 0x3F83FE85421A1741
+constexpr double asin_9 = 0.008376574313807946;  // 0x3F8127BCC5D7B15E
+constexpr double asin_10 = 0.007429967115634831;  // 0x3F7E6EE29C5A2410
+constexpr double asin_11 = 0.005703985285885832;  // 0x3F775D0FE427EA3A
+constexpr double asin_12 = 0.009199712622417993;  // 0x3F82D74C86C45EA9
+constexpr double asin_13 = -0.006444026904111232;  // 0xBF7A650D4CEC58CC
+constexpr double asin_14 = 0.031498365755136454;  // 0x3FA0208DC5976D84
+constexpr double asin_15 = -0.03514900475817646;  // 0xBFA1FF0CE3D8BCE9
+constexpr double asin_16 = 0.03368099542280555;  // 0x3FA13EA2ABACE3CF
+
+}  // namespace inverse_trig_coeffs
+
 }  // namespace detail
 }  // namespace fp64
 }  // namespace ulpgrad
