@@ -7,9 +7,9 @@ Then the same idea for the prose: the case count in README.md against the TEST()
 macros in tests/, every name in the README's structure tree against the tree
 itself, the README's minimal example against examples/minimal.cpp, the call sheet
 against examples/all_functions.cpp and its CMake target, and the key numbers
-against the artifacts they come from (the golden files, the float32 measurement,
-the seven-GPU run). Last, a guard: no path of this machine in any tracked file,
-since the tree ships and the paths do not. Exit 0 when they agree, 1 when one of
+against the artifacts they come from (the float32 and fp64 golden files, the float32
+and fp64 measurements, the seven-GPU run). Last, a guard: no path of this machine in any
+tracked file, since the tree ships and the paths do not. Exit 0 when they agree, 1 when one of
 them has drifted. No dependencies.
 
 What the number check does not do: it proves the number each artifact produces is
@@ -199,9 +199,11 @@ def all_functions_example(problems):
 def quoted_numbers(problems):
     """The key numbers a page prints equal the artifact they come from."""
     rows = golden_rows("data/reference")
+    rows64 = golden_rows("data/reference64")
     bounds = json.loads(read("data/error-bounds.json") or "{}")
+    bounds64 = json.loads(read("data/error-bounds-fp64.json") or "{}")
     device_run = json.loads(read("data/modal-device-check.json") or "{}")
-    if not rows or not bounds or not device_run:
+    if not rows or not rows64 or not bounds or not bounds64 or not device_run:
         problems.append("an artifact the quoted numbers come from is missing")
         return
     parity = {
@@ -220,6 +222,9 @@ def quoted_numbers(problems):
         ("golden points", sum(rows.values())),
         ("FTZ sample points", union),
         ("FTZ bit comparisons", len(FTZ_FUNCTIONS) * union),
+        ("fp64 golden points", sum(rows64.values())),
+        ("fp64 bound comparisons",
+         sum(function["points"] for function in bounds64["functions"])),
     )
     pages = doc_pages()
     for label, value in values:

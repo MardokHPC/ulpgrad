@@ -81,11 +81,17 @@ static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 47,
 // per field, including the three bool predicates and the two int64 rounding
 // functions.
 constexpr GoldenShape kCommittedFp64Files[] = {
-    {"exp", 1, 1},
+    {"abs", 1, 1}, {"ceil", 1, 1}, {"copysign", 2, 1}, {"exp", 1, 1}, {"floor", 1, 1},
+    {"isfinite", 1, 1, ulpgrad_reference::OutputType::kBool},
+    {"isinf", 1, 1, ulpgrad_reference::OutputType::kBool},
+    {"isnan", 1, 1, ulpgrad_reference::OutputType::kBool},
+    {"llround", 1, 1, ulpgrad_reference::OutputType::kInt64},
     {"log", 1, 1},
+    {"lround", 1, 1, ulpgrad_reference::OutputType::kInt64},
+    {"max", 2, 1}, {"min", 2, 1}, {"round", 1, 1}, {"trunc", 1, 1},
 };
 
-static_assert(sizeof kCommittedFp64Files / sizeof kCommittedFp64Files[0] == 2,
+static_assert(sizeof kCommittedFp64Files / sizeof kCommittedFp64Files[0] == 15,
               "every committed fp64 golden file has a shape entry");
 
 std::string golden_path(const char* name) {
@@ -209,6 +215,17 @@ TEST(ReferenceCsv, EveryCommittedFp64GoldenFileParses) {
         EXPECT_FALSE(file.reference.empty()) << path << " says nothing about its arithmetic";
         EXPECT_FALSE(file.seed.empty()) << path << " has no sample seed";
     }
+}
+
+TEST(ReferenceCsv, TheFifteenFp64FilesHold283437Points) {
+    long long total = 0;
+    for (const GoldenShape& shape : kCommittedFp64Files) {
+        ulpgrad_reference::File64 file;
+        std::string error;
+        ASSERT_TRUE(ulpgrad_reference::read64(golden64_path(shape.name), &file, &error)) << error;
+        total += static_cast<long long>(file.rows());
+    }
+    EXPECT_EQ(total, 283437);
 }
 
 // ----------------------------------------------------------------------------- //

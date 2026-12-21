@@ -129,6 +129,11 @@ SUITES64 = [
     'tests/test_fp64_bits.cpp',
     'tests/test_fp64_exp.cpp',
     'tests/test_fp64_log.cpp',
+    'tests/test_fp64_sign.cpp',
+    'tests/test_fp64_predicates.cpp',
+    'tests/test_fp64_rounding.cpp',
+    'tests/test_fp64_minmax.cpp',
+    'tests/test_fp64_special_cases.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]

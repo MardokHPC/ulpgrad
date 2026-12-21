@@ -23,9 +23,57 @@ constexpr const char* kMeasurements[] = {"error-bounds-fp64.json",
                                          "error-bounds-fp64-gcc.json"};
 constexpr int kMeasurementCount = static_cast<int>(sizeof kMeasurements / sizeof kMeasurements[0]);
 
-constexpr const char* kFunctions[] = {"exp", "log"};
-
 using ulpgrad_json::find;
+
+struct UlpFunction {
+    const char* name;
+    const ulpgrad::fp64::ErrorBound* bounds;
+    int count;
+    int max_ulp;
+};
+
+constexpr UlpFunction kUlpFunctions[] = {
+    {"exp", ulpgrad::fp64::exp_error_bounds, ulpgrad::fp64::exp_error_bounds_count,
+     ulpgrad::fp64::exp_max_ulp},
+    {"log", ulpgrad::fp64::log_error_bounds, ulpgrad::fp64::log_error_bounds_count,
+     ulpgrad::fp64::log_max_ulp},
+    {"abs", ulpgrad::fp64::abs_error_bounds, ulpgrad::fp64::abs_error_bounds_count,
+     ulpgrad::fp64::abs_max_ulp},
+    {"copysign", ulpgrad::fp64::copysign_error_bounds, ulpgrad::fp64::copysign_error_bounds_count,
+     ulpgrad::fp64::copysign_max_ulp},
+    {"ceil", ulpgrad::fp64::ceil_error_bounds, ulpgrad::fp64::ceil_error_bounds_count,
+     ulpgrad::fp64::ceil_max_ulp},
+    {"floor", ulpgrad::fp64::floor_error_bounds, ulpgrad::fp64::floor_error_bounds_count,
+     ulpgrad::fp64::floor_max_ulp},
+    {"trunc", ulpgrad::fp64::trunc_error_bounds, ulpgrad::fp64::trunc_error_bounds_count,
+     ulpgrad::fp64::trunc_max_ulp},
+    {"round", ulpgrad::fp64::round_error_bounds, ulpgrad::fp64::round_error_bounds_count,
+     ulpgrad::fp64::round_max_ulp},
+    {"min", ulpgrad::fp64::min_error_bounds, ulpgrad::fp64::min_error_bounds_count,
+     ulpgrad::fp64::min_max_ulp},
+    {"max", ulpgrad::fp64::max_error_bounds, ulpgrad::fp64::max_error_bounds_count,
+     ulpgrad::fp64::max_max_ulp},
+};
+
+struct ExactFunction {
+    const char* name;
+    const ulpgrad::fp64::ExactBound* bounds;
+    int count;
+    int max_mismatches;
+};
+
+constexpr ExactFunction kExactFunctions[] = {
+    {"isnan", ulpgrad::fp64::isnan_exact_bounds, ulpgrad::fp64::isnan_exact_bounds_count,
+     ulpgrad::fp64::isnan_max_mismatches},
+    {"isinf", ulpgrad::fp64::isinf_exact_bounds, ulpgrad::fp64::isinf_exact_bounds_count,
+     ulpgrad::fp64::isinf_max_mismatches},
+    {"isfinite", ulpgrad::fp64::isfinite_exact_bounds, ulpgrad::fp64::isfinite_exact_bounds_count,
+     ulpgrad::fp64::isfinite_max_mismatches},
+    {"lround", ulpgrad::fp64::lround_exact_bounds, ulpgrad::fp64::lround_exact_bounds_count,
+     ulpgrad::fp64::lround_max_mismatches},
+    {"llround", ulpgrad::fp64::llround_exact_bounds, ulpgrad::fp64::llround_exact_bounds_count,
+     ulpgrad::fp64::llround_max_mismatches},
+};
 
 void expect_matches(const ParsedFunction& parsed, const ulpgrad::fp64::ErrorBound* bounds, int count,
                     int declared_max_ulp) {
@@ -38,6 +86,23 @@ void expect_matches(const ParsedFunction& parsed, const ulpgrad::fp64::ErrorBoun
             << "fp64 " << parsed.name << " bucket " << i << ": range differs";
         EXPECT_EQ(parsed.buckets[i].max_ulp, bounds[i].max_ulp)
             << "fp64 " << parsed.name << " bucket " << bounds[i].range << ": max_ulp differs";
+        EXPECT_EQ(parsed.buckets[i].points, bounds[i].points)
+            << "fp64 " << parsed.name << " bucket " << bounds[i].range << ": point count differs";
+    }
+}
+
+void expect_exact_matches(const ParsedFunction& parsed, const ulpgrad::fp64::ExactBound* bounds,
+                          int count, int declared_max_mismatches) {
+    EXPECT_EQ(parsed.mismatches, declared_max_mismatches)
+        << parsed.name
+        << ": the declared exact fp64 bound and data/error-bounds-fp64.json disagree";
+    ASSERT_EQ(static_cast<int>(parsed.buckets.size()), count)
+        << parsed.name << ": bucket count differs from data/error-bounds-fp64.json";
+    for (int i = 0; i < count; ++i) {
+        EXPECT_EQ(parsed.buckets[i].range, bounds[i].range)
+            << "fp64 " << parsed.name << " bucket " << i << ": range differs";
+        EXPECT_EQ(parsed.buckets[i].mismatches, bounds[i].max_mismatches)
+            << "fp64 " << parsed.name << " bucket " << bounds[i].range << ": mismatches differ";
         EXPECT_EQ(parsed.buckets[i].points, bounds[i].points)
             << "fp64 " << parsed.name << " bucket " << bounds[i].range << ": point count differs";
     }
@@ -79,37 +144,50 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 2u);
-    for (const char* name : kFunctions) {
-        const ParsedFunction* function = find(functions, name);
-        ASSERT_NE(function, nullptr) << "data/error-bounds-fp64.json has no " << name << " entry";
-        EXPECT_EQ(function->output_type, "binary64") << name;
-        EXPECT_EQ(function->buckets.size(), 8u) << name << " has no bucket table";
+    EXPECT_EQ(functions.size(), 15u);
+    for (const UlpFunction& function : kUlpFunctions) {
+        const ParsedFunction* parsed = find(functions, function.name);
+        ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
+                                   << " entry";
+        EXPECT_EQ(parsed->output_type, "binary64") << function.name;
+        EXPECT_EQ(parsed->buckets.size(), 8u) << function.name << " has no bucket table";
+    }
+    for (const ExactFunction& function : kExactFunctions) {
+        const ParsedFunction* parsed = find(functions, function.name);
+        ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
+                                   << " entry";
+        const bool predicate = std::string(function.name) == "isnan" ||
+                               std::string(function.name) == "isinf" ||
+                               std::string(function.name) == "isfinite";
+        EXPECT_EQ(parsed->output_type, predicate ? "bool" : "int64") << function.name;
+        EXPECT_EQ(parsed->buckets.size(), 8u) << function.name << " has no bucket table";
     }
 }
 
-TEST(Fp64TableFreshness, ExpBoundsMatchTheMeasuredJson) {
+TEST(Fp64TableFreshness, EveryUlpBoundMatchesTheMeasuredJson) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const ParsedFunction* function = find(functions, "exp");
-    ASSERT_NE(function, nullptr) << "data/error-bounds-fp64.json has no exp entry";
-
-    SCOPED_TRACE("fp64 exp");
-    expect_matches(*function, ulpgrad::fp64::exp_error_bounds,
-                   ulpgrad::fp64::exp_error_bounds_count, ulpgrad::fp64::exp_max_ulp);
+    for (const UlpFunction& function : kUlpFunctions) {
+        const ParsedFunction* parsed = find(functions, function.name);
+        ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
+                                   << " entry";
+        SCOPED_TRACE(std::string("fp64 ") + function.name);
+        expect_matches(*parsed, function.bounds, function.count, function.max_ulp);
+    }
 }
 
-TEST(Fp64TableFreshness, LogBoundsMatchTheMeasuredJson) {
+TEST(Fp64TableFreshness, EveryExactBoundMatchesTheMeasuredJson) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    const ParsedFunction* function = find(functions, "log");
-    ASSERT_NE(function, nullptr) << "data/error-bounds-fp64.json has no log entry";
-
-    SCOPED_TRACE("fp64 log");
-    expect_matches(*function, ulpgrad::fp64::log_error_bounds,
-                   ulpgrad::fp64::log_error_bounds_count, ulpgrad::fp64::log_max_ulp);
+    for (const ExactFunction& function : kExactFunctions) {
+        const ParsedFunction* parsed = find(functions, function.name);
+        ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
+                                   << " entry";
+        SCOPED_TRACE(std::string("fp64 ") + function.name);
+        expect_exact_matches(*parsed, function.bounds, function.count, function.max_mismatches);
+    }
 }
 
 TEST(Fp64TableFreshness, TheTwoCompilersWereMeasuredOnTheSameSample) {
@@ -120,12 +198,19 @@ TEST(Fp64TableFreshness, TheTwoCompilersWereMeasuredOnTheSameSample) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     for (const ParsedFunction& function : functions) {
+        const bool exact = function.output_type == "bool" || function.output_type == "int64";
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
         for (const ulpgrad_json::ParsedBound& bucket : function.buckets) {
             EXPECT_GT(bucket.points, 0) << function.name << " " << bucket.range;
-            EXPECT_LE(bucket.max_ulp, function.max_ulp)
-                << function.name << " " << bucket.range
-                << ": a bucket declares more than the function it belongs to";
+            if (exact) {
+                EXPECT_LE(bucket.mismatches, function.mismatches)
+                    << function.name << " " << bucket.range
+                    << ": a bucket declares more than the function it belongs to";
+            } else {
+                EXPECT_LE(bucket.max_ulp, function.max_ulp)
+                    << function.name << " " << bucket.range
+                    << ": a bucket declares more than the function it belongs to";
+            }
         }
     }
 }
