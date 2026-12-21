@@ -16,8 +16,8 @@ measurements in `data/error-bounds.json` and `data/error-bounds-gcc.json` agains
 reference in `data/reference/`, and the tests fail if code, measurement and table disagree.
 
 Status: **v0.8.0**. `float32` is the product; `ulpgrad::fp64` is a separate opt-in
-line on `double` with fifteen functions (`exp`, `log` and the thirteen bit-level
-service functions).
+line on `double` with eighteen functions (`exp`, `log`, the thirteen bit-level
+service functions and `fma`, `fmod`, `remainder`).
 
 ## When to use it
 
@@ -198,6 +198,8 @@ the table shows both.
 | `fp64::ceil`, `fp64::floor`, `fp64::trunc`, `fp64::round` (opt-in) | `ulpgrad/fp64/rounding.h` | 0 ULP |
 | `fp64::lround`, `fp64::llround` (opt-in) | `ulpgrad/fp64/rounding.h` | int64, exact |
 | `fp64::min`, `fp64::max` (opt-in) | `ulpgrad/fp64/minmax.h` | 0 ULP |
+| `fp64::fma` (opt-in) | `ulpgrad/fp64/fma.h` | 0 ULP |
+| `fp64::fmod`, `fp64::remainder` (opt-in) | `ulpgrad/fp64/remainder.h` | 0 ULP |
 
 A declared bound of 0 ULP means every sampled result was the correctly rounded one. `abs` and
 `copysign` are bit-level operations on the sign; `min` and `max` are bit-level `fmin`/`fmax`
@@ -213,8 +215,8 @@ needs no function: per element it is `exp2((x - max) * log2 e)`, with the max su
 the caller. The opt-in `float64` line has its own headers, golden files, measurement and table
 (`include/ulpgrad/fp64/tables64.h`); it carries the same bit-level service semantics on
 `double` (threshold `2^52`, `LONG_MIN` width for `lround`, `ExactBound` rows for the
-predicates and integer rounding), no `float32` header includes it, and there is no
-`fp64::pow`.
+predicates and integer rounding), plus exact `fma`, `fmod` and `remainder`; no `float32`
+header includes it, and there is no `fp64::pow`.
 
 ## How the bound is verified
 
@@ -222,17 +224,18 @@ The golden reference in `data/reference/` (and `data/reference64/` for fp64) is 
 `mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`, `tan`, `atan`, `atan2`, `asin`,
 `acos`, `hypot`, `pow` and the fp64 analytic functions) and rounded directly to `float32` or
 `binary64` by round-to-nearest-even, never through a wider cast. `fma`, `fmod` and
-`remainder` use exact `Fraction` arithmetic from the float32 inputs with no mpmath step;
-`lround` and `llround` use exact `Fraction` rounding halfway away from zero; `ceil`, `floor`,
-`trunc` and `round` use exact bit-level integer rounding; `min` and `max` use exact bit-level
-`fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three predicates use bit-level
-references (no arithmetic). The fp64 files carry schema 4 with `# output_types:` and 16 hex
-digits per field; the same references run on the binary64 patterns. `tools/measure_bounds.cpp`
-runs the headers against the reference and writes the JSON; `tools/gen_table.py` derives
-`tables.h`, `tables64.h` and `docs/error-tables.md`. `tests/test_table_freshness.cpp` fails if
-the generated header and either committed measurement disagree.
+`remainder` use exact `Fraction` arithmetic from the float32 or binary64 inputs with no mpmath
+step; `lround` and `llround` use exact `Fraction` rounding halfway away from zero; `ceil`,
+`floor`, `trunc` and `round` use exact bit-level integer rounding; `min` and `max` use exact
+bit-level `fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three predicates use
+bit-level references (no arithmetic). The fp64 files carry schema 4 with `# output_types:` and
+16 hex digits per field; the same references run on the binary64 patterns.
+`tools/measure_bounds.cpp` runs the headers against the reference and writes the JSON;
+`tools/gen_table.py` derives `tables.h`, `tables64.h` and `docs/error-tables.md`.
+`tests/test_table_freshness.cpp` fails if the generated header and either committed measurement
+disagree.
 
-- **Host suites:** 34 host suites, 356 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 36 host suites, 369 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
@@ -240,8 +243,8 @@ the generated header and either committed measurement disagree.
   equals the host result bit for bit and stays within `tables.h`; the bound side counts 474,691
   points (432,228 float checks — 424,468 by ULP, 7,760 bit for bit — plus 42,463 exact
   bool/int64 comparisons; `sincos` has two outputs); the parity side counts 14,302,926 comparisons.
-  `fp64_smoke.cu` does the same for the fifteen fp64 functions on 283,437 points:
-  2,892,141 parity comparisons, 0 mismatch, and 283,437 bound comparisons (184,428 by ULP
+  `fp64_smoke.cu` does the same for the eighteen fp64 functions on 326,793 points:
+  3,172,183 parity comparisons, 0 mismatch, and 326,793 bound comparisons (227,784 by ULP
   or bit for bit, 99,009 exact); `fp64_selfcheck.cu` drives the typed bool/int64 fixture
   with its mutation control. The harnesses are told the file's arity, so two- and
   three-argument functions never read a column that was not uploaded.
@@ -304,11 +307,11 @@ the probe output are in [`docs/ftz.md`](docs/ftz.md).
 
 ## fp64 and alpaka (opt-in)
 
-`ulpgrad::fp64` is a separate, opt-in line on `double`: fifteen functions (`exp`, `log`
-and the thirteen bit-level service functions), with their own headers under
-`include/ulpgrad/fp64/`, golden files in `data/reference64/` (283,437 points, schema 4
-with typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`.
-No `float32` header includes it; there is no
+`ulpgrad::fp64` is a separate, opt-in line on `double`: eighteen functions (`exp`, `log`,
+the thirteen bit-level service functions and `fma`, `fmod`, `remainder`), with their own
+headers under `include/ulpgrad/fp64/`, golden files in `data/reference64/` (326,793 points,
+schema 4 with typed outputs), measurement and generated table
+`include/ulpgrad/fp64/tables64.h`. No `float32` header includes it; there is no
 `fp64::pow`, no `expm1`, no `log1p`, no vectors, no `half` and no alpaka adapter for the line.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
@@ -346,8 +349,8 @@ instruction-issue case.
   subnormal sweep behind the FTZ claim, the `gelu_tanh` tail scan — are in
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
-- **`float32` is the product.** `float64` is an opt-in fifteen-function line (`exp`, `log`
-  and the thirteen bit-level service functions), with
+- **`float32` is the product.** `float64` is an opt-in eighteen-function line (`exp`, `log`,
+  the thirteen bit-level service functions and `fma`, `fmod`, `remainder`), with
   no `pow`, no `expm1`, no `log1p`, no vectors, no `half`, and no alpaka adapter. `erfc` is
   3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the

@@ -290,6 +290,32 @@ def _f32_bits_from_fraction(value):
     return sign | rounded
 
 
+def _f64_bits_from_fraction(value):
+    """Exact Fraction to binary64 bits with direct round-to-nearest-even, no mpmath or float cast."""
+    if value == 0:
+        return 0
+    sign = 0x8000000000000000 if value < 0 else 0
+    magnitude = abs(value)
+    exponent = _floor_log2_fraction(magnitude)
+    numerator = magnitude.numerator
+    denominator = magnitude.denominator
+    if exponent >= -1022:
+        shift = exponent - 52
+        scaled = (Fraction(numerator, denominator << shift) if shift >= 0
+                  else Fraction(numerator << (-shift), denominator))
+        significand = _round_fraction_to_int(scaled)
+        if significand == (1 << 53):
+            significand >>= 1
+            exponent += 1
+        if exponent > 1023:
+            return sign | F64_INF
+        return sign | ((exponent + 1023) << 52) | (significand & 0x000FFFFFFFFFFFFF)
+    rounded = _round_fraction_to_int(Fraction(numerator << 1074, denominator))
+    if rounded >= (1 << 52):
+        return sign | 0x0010000000000000
+    return sign | rounded
+
+
 def ref_fma(x, y, z):
     """x*y + z away from the special table: exact rational sum, rounded once by the driver."""
     return Fraction(x) * Fraction(y) + Fraction(z)
@@ -669,7 +695,8 @@ def reference_row(arguments, func, outputs, infinity_outranks_nan=False, precisi
         elif isinstance(value, int):
             row.append(int(value) & 0xFFFFFFFFFFFFFFFF)
         elif isinstance(value, Fraction):
-            row.append(_f32_bits_from_fraction(value))
+            row.append(_f64_bits_from_fraction(value) if precision == 64
+                       else _f32_bits_from_fraction(value))
         elif mpmath.isnan(value):
             row.append(rounding['nan'])
         elif isinstance(value, float):
@@ -3194,6 +3221,325 @@ def minmax64_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# the fp64 exact functions: fma, fmod and remainder
+#
+# Same pattern as the float32 block: exact Fraction arithmetic for the
+# reference, 64-bit special hooks, and strata that walk exact multiples, half
+# ties, cancellation, every bucket and the subnormal grid.
+# --------------------------------------------------------------------------- #
+
+
+def ref_fma64(x, y, z):
+    """x*y + z: exact Fraction sum, rounded once by the driver to binary64."""
+    return Fraction(x) * Fraction(y) + Fraction(z)
+
+
+def ref_fmod64(x, y):
+    """fmod(x, y): exact Fraction remainder, sign of x; zero keeps the sign as a float."""
+    ax = Fraction(abs(x))
+    ay = Fraction(abs(y))
+    remainder = ax % ay
+    negative = math.copysign(1.0, x) < 0.0
+    if remainder == 0:
+        return -0.0 if negative else 0.0
+    return -remainder if negative else remainder
+
+
+def ref_remainder64(x, y):
+    """remainder(x, y): nearest-even quotient on exact Fractions, sign of x when exact."""
+    ax = Fraction(abs(x))
+    ay = Fraction(abs(y))
+    quotient = ax / ay
+    floor_quotient = quotient.numerator // quotient.denominator
+    fraction = quotient - floor_quotient
+    half = Fraction(1, 2)
+    if fraction > half:
+        nearest = floor_quotient + 1
+    elif fraction < half:
+        nearest = floor_quotient
+    else:
+        nearest = floor_quotient if floor_quotient % 2 == 0 else floor_quotient + 1
+    signed_magnitude = ax - nearest * ay
+    negative_x = math.copysign(1.0, x) < 0.0
+    if signed_magnitude == 0:
+        return -0.0 if negative_x else 0.0
+    negative = (signed_magnitude < 0) != negative_x
+    magnitude = abs(signed_magnitude)
+    return -magnitude if negative else magnitude
+
+
+def fma_special_bits64(bits_list, rounding):
+    """IEEE 754-2019 special table for fp64 fma, on the bit patterns."""
+    xb, yb, zb = int(bits_list[0]), int(bits_list[1]), int(bits_list[2])
+    xm, ym, zm = (xb & 0x7FFFFFFFFFFFFFFF, yb & 0x7FFFFFFFFFFFFFFF,
+                  zb & 0x7FFFFFFFFFFFFFFF)
+    x_zero, y_zero = xm == 0, ym == 0
+    x_inf, y_inf = xm == 0x7FF0000000000000, ym == 0x7FF0000000000000
+    if (x_zero and y_inf) or (x_inf and y_zero):
+        return [F64_QNAN]
+    if xm > 0x7FF0000000000000:
+        return [xb]
+    if ym > 0x7FF0000000000000:
+        return [yb]
+    if zm > 0x7FF0000000000000:
+        return [zb]
+    product_sign = (xb ^ yb) & 0x8000000000000000
+    if x_inf or y_inf:
+        if zm == 0x7FF0000000000000 and (zb & 0x8000000000000000) != product_sign:
+            return [F64_QNAN]
+        return [product_sign | 0x7FF0000000000000]
+    if zm == 0x7FF0000000000000:
+        return [zb]
+    if x_zero or y_zero:
+        if zm == 0:
+            return [product_sign & (zb & 0x8000000000000000)]
+        return [zb]
+    return None
+
+
+def modulo_special_bits64(bits_list, rounding):
+    """Shared IEEE special table for fp64 fmod and remainder, on the bit patterns."""
+    xb, yb = int(bits_list[0]), int(bits_list[1])
+    xm, ym = xb & 0x7FFFFFFFFFFFFFFF, yb & 0x7FFFFFFFFFFFFFFF
+    if xm > 0x7FF0000000000000:
+        return [xb]
+    if ym > 0x7FF0000000000000:
+        return [yb]
+    if ym == 0 or xm == 0x7FF0000000000000:
+        return [F64_QNAN]
+    if ym == 0x7FF0000000000000:
+        return [xb]
+    return None
+
+
+def _field_bits64(rng, count, lo_field, hi_field):
+    fields = rng.integers(lo_field, hi_field + 1, size=count, dtype=np.uint64)
+    fractions = rng.integers(0, 1 << 52, size=count, dtype=np.uint64)
+    signs = (rng.integers(0, 2, size=count, dtype=np.uint64) << np.uint64(63))
+    return ((fields << np.uint64(52)) | fractions | signs).astype(np.uint64)
+
+
+def _field_pair_bits64(rng, count, x_fields, y_fields):
+    return np.stack([_field_bits64(rng, count, x_fields[0], x_fields[1]),
+                     _field_bits64(rng, count, y_fields[0], y_fields[1])],
+                    axis=1).astype(np.uint64)
+
+
+def _multiple_pair_bits64(rng, count, halves):
+    """Exact integer or half-integer multiples of y: multiples hit zero, halves hit ties."""
+    ey = rng.integers(-900, 901, size=count, dtype=np.int64)
+    top = rng.integers(0, 1 << 42, size=count, dtype=np.uint64)
+    signs = (rng.integers(0, 2, size=(count, 2), dtype=np.uint64) << np.uint64(63))
+    if halves:
+        factor = rng.integers(0, 128, size=count, dtype=np.uint64) * 2 + 1
+        base_shift = 1
+    else:
+        factor = rng.integers(1, 256, size=count, dtype=np.uint64)
+        base_shift = 0
+    pairs = []
+    for i in range(count):
+        sig_y = (1 << 52) | (int(top[i]) << 10)
+        product = sig_y * int(factor[i])
+        shift = product.bit_length() - 53
+        sig_x = product >> shift
+        ex = int(ey[i]) + shift - base_shift
+        y_bits = ((int(ey[i]) + 1023) << 52) | (sig_y & 0x000FFFFFFFFFFFFF) | int(signs[i, 1])
+        x_bits = ((ex + 1023) << 52) | (sig_x & 0x000FFFFFFFFFFFFF) | int(signs[i, 0])
+        pairs.append((x_bits, y_bits))
+    return np.array(pairs, dtype=np.uint64)
+
+
+def fmod_remainder_borders64():
+    """Exponent edges, same-size pairs, neighbours and special magnitudes, both orders."""
+    pairs = []
+
+    def add(xbits, ybits):
+        pairs.append((int(xbits), int(ybits)))
+
+    fields = [1, 2, 3, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029,
+              1075, 1800, 2046]
+    fractions = [0x0000000000000, 0x8000000000000, 0xFFFFFFFFFFFFF]
+    magnitudes = [(field << 52) | fraction for field in fields for fraction in fractions]
+    neutral = [0x3FF0000000000000, 0x3FF8000000000000, 0x4000000000000000,
+               0x3FE0000000000000, F64_MAX, 0x0000000000000001, 0x0010000000000000,
+               0x400921FB54442D18]
+    sign = 0x8000000000000000
+    for magnitude in magnitudes:
+        for other in neutral:
+            for sx in (0, sign):
+                for sy in (0, sign):
+                    add(magnitude | sx, other | sy)
+                    add(other | sx, magnitude | sy)
+    edges = [0x3FF0000000000000, 0x3FF8000000000000, 0x4000000000000000,
+             0x3FE0000000000000, 0x0000000000000001, 0x0010000000000000,
+             0x3FEFFFFFFFFFFFFF, 0x3FF0000000000001, F64_MAX]
+    for base in edges:
+        neighbours = [base - 1, base, base + 1] if base > 0x0010000000000000 else [base, base + 1]
+        for neighbour in neighbours:
+            if neighbour <= 0 or neighbour >= 0x7FF0000000000000:
+                continue
+            for sx in (0, sign):
+                for sy in (0, sign):
+                    add(base | sx, neighbour | sy)
+                    add(neighbour | sx, base | sy)
+    return np.array(pairs, dtype=np.uint64)
+
+
+def _band_pair_bits64(rng):
+    """Pairs whose larger magnitude falls in each of the eight measurement buckets."""
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        if bucket == 0:
+            chunks.append(_field_pair_bits64(rng, per_bucket, (0, 1022), (0, 1022)))
+        elif bucket == 7:
+            chunks.append(_field_pair_bits64(rng, per_bucket, (1029, 2046), (0, 2046)))
+        else:
+            top = 1022 + bucket
+            pairs = _field_pair_bits64(rng, per_bucket, (top, top), (0, top))
+            chunks.append(pairs)
+            chunks.append(np.stack([pairs[:, 1], pairs[:, 0]], axis=1))
+    return np.concatenate(chunks, axis=0).astype(np.uint64)
+
+
+def fmod_remainder_sample64(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Shared by fp64 fmod and remainder: exact multiples, half ties, every bucket, subnormals."""
+    rng = np.random.default_rng(seed)
+    uniform = _field_pair_bits64(rng, uniform_dense, (1, 2046), (1, 2046))
+    exp_fields = rng.integers(1, 2047, size=uniform_wide, dtype=np.uint64)
+    frac_x = rng.integers(0, 1 << 52, size=uniform_wide, dtype=np.uint64)
+    frac_y = rng.integers(0, 1 << 52, size=uniform_wide, dtype=np.uint64)
+    sign_x = rng.integers(0, 2, size=uniform_wide, dtype=np.uint64) << np.uint64(63)
+    sign_y = rng.integers(0, 2, size=uniform_wide, dtype=np.uint64) << np.uint64(63)
+    close = np.stack([(exp_fields << np.uint64(52)) | frac_x | sign_x,
+                      (exp_fields << np.uint64(52)) | frac_y | sign_y],
+                     axis=1).astype(np.uint64)
+    multiples = _multiple_pair_bits64(rng, 1200, halves=False)
+    halves = _multiple_pair_bits64(rng, 1200, halves=True)
+    bands = _band_pair_bits64(rng)
+    borders = fmod_remainder_borders64()
+    sub = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    sub_other = subnormal_bits64(subnormal_points, seed ^ 0x7A5B3C1D)
+    normal = _field_bits64(rng, subnormal_points, 1, 2046)
+    subnormal = np.concatenate([
+        np.stack([sub, normal], axis=1),
+        np.stack([normal, sub], axis=1),
+        np.stack([sub, sub_other], axis=1),
+        np.stack([sub, sub], axis=1),
+    ], axis=0).astype(np.uint64)
+    special = special_bits64()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint64)
+    return [
+        ('uniform', uniform),
+        ('close', close),
+        ('multiples', multiples),
+        ('halves', halves),
+        ('bands', bands),
+        ('borders', borders),
+        ('subnormal', subnormal),
+        ('specials', special_pairs),
+    ]
+
+
+def _fma_band_bits64(rng):
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        if bucket == 0:
+            columns = [_field_bits64(rng, per_bucket, 0, 1022) for _ in range(3)]
+        elif bucket == 7:
+            columns = [_field_bits64(rng, per_bucket, 1029, 2046),
+                       _field_bits64(rng, per_bucket, 0, 2046),
+                       _field_bits64(rng, per_bucket, 0, 1029)]
+        else:
+            top = 1022 + bucket
+            columns = [_field_bits64(rng, per_bucket, top, top),
+                       _field_bits64(rng, per_bucket, 0, top),
+                       _field_bits64(rng, per_bucket, 0, top)]
+        chunks.append(np.stack(columns, axis=1).astype(np.uint64))
+    return np.concatenate(chunks, axis=0).astype(np.uint64)
+
+
+def _fma_cancellation_bits64(rng, count):
+    """z is -(x*y rounded); the exact sum is the rounding residual of the product."""
+    x_bits = _field_bits64(rng, count, 963, 1083)
+    y_bits = _field_bits64(rng, count, 963, 1083)
+    triples = []
+    for i in range(count):
+        x = gr.bits_to_float64(int(x_bits[i]))
+        y = gr.bits_to_float64(int(y_bits[i]))
+        product = Fraction(x) * Fraction(y)
+        z_bits = _f64_bits_from_fraction(product) ^ 0x8000000000000000
+        triples.append((int(x_bits[i]), int(y_bits[i]), z_bits))
+    return np.array(triples, dtype=np.uint64)
+
+
+def fma_borders64():
+    triples = []
+    base = [0x0000000000000000, 0x8000000000000000, 0x3FF0000000000000,
+            0xBFF0000000000000, 0x4000000000000000, 0xC000000000000000,
+            0x3FE0000000000000, 0xBFE0000000000000, 0x3FF0000000000001,
+            0xBFF0000000000001, 0x0000000000000001, 0x8000000000000001,
+            0x0010000000000000, 0x8010000000000000, F64_MAX,
+            0x8000000000000000 | F64_MAX, 0x7FF0000000000000, 0xFFF0000000000000,
+            0x7FF8000000000001, 0xFFF123456789ABCD]
+    for x in base:
+        for y in (0x0000000000000000, 0x3FF0000000000000, 0x8000000000000000,
+                  0x4000000000000000):
+            for z in (0x0000000000000000, 0x8000000000000000, 0x3CA0000000000000,
+                      0xBCA0000000000000, 0x3FF0000000000000):
+                triples.append((x, y, z))
+                triples.append((y, x, z))
+    one = 0x3FF0000000000000
+    triples.append((one, one, 0x3CA0000000000000))  # 1 + 2^-53, tie to even
+    triples.append((one, one, gr.float64_to_bits(3.0 * 2.0 ** -53)))
+    triples.append((0x3FF0010000000000, 0x3FF0020000000000, 0))  # product significand tie
+    triples.append((0x3FF0010000000000, 0x3FF0020000000000, 0x3CA0000000000000))
+    triples.append((0x3FF0008000000000, 0x3FF0040000000000, 0))
+    triples.append((F64_MAX, 0x3FF0000000000000, 0x8000000000000000 | F64_MAX))
+    triples.append((F64_MAX, 0x4000000000000000, 0xFFF0000000000000))
+    triples.append((0x8000000000000000 | F64_MAX, 0x3FF0000000000000, F64_MAX))
+    return np.array(triples, dtype=np.uint64)
+
+
+def fma_sample64(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    uniform = np.stack([_field_bits64(rng, uniform_dense, 976, 1070) for _ in range(3)],
+                       axis=1).astype(np.uint64)
+    wide = np.stack([_field_bits64(rng, uniform_wide, 1, 2046) for _ in range(3)],
+                    axis=1).astype(np.uint64)
+    cancellation = _fma_cancellation_bits64(rng, 1200)
+    bands = _fma_band_bits64(rng)
+    borders = fma_borders64()
+    sub = subnormal_bits64(subnormal_points, seed ^ 0x51ED270B)
+    sub2 = subnormal_bits64(subnormal_points, seed ^ 0x7A5B3C1D)
+    normal = _field_bits64(rng, subnormal_points, 1, 2046)
+    normal2 = _field_bits64(rng, subnormal_points, 1, 2046)
+    subnormal = np.concatenate([
+        np.stack([sub, normal, normal2], axis=1),
+        np.stack([normal, sub, normal2], axis=1),
+        np.stack([normal, normal2, sub], axis=1),
+        np.stack([sub, sub2, normal], axis=1),
+        np.stack([sub, sub2, sub], axis=1),
+    ], axis=0).astype(np.uint64)
+    special = special_bits64()
+    special_triples = np.array(
+        [(int(special[i]), int(special[j]), int(special[k]))
+         for i in range(special.size) for j in range(special.size)
+         for k in range(special.size)], dtype=np.uint64)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('cancellation', cancellation),
+        ('bands', bands),
+        ('borders', borders),
+        ('subnormal', subnormal),
+        ('specials', special_triples),
+    ]
+
+
 def _f32_bits_of(value):
     return int(np.float32(value).view(np.uint32))
 
@@ -3386,6 +3732,10 @@ FP64_FUNCTIONS = {
     'llround': (ref_llround64, llround64_sample, 1, 1, F64_DPS, llround_special_bits64),
     'min': (ref_min64, minmax64_sample, 2, 1, F64_DPS, minmax_special_bits64),
     'max': (ref_max64, minmax64_sample, 2, 1, F64_DPS, minmax_special_bits64),
+    'fma': (ref_fma64, fma_sample64, 3, 1, F64_DPS, fma_special_bits64),
+    'fmod': (ref_fmod64, fmod_remainder_sample64, 2, 1, F64_DPS, modulo_special_bits64),
+    'remainder': (ref_remainder64, fmod_remainder_sample64, 2, 1, F64_DPS,
+                  modulo_special_bits64),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any
@@ -3438,6 +3788,12 @@ EXACT_REFERENCE_NOTES64 = {
            'operand, both NaN the first argument bits, min(+-0) = -0',
     'max': 'exact bit-level fmax selection on the binary64 patterns: one NaN yields the other '
            'operand, both NaN the first argument bits, max(+-0) = +0',
+    'fma': 'exact fractions.Fraction arithmetic from the binary64 inputs, direct '
+           'round-to-nearest-even to binary64',
+    'fmod': 'exact fractions.Fraction arithmetic from the binary64 inputs, direct '
+            'round-to-nearest-even to binary64',
+    'remainder': 'exact fractions.Fraction arithmetic from the binary64 inputs, nearest-even '
+                 'integer quotient, direct round-to-nearest-even to binary64',
 }
 
 
