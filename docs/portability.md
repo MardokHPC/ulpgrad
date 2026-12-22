@@ -284,9 +284,10 @@ Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries 37 after the functor
-  specializations added for M14 L1, L2 and L3 (35 wired functors plus 2 ADL probes), and the
-  current CPU/CUDA run answers 8/8 on all 37. `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
+  of this run there were four counters; the example now carries 76 (37 float after the functor
+  specializations added for M14 L1, L2 and L3 — 35 wired functors plus 2 ADL probes — and 39
+  fp64 from the double adapter), and the current CPU/CUDA run answers 8/8 on all 76.
+  `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
   answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
   across the three. Wall under 0.01 s.
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target

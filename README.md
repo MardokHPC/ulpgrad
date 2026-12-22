@@ -335,8 +335,8 @@ inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-lev
 functions and `fma`, `fmod`, `remainder`), with their own headers under
 `include/ulpgrad/fp64/`, golden files in `data/reference64/` (629,193 points, schema 4 with
 typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`. No
-`float32` header includes it; there is no `expm1`, no `log1p`, no vectors, no `half` and no
-alpaka adapter for the line.
+`float32` header includes it; there is no `expm1`, no `log1p`, no vectors, no `half`. The opt-in
+double adapter for alpaka is `include/ulpgrad/alpaka/math_impl_fp64.h`, below.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
 `include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 39 of alpaka's 41 functors
@@ -345,9 +345,14 @@ for `float` — `Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, `
 `Pow`, `Fmod`, `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`,
 `Floor`, `Trunc`, `Round`, `Lround`, `Llround`, `Min`, `Max` — covering 39 of `ulpgrad`'s 47
 float32 functions. The other eight (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`, `silu`, `gelu_tanh`, `hypot`) have
-no `alpaka::math` counterpart and are called directly. It is off by default
+no `alpaka::math` counterpart and are called directly.
+`include/ulpgrad/alpaka/math_impl_fp64.h` is the double half, a separate header so `math_impl.h`
+stays the float one: the same 39 functors specialized for `double` on the same `MathImpl` tag, each
+dispatching to `ulpgrad::fp64::*`, covering all 39 fp64 functions (nothing of the line is left out;
+`Arg` and `Conj` remain the two alpaka functors with no counterpart). It is off by default
 (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
-C++17, CMake 3.18 and free of alpaka headers. The example runs on CPU and CUDA backends in
+C++17, CMake 3.18 and free of alpaka headers. The example wires 37 float counters (35 functors plus
+2 ADL probes) and 39 fp64 counters and runs on CPU and CUDA backends in
 WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
 [`docs/alpaka.md`](docs/alpaka.md).
 
@@ -378,7 +383,7 @@ instruction-issue case.
   the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the
   inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
   functions and `fma`, `fmod`, `remainder`), with
-  no `expm1`, no `log1p`, no vectors, no `half`, and no alpaka adapter. `erfc` is
+  no `expm1`, no `log1p`, no vectors, no `half`; the double alpaka adapter is opt-in as well. `erfc` is
   3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;

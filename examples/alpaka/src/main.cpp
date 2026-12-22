@@ -12,9 +12,16 @@
 // runs an ADL probe: a class-typed argument whose exp/log live in its own
 // namespace. That is the one customization alpaka::math offers through the
 // functor, and it is why a float argument cannot be redirected there.
+//
+// The double half comes from include/ulpgrad/alpaka/math_impl_fp64.h and wires
+// all 39 fp64 specializations, each against ulpgrad::fp64::*: 37 float counters
+// plus 39 fp64 counters.
 
 #include <alpaka/alpaka.hpp>
 #include <ulpgrad/alpaka/math_impl.h>
+// The fp64 adapter header pulls every fp64 header it dispatches to, so the
+// direct ulpgrad::fp64::* calls below need no separate include.
+#include <ulpgrad/alpaka/math_impl_fp64.h>
 #include <ulpgrad/fma.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/inverse_hyperbolic.h>
@@ -99,9 +106,55 @@ constexpr std::uint64_t kLlroundOpAgrees = 1ull << 34;
 constexpr std::uint64_t kMinOpAgrees = 1ull << 35;
 constexpr std::uint64_t kMaxOpAgrees = 1ull << 36;
 
+// The 39 fp64 flags live in a second word, same order as the fp64 functions.
+constexpr std::uint64_t kFp64ExpOpAgrees = 1ull << 0;
+constexpr std::uint64_t kFp64LogOpAgrees = 1ull << 1;
+constexpr std::uint64_t kFp64Log2OpAgrees = 1ull << 2;
+constexpr std::uint64_t kFp64RsqrtOpAgrees = 1ull << 3;
+constexpr std::uint64_t kFp64TanhOpAgrees = 1ull << 4;
+constexpr std::uint64_t kFp64ErfOpAgrees = 1ull << 5;
+constexpr std::uint64_t kFp64SinOpAgrees = 1ull << 6;
+constexpr std::uint64_t kFp64CosOpAgrees = 1ull << 7;
+constexpr std::uint64_t kFp64SinCosOpAgrees = 1ull << 8;
+constexpr std::uint64_t kFp64Atan2OpAgrees = 1ull << 9;
+constexpr std::uint64_t kFp64AsinOpAgrees = 1ull << 10;
+constexpr std::uint64_t kFp64AcosOpAgrees = 1ull << 11;
+constexpr std::uint64_t kFp64PowOpAgrees = 1ull << 12;
+constexpr std::uint64_t kFp64SqrtOpAgrees = 1ull << 13;
+constexpr std::uint64_t kFp64CbrtOpAgrees = 1ull << 14;
+constexpr std::uint64_t kFp64TanOpAgrees = 1ull << 15;
+constexpr std::uint64_t kFp64AtanOpAgrees = 1ull << 16;
+constexpr std::uint64_t kFp64SinhOpAgrees = 1ull << 17;
+constexpr std::uint64_t kFp64CoshOpAgrees = 1ull << 18;
+constexpr std::uint64_t kFp64AsinhOpAgrees = 1ull << 19;
+constexpr std::uint64_t kFp64AcoshOpAgrees = 1ull << 20;
+constexpr std::uint64_t kFp64AtanhOpAgrees = 1ull << 21;
+constexpr std::uint64_t kFp64Log10OpAgrees = 1ull << 22;
+constexpr std::uint64_t kFp64FmodOpAgrees = 1ull << 23;
+constexpr std::uint64_t kFp64RemainderOpAgrees = 1ull << 24;
+constexpr std::uint64_t kFp64FmaOpAgrees = 1ull << 25;
+constexpr std::uint64_t kFp64AbsOpAgrees = 1ull << 26;
+constexpr std::uint64_t kFp64CopysignOpAgrees = 1ull << 27;
+constexpr std::uint64_t kFp64IsnanOpAgrees = 1ull << 28;
+constexpr std::uint64_t kFp64IsinfOpAgrees = 1ull << 29;
+constexpr std::uint64_t kFp64IsfiniteOpAgrees = 1ull << 30;
+constexpr std::uint64_t kFp64CeilOpAgrees = 1ull << 31;
+constexpr std::uint64_t kFp64FloorOpAgrees = 1ull << 32;
+constexpr std::uint64_t kFp64TruncOpAgrees = 1ull << 33;
+constexpr std::uint64_t kFp64RoundOpAgrees = 1ull << 34;
+constexpr std::uint64_t kFp64LroundOpAgrees = 1ull << 35;
+constexpr std::uint64_t kFp64LlroundOpAgrees = 1ull << 36;
+constexpr std::uint64_t kFp64MinOpAgrees = 1ull << 37;
+constexpr std::uint64_t kFp64MaxOpAgrees = 1ull << 38;
+
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
 ULPGRAD_HD inline auto same_value(float a, float b) -> bool
+{
+    return a == b || (a != a && b != b);
+}
+
+ULPGRAD_HD inline auto same_value(double a, double b) -> bool
 {
     return a == b || (a != a && b != b);
 }
@@ -287,6 +340,194 @@ struct ProbeKernel
     }
 };
 
+// The fp64 half: all 39 double specializations against ulpgrad::fp64::*, in a
+// kernel of its own so neither translation lives inside the other's frame.
+struct Fp64ProbeKernel
+{
+    template<typename T_Acc>
+    ALPAKA_FN_ACC void operator()(
+        T_Acc const& acc,
+        alpaka::concepts::IDataSource auto const& inDouble,
+        alpaka::concepts::IDataSource auto const& otherDouble,
+        alpaka::concepts::IMdSpan auto flags64,
+        std::uint32_t size) const
+    {
+        auto const mathImpl = ulpgrad::alpaka::mathImpl;
+        for(auto [i] :
+            alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::threadsInGrid, alpaka::IdxRange{size}))
+        {
+            double const xd = inDouble[i];
+            double const yd = otherDouble[i];
+            std::uint64_t g = 0u;
+            if(same_value(
+                   alpaka::math::internal::Exp::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::exp(xd)))
+                g |= kFp64ExpOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::log(xd)))
+                g |= kFp64LogOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log2::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::log2(xd)))
+                g |= kFp64Log2OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Rsqrt::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::rsqrt(xd)))
+                g |= kFp64RsqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tanh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::tanh(xd)))
+                g |= kFp64TanhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Erf::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::erf(xd)))
+                g |= kFp64ErfOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sin::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::sin(xd)))
+                g |= kFp64SinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cos::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::cos(xd)))
+                g |= kFp64CosOpAgrees;
+            double directSin64 = 0.0;
+            double directCos64 = 0.0;
+            ulpgrad::fp64::sincos(xd, &directSin64, &directCos64);
+            double opSin64 = 0.0;
+            double opCos64 = 0.0;
+            alpaka::math::internal::SinCos::Op<ulpgrad::alpaka::MathImpl, double>{}(
+                mathImpl, xd, opSin64, opCos64);
+            if(same_value(opSin64, directSin64) && same_value(opCos64, directCos64))
+                g |= kFp64SinCosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atan2::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, yd, xd),
+                   ulpgrad::fp64::atan2(yd, xd)))
+                g |= kFp64Atan2OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asin::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::asin(xd)))
+                g |= kFp64AsinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acos::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::acos(xd)))
+                g |= kFp64AcosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Pow::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::pow(xd, yd)))
+                g |= kFp64PowOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sqrt::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::sqrt(xd)))
+                g |= kFp64SqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cbrt::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::cbrt(xd)))
+                g |= kFp64CbrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tan::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::tan(xd)))
+                g |= kFp64TanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atan::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::atan(xd)))
+                g |= kFp64AtanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sinh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::sinh(xd)))
+                g |= kFp64SinhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cosh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::cosh(xd)))
+                g |= kFp64CoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asinh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::asinh(xd)))
+                g |= kFp64AsinhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acosh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::acosh(xd)))
+                g |= kFp64AcoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atanh::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::atanh(xd)))
+                g |= kFp64AtanhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log10::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::log10(xd)))
+                g |= kFp64Log10OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Fmod::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::fmod(xd, yd)))
+                g |= kFp64FmodOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Remainder::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::remainder(xd, yd)))
+                g |= kFp64RemainderOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Fma::Op<ulpgrad::alpaka::MathImpl, double, double, double>{}(
+                       mathImpl, xd, yd, yd),
+                   ulpgrad::fp64::fma(xd, yd, yd)))
+                g |= kFp64FmaOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Abs::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::abs(xd)))
+                g |= kFp64AbsOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Copysign::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::copysign(xd, yd)))
+                g |= kFp64CopysignOpAgrees;
+            if(alpaka::math::internal::Isnan::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd) ==
+               ulpgrad::fp64::isnan(xd))
+                g |= kFp64IsnanOpAgrees;
+            if(alpaka::math::internal::Isinf::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd) ==
+               ulpgrad::fp64::isinf(xd))
+                g |= kFp64IsinfOpAgrees;
+            if(alpaka::math::internal::Isfinite::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd) ==
+               ulpgrad::fp64::isfinite(xd))
+                g |= kFp64IsfiniteOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Ceil::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::ceil(xd)))
+                g |= kFp64CeilOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Floor::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::floor(xd)))
+                g |= kFp64FloorOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Trunc::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::trunc(xd)))
+                g |= kFp64TruncOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Round::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd),
+                   ulpgrad::fp64::round(xd)))
+                g |= kFp64RoundOpAgrees;
+            if(alpaka::math::internal::Lround::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd) ==
+               ulpgrad::fp64::lround(xd))
+                g |= kFp64LroundOpAgrees;
+            if(alpaka::math::internal::Llround::Op<ulpgrad::alpaka::MathImpl, double>{}(mathImpl, xd) ==
+               ulpgrad::fp64::llround(xd))
+                g |= kFp64LlroundOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Min::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::min(xd, yd)))
+                g |= kFp64MinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Max::Op<ulpgrad::alpaka::MathImpl, double, double>{}(
+                       mathImpl, xd, yd),
+                   ulpgrad::fp64::max(xd, yd)))
+                g |= kFp64MaxOpAgrees;
+            flags64[i] = g;
+        }
+    }
+};
+
 auto bits_of(float v) -> std::uint32_t
 {
     return std::bit_cast<std::uint32_t>(v);
@@ -346,14 +587,22 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto logUlpgradH = onHost::allocHostLike(inputH);
     auto logAlpakaH = onHost::allocHostLike(inputH);
     auto flagsH = onHost::allocHost<std::uint64_t>(kCount);
+    auto input64H = onHost::allocHost<double>(kCount);
+    auto other64H = onHost::allocHostLike(input64H);
+    auto flags64H = onHost::allocHost<std::uint64_t>(kCount);
 
     float const inputs[kCount] = {-3.0f, -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 2.0f, 10.0f};
     float const others[kCount] = {2.0f, -1.5f, 0.5f, 0.0f, 2.5f, 1.0f, 0.25f, -2.0f};
+    double const inputs64[kCount] = {-3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 10.0};
+    double const others64[kCount] = {2.0, -1.5, 0.5, 0.0, 2.5, 1.0, 0.25, -2.0};
     for(std::uint32_t i = 0; i < kCount; ++i)
     {
         inputH[i] = inputs[i];
         otherH[i] = others[i];
         flagsH[i] = 0u;
+        input64H[i] = inputs64[i];
+        other64H[i] = others64[i];
+        flags64H[i] = 0u;
     }
 
     auto inputD = onHost::allocLike(device, inputH);
@@ -363,9 +612,14 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto logUlpgradD = onHost::allocLike(device, inputH);
     auto logAlpakaD = onHost::allocLike(device, inputH);
     auto flagsD = onHost::allocLike(device, flagsH);
+    auto input64D = onHost::allocLike(device, input64H);
+    auto other64D = onHost::allocLike(device, input64H);
+    auto flags64D = onHost::allocLike(device, flags64H);
 
     onHost::memcpy(queue, inputD, inputH);
     onHost::memcpy(queue, otherD, otherH);
+    onHost::memcpy(queue, input64D, input64H);
+    onHost::memcpy(queue, other64D, other64H);
     // One thread per point: CpuSerial declares one thread per block, and eight
     // blocks keep the same shape on the GPU.
     auto const frameSpec = onHost::FrameSpec{kCount, 1u, computeExec};
@@ -380,11 +634,19 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         logAlpakaD,
         flagsD,
         kCount);
+    queue.enqueue(
+        frameSpec,
+        Fp64ProbeKernel{},
+        input64D,
+        other64D,
+        flags64D,
+        kCount);
     onHost::memcpy(queue, expUlpgradH, expUlpgradD);
     onHost::memcpy(queue, expAlpakaH, expAlpakaD);
     onHost::memcpy(queue, logUlpgradH, logUlpgradD);
     onHost::memcpy(queue, logAlpakaH, logAlpakaD);
     onHost::memcpy(queue, flagsH, flagsD);
+    onHost::memcpy(queue, flags64H, flags64D);
     onHost::wait(queue);
 
     std::printf(
@@ -455,6 +717,47 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kMinOpAgrees, "Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::min"},
         {kMaxOpAgrees, "Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::max"},
     };
+    Counter const countersFp64[] = {
+        {kFp64ExpOpAgrees, "fp64 Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::exp"},
+        {kFp64LogOpAgrees, "fp64 Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log"},
+        {kFp64Log2OpAgrees, "fp64 Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log2"},
+        {kFp64RsqrtOpAgrees, "fp64 Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::rsqrt"},
+        {kFp64TanhOpAgrees, "fp64 Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tanh"},
+        {kFp64ErfOpAgrees, "fp64 Erf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::erf"},
+        {kFp64SinOpAgrees, "fp64 Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sin"},
+        {kFp64CosOpAgrees, "fp64 Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cos"},
+        {kFp64SinCosOpAgrees, "fp64 SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sincos"},
+        {kFp64Atan2OpAgrees, "fp64 Atan2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan2"},
+        {kFp64AsinOpAgrees, "fp64 Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asin"},
+        {kFp64AcosOpAgrees, "fp64 Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acos"},
+        {kFp64PowOpAgrees, "fp64 Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::pow"},
+        {kFp64SqrtOpAgrees, "fp64 Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sqrt"},
+        {kFp64CbrtOpAgrees, "fp64 Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cbrt"},
+        {kFp64TanOpAgrees, "fp64 Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tan"},
+        {kFp64AtanOpAgrees, "fp64 Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan"},
+        {kFp64SinhOpAgrees, "fp64 Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sinh"},
+        {kFp64CoshOpAgrees, "fp64 Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cosh"},
+        {kFp64AsinhOpAgrees, "fp64 Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asinh"},
+        {kFp64AcoshOpAgrees, "fp64 Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acosh"},
+        {kFp64AtanhOpAgrees, "fp64 Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atanh"},
+        {kFp64Log10OpAgrees, "fp64 Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log10"},
+        {kFp64FmodOpAgrees, "fp64 Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fmod"},
+        {kFp64RemainderOpAgrees, "fp64 Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::remainder"},
+        {kFp64FmaOpAgrees, "fp64 Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fma"},
+        {kFp64AbsOpAgrees, "fp64 Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::abs"},
+        {kFp64CopysignOpAgrees, "fp64 Copysign::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::copysign"},
+        {kFp64IsnanOpAgrees, "fp64 Isnan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isnan"},
+        {kFp64IsinfOpAgrees, "fp64 Isinf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isinf"},
+        {kFp64IsfiniteOpAgrees, "fp64 Isfinite::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isfinite"},
+        {kFp64CeilOpAgrees, "fp64 Ceil::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::ceil"},
+        {kFp64FloorOpAgrees, "fp64 Floor::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::floor"},
+        {kFp64TruncOpAgrees, "fp64 Trunc::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::trunc"},
+        {kFp64RoundOpAgrees, "fp64 Round::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::round"},
+        {kFp64LroundOpAgrees, "fp64 Lround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::lround"},
+        {kFp64LlroundOpAgrees, "fp64 Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::llround"},
+        {kFp64MinOpAgrees, "fp64 Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::min"},
+        {kFp64MaxOpAgrees, "fp64 Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::max"},
+    };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;
     for(auto const& counter : counters)
@@ -462,6 +765,15 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         std::uint32_t count = 0u;
         for(std::uint32_t i = 0; i < kCount; ++i)
             count += (flagsH[i] & counter.flag) ? 1u : 0u;
+        std::printf("  %s : %u/%u\n", counter.label, count, kCount);
+        allAgree = allAgree && count == kCount;
+    }
+    std::printf("\nfp64 wiring on the device, %u points\n", kCount);
+    for(auto const& counter : countersFp64)
+    {
+        std::uint32_t count = 0u;
+        for(std::uint32_t i = 0; i < kCount; ++i)
+            count += (flags64H[i] & counter.flag) ? 1u : 0u;
         std::printf("  %s : %u/%u\n", counter.label, count, kCount);
         allAgree = allAgree && count == kCount;
     }
