@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.9.0] - 2026-12-22
+
+- The opt-in `float64` line grows from two functions (`exp`, `log`) to thirty-nine, all under
+  `include/ulpgrad/fp64/` with their own golden files, measurement and generated table
+  (`include/ulpgrad/fp64/tables64.h`): `log2`, `log10`, `sqrt`, `rsqrt`, `cbrt`, `sin`, `cos`,
+  `sincos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`,
+  `atanh`, `erf`, `pow`, the thirteen bit-level service functions (`abs`, `copysign`, `isnan`,
+  `isinf`, `isfinite`, `ceil`, `floor`, `trunc`, `round`, `lround`, `llround`, `min`, `max`) and
+  the exact arithmetic functions `fma`, `fmod`, `remainder`. `sqrt`, `abs`, `copysign`, `ceil`,
+  `floor`, `trunc`, `round`, `min`, `max`, `fma`, `fmod` and `remainder` measure 0 ULP;
+  `isnan`, `isinf`, `isfinite`, `lround` and `llround` are exact comparisons with 0 mismatches;
+  `exp`, `log`, `log2`, `log10`, `rsqrt`, `cbrt`, `sin`, `cos`, both `sincos` outputs, `atan`,
+  `acos`, `cosh`, `erf` and `pow` 1 ULP; `atan2`, `asin`, `sinh`, `tanh`, `asinh`, `acosh` and
+  `atanh` 2 ULP; `tan` 3 ULP. Totals: 39 functions / 40 records (two `sincos` outputs), 39 golden
+  files, 629,193 golden points (schema 4 with typed outputs, mpmath at 70 digits, 400 for the
+  trig files), 642,675 bound comparisons; the `float32` line is unchanged at 47 functions, 47
+  golden files, 465,163 golden points and 474,691 bound comparisons.
+- The fp64 measurement carries the schema and the checks of the float32 one: `output_type` per
+  record, `ExactBound` rows for the `bool` and `int64` results, a `measure_bounds_fp64` tool and
+  its GCC twin folded by `tools/gen_table.py`, `tests/test_fp64_table_freshness.cpp` comparing
+  header and JSONs, and a generated table with one row per `|x|` bucket. The device check
+  `tests/device/fp64_smoke.cu` covers the 39 functions on the 629,193 points: 16,605,393 parity
+  comparisons host against device with 0 mismatch, and 642,675 bound comparisons (543,666 by ULP
+  or bit for bit — 528,228 by ULP and 15,438 bit for bit — plus 99,009 exact), bit-identical on
+  host and device; `-ftz=true` remains a float32 property and the fp64 check has no FTZ mode.
+- The fp64 line has its own generator side: `experiments/m10_fp64/generate_coefficients64.py`
+  fits the polynomials at 60 digits, splits the constants at 450 (four-word `pi/2`, 38 limbs of
+  `2/pi`, hi+lo pairs of the log-series and trig constants), bisects the overflow and underflow
+  thresholds and the saturation edges, and emulates the headers operation by operation
+  (`--simulate`); `gen_golden.py --precision float64` writes the 39 files with the float32 driver
+  and leaves the 47 float32 files byte-identical.
+- The opt-in alpaka 3 adapter gains a double half: `include/ulpgrad/alpaka/math_impl_fp64.h`, a
+  separate header so `math_impl.h` stays float-only, specializes the same 39 functors for
+  `double` on the shared `ulpgrad::alpaka::MathImpl` tag, each dispatching to `ulpgrad::fp64::*`:
+  all 39 fp64 functions, nothing left out. The functor templates of alpaka at the pin have no
+  explicit `double` specialization, so the two sets coexist. `examples/alpaka/` gains a second
+  kernel wiring all 39 double specializations: 76 wiring counters (37 float, 39 fp64) pass 8/8 on
+  the CPU and CUDA backends in WSL2. `docs/alpaka.md`, `docs/fp64.md`, `examples/alpaka/README.md`
+  and the README describe the double adapter and what stays out.
+- Tests and docs: the fp64 line brings eighteen host suites (`test_fp64_bits`, `test_fp64_exp`,
+  `test_fp64_log`, `test_fp64_sign`, `test_fp64_predicates`, `test_fp64_rounding`,
+  `test_fp64_minmax`, `test_fp64_special_cases`, `test_fp64_fma`, `test_fp64_remainder`,
+  `test_fp64_roots`, `test_fp64_log_scaled`, `test_fp64_trig`, `test_fp64_inverse_trig`,
+  `test_fp64_hyperbolic`, `test_fp64_erf`, `test_fp64_pow` and `test_fp64_table_freshness`),
+  bringing the host tree to 43 suites / 418 cases; `docs/fp64.md` records the method, limits and
+  post-mortems of the line, and `docs/error-tables.md` its generated tables. No `float32`
+  function, bound or golden file changed.
+
 ## [0.8.0] - 2026-12-20
 
 - The `float32` API grows from thirty-four functions to forty-seven with thirteen service
