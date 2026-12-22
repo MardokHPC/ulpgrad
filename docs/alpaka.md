@@ -2,9 +2,13 @@
 
 `include/ulpgrad/alpaka/math_impl.h` lets a kernel that runs under
 [alpaka](https://github.com/alpaka-group/alpaka) call ulpgrad's `float` functions without changing
-alpaka and without changing ulpgrad's core. `examples/alpaka/` is the proof: a kernel that computes
-`exp` and `log` twice, prints the bit pattern of both answers and checks 35 of the functor
-specializations against the direct calls through 37 wiring counters (35 functors plus 2 ADL probes).
+alpaka and without changing ulpgrad's core. `include/ulpgrad/alpaka/math_impl_fp64.h` does the same
+for the thirty-nine `double` functions of the fp64 line: a separate header, so `math_impl.h` stays
+the float one, and it includes it for the shared `MathImpl` tag. `examples/alpaka/` is the proof: a
+kernel that computes `exp` and `log` twice, prints the bit pattern of both answers, checks 35 of the
+float functor specializations against the direct calls through 37 wiring counters (35 functors plus
+2 ADL probes), and checks all 39 fp64 specializations against `ulpgrad::fp64::*` through 39 more
+counters in a second kernel.
 
 The adapter is opt-in. Nothing under `include/ulpgrad/` outside `include/ulpgrad/alpaka/` includes
 alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
@@ -29,11 +33,12 @@ measured against this one.
 
 | Piece | State |
 |---|---|
-| `include/ulpgrad/alpaka/math_impl.h` | compiles and dispatches to ulpgrad, on the host and in device code |
+| `include/ulpgrad/alpaka/math_impl.h` | compiles and dispatches the 39 `float` functors to ulpgrad, on the host and in device code |
+| `include/ulpgrad/alpaka/math_impl_fp64.h` | compiles and dispatches the 39 `double` functors to `ulpgrad::fp64`, on the host and in device code |
 | `examples/alpaka/` | compiles and runs, CPU backend and CUDA backend, on WSL2 |
-| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 37 wiring checks |
+| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 76 wiring checks (37 float, 39 fp64) |
 | CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
-| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 37 wiring checks |
+| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 76 wiring checks (37 float, 39 fp64) |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
 The adapter is header-only, so `find_package(ulpgrad)` installs it whether or not alpaka is present; a
@@ -111,7 +116,11 @@ covers 39 of alpaka's 41 functors.
    `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`, `Floor`, `Trunc`,
    `Round`, `Lround`, `Llround`, `Min`, `Max`) all dispatch to ulpgrad,
    and any other argument type falls through to alpaka's primary template instead of narrowing to
-   `float`.
+   `float`. The 39 `double` specializations of `math_impl_fp64.h` — the same functor list, each
+   dispatching to its `ulpgrad::fp64::` function — are keyed on the same `MathImpl` tag: alpaka's
+   `math.hpp` at the pin declares every functor as a primary template over `T_MathImpl` and the
+   argument types and carries no explicit `float` or `double` specialization of its own, so the two
+   sets coexist and a consumer includes one header or both.
 3. The two answers are different, and the example prints both bit patterns and the ULP distance so
    the difference is visible instead of argued.
 4. **ulpgrad returns the same bits on the CPU and on the GPU**, which is the property the library
@@ -183,6 +192,47 @@ wiring on the device, 8 points
   Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::llround : 8/8
   Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::min : 8/8
   Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::max : 8/8
+
+fp64 wiring on the device, 8 points
+  fp64 Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::exp : 8/8
+  fp64 Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log : 8/8
+  fp64 Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log2 : 8/8
+  fp64 Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::rsqrt : 8/8
+  fp64 Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tanh : 8/8
+  fp64 Erf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::erf : 8/8
+  fp64 Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sin : 8/8
+  fp64 Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cos : 8/8
+  fp64 SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sincos : 8/8
+  fp64 Atan2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan2 : 8/8
+  fp64 Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asin : 8/8
+  fp64 Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acos : 8/8
+  fp64 Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::pow : 8/8
+  fp64 Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sqrt : 8/8
+  fp64 Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cbrt : 8/8
+  fp64 Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tan : 8/8
+  fp64 Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan : 8/8
+  fp64 Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sinh : 8/8
+  fp64 Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cosh : 8/8
+  fp64 Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asinh : 8/8
+  fp64 Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acosh : 8/8
+  fp64 Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atanh : 8/8
+  fp64 Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log10 : 8/8
+  fp64 Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fmod : 8/8
+  fp64 Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::remainder : 8/8
+  fp64 Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fma : 8/8
+  fp64 Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::abs : 8/8
+  fp64 Copysign::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::copysign : 8/8
+  fp64 Isnan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isnan : 8/8
+  fp64 Isinf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isinf : 8/8
+  fp64 Isfinite::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isfinite : 8/8
+  fp64 Ceil::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::ceil : 8/8
+  fp64 Floor::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::floor : 8/8
+  fp64 Trunc::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::trunc : 8/8
+  fp64 Round::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::round : 8/8
+  fp64 Lround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::lround : 8/8
+  fp64 Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::llround : 8/8
+  fp64 Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::min : 8/8
+  fp64 Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::max : 8/8
 ```
 
 CUDA build, the same executable, second backend — `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`:
@@ -248,6 +298,47 @@ wiring on the device, 8 points
   Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::llround : 8/8
   Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::min : 8/8
   Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::max : 8/8
+
+fp64 wiring on the device, 8 points
+  fp64 Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::exp : 8/8
+  fp64 Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log : 8/8
+  fp64 Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log2 : 8/8
+  fp64 Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::rsqrt : 8/8
+  fp64 Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tanh : 8/8
+  fp64 Erf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::erf : 8/8
+  fp64 Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sin : 8/8
+  fp64 Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cos : 8/8
+  fp64 SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sincos : 8/8
+  fp64 Atan2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan2 : 8/8
+  fp64 Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asin : 8/8
+  fp64 Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acos : 8/8
+  fp64 Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::pow : 8/8
+  fp64 Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sqrt : 8/8
+  fp64 Cbrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cbrt : 8/8
+  fp64 Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tan : 8/8
+  fp64 Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan : 8/8
+  fp64 Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sinh : 8/8
+  fp64 Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cosh : 8/8
+  fp64 Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asinh : 8/8
+  fp64 Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acosh : 8/8
+  fp64 Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atanh : 8/8
+  fp64 Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log10 : 8/8
+  fp64 Fmod::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fmod : 8/8
+  fp64 Remainder::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::remainder : 8/8
+  fp64 Fma::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::fma : 8/8
+  fp64 Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::abs : 8/8
+  fp64 Copysign::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::copysign : 8/8
+  fp64 Isnan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isnan : 8/8
+  fp64 Isinf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isinf : 8/8
+  fp64 Isfinite::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::isfinite : 8/8
+  fp64 Ceil::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::ceil : 8/8
+  fp64 Floor::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::floor : 8/8
+  fp64 Trunc::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::trunc : 8/8
+  fp64 Round::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::round : 8/8
+  fp64 Lround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::lround : 8/8
+  fp64 Llround::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::llround : 8/8
+  fp64 Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::min : 8/8
+  fp64 Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::max : 8/8
 ```
 
 What the four tables say, read row by row and not summed:
@@ -266,15 +357,19 @@ What the four tables say, read row by row and not summed:
   `::logf` returns `0x7fffffff`. All three are NaN; the dULP column prints `-` because a payload is not
   a distance. This is why the wiring counters compare NaN-aware values and not bits.
 
-The thirty-seven counters at the bottom are computed **inside the kernel** and written to a buffer, so
-they prove the adapter where the code runs, not on the host: the 35 wired functor specializations —
-`Exp`, `Log`, `Sin`, `Cos`, `SinCos` (both outputs), `Atan2`, `Asin`, `Acos`, `Pow`, `Sqrt`, `Cbrt`,
-`Tan`, `Atan`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Log10`, `Fmod`, `Remainder`, `Fma`,
-`Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`, `Floor`, `Trunc`, `Round`, `Lround`,
-`Llround`, `Min` and `Max` — return what the direct call returns, and the
-two ADL probes on `probe::TaggedFloat` go through `alpaka::math` and land in the same place. The
-remaining four adapter functors (`Log2`, `Rsqrt`, `Tanh`, `Erf`) are specializations in the header
-with no wiring counter here.
+The 76 counters at the bottom are computed **inside the kernels** and written to a buffer, so
+they prove the adapter where the code runs, not on the host. On the float side, the 35 wired functor
+specializations — `Exp`, `Log`, `Sin`, `Cos`, `SinCos` (both outputs), `Atan2`, `Asin`, `Acos`, `Pow`,
+`Sqrt`, `Cbrt`, `Tan`, `Atan`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Log10`, `Fmod`,
+`Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`, `Floor`, `Trunc`,
+`Round`, `Lround`, `Llround`, `Min` and `Max` — return what the direct call returns, and the two ADL
+probes on `probe::TaggedFloat` go through `alpaka::math` and land in the same place; the remaining
+four float adapter functors (`Log2`, `Rsqrt`, `Tanh`, `Erf`) are specializations in the header with
+no wiring counter there. On the fp64 side, a second kernel wires **all 39** specializations of
+`math_impl_fp64.h` against `ulpgrad::fp64::*`: `SinCos` compares both outputs, the binary and ternary
+functors take the same `(x, y)` point as the float ones, and the predicates and `lround`/`llround`
+compare their `bool` and integer results directly. There is no ADL probe for `double`, for the same
+reason there is none that could redirect a `float`: a built-in type has no associated namespace.
 
 ## What it does not prove
 
@@ -283,7 +378,11 @@ with no wiring counter here.
 - **Not that the example builds on Windows.** It does not, for reasons that live in alpaka; see
   [Windows](#windows). The run above is WSL2.
 - **No ULP bound is claimed for `alpaka::math`.** The adapter gives a function that has one; alpaka's
-  own path has none.
+  own path has none. The double adapter adds no measurement of its own either: the fp64 bounds are
+  the ones in [`fp64.md`](fp64.md), measured by the fp64 suites and the device check.
+- **The double wiring is wiring.** The 39 fp64 counters show that each `Op<MathImpl, double>`
+  returns what the direct `ulpgrad::fp64::` call returns on the CPU and CUDA backends; host/device
+  parity of the fp64 functions themselves is the fp64 device check's job (`docs/fp64.md`).
 - **No HIP, no SYCL.** `MathImpl` is one type; a second backend is a second specialization set, and
   neither toolchain is installed on the machine this was written on.
 - **Not a speed claim.** No benchmark was run, and none of this makes `exp` faster than libdevice.
@@ -357,6 +456,16 @@ functors, and the 2 left over are the two complex ones (`Arg`, `Conj`). Each
 specialization claims only `float`; `Atan2`, `Pow`, `Fmod`, `Remainder`, `Copysign`, `Min` and
 `Max` claim `(float, float)`, `Fma` claims `(float, float, float)`, and every other type falls
 through to alpaka's primary template.
+
+`math_impl_fp64.h` claims the same 39 functors for `double`, and nothing is left out: the fp64 line
+has exactly those 39 functions, every one of them with an alpaka functor, so the double adapter
+covers the whole line. `Arg` and `Conj` stay out for the same reason as on the float side, and
+`expm1`, `log1p` and `erfc` do not exist in the fp64 line to be covered. The specializations are
+`Op<MathImpl, double>`, `Op<MathImpl, double, double>` and `Op<MathImpl, double, double, double>`
+on the same `ulpgrad::alpaka::MathImpl` tag: the functor templates at the pin have no explicit
+`double` specialization anywhere, so nothing is being replaced, and `float` and `double` resolve to
+different specializations of the same primary template. No bound is added here: the fp64 numbers are
+the ones in [`fp64.md`](fp64.md).
 
 ## Dependencies and cost of the FetchContent
 

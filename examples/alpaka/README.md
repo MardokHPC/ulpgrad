@@ -10,6 +10,11 @@ specializations (`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, 
 wires 35 of them against the direct call through 37 wiring counters — including two ADL probes on a
 class-typed argument.
 
+`include/ulpgrad/alpaka/math_impl_fp64.h` is the opt-in double half, a separate header so
+`math_impl.h` stays the float one: the same 39 functors specialized for `double`, each dispatching
+to `ulpgrad::fp64::*`. A second kernel in the same example wires all 39 of them against the direct
+call through 39 more counters, so the run prints 76 wiring checks (37 float, 39 fp64).
+
 ```bat
 run.bat cpu     rem host-only build, no CUDA language
 run.bat cuda    rem the same binary compiled with the CUDA backend, then run on the GPU
