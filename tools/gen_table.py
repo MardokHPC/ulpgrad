@@ -17,7 +17,9 @@ holds only where we happened to run it.
 A measurement record is one (function, output) pair, because a bound is a claim
 about one number: `sincos` has two results and therefore two constants,
 `sincos_out0_max_ulp` and `sincos_out1_max_ulp`. A function with a single output
-keeps the unsuffixed name (`exp_max_ulp`). Schema 3 records declare
+keeps the unsuffixed name (`exp_max_ulp`). A record that carries a `component`
+(the complex results, `re`/`im`) is named `function_component`, so
+`complex_div_re_max_ulp` and `complex_div_im_max_ulp`. Schema 3 records declare
 `output_type`; `binary32`/`binary64` records carry ULP bounds, while `bool`/`int64`
 records are exact comparisons and emit `ExactBound` / `_max_mismatches` constants
 in the same table.
@@ -120,6 +122,7 @@ SUITES = [
     'tests/test_minmax.cpp',
     'tests/test_fma.cpp',
     'tests/test_gelu.cpp',
+    'tests/test_complex.cpp',
     'tests/test_special_cases.cpp',
     'tests/test_table_freshness.cpp',
 ]
@@ -178,6 +181,15 @@ def load(path, schema=SCHEMA, binary_type='binary32'):
         if not 0 <= record['output'] < record['outputs']:
             raise SystemExit('%s: %s declares output %r of %r'
                              % (path, record['name'], record['output'], record['outputs']))
+        if 'component' in record:
+            component = record['component']
+            if (not isinstance(component, str) or not component
+                    or any(ch.isspace() or ch == ',' for ch in component)):
+                raise SystemExit('%s: %s output %d has an invalid component %r'
+                                 % (path, record['name'], record['output'], component))
+            if record['outputs'] <= 1:
+                raise SystemExit('%s: %s output %d has a component but declares %r outputs'
+                                 % (path, record['name'], record['output'], record['outputs']))
         if is_exact(record):
             if 'mismatches' not in record:
                 raise SystemExit('%s: %s output %d has no mismatches'
@@ -192,6 +204,18 @@ def load(path, schema=SCHEMA, binary_type='binary32'):
             if bucket_key not in bucket:
                 raise SystemExit('%s: %s output %d bucket has no %s'
                                  % (path, record['name'], record['output'], bucket_key))
+    component_state = {}
+    for record in data['functions']:
+        name = record['name']
+        has = 'component' in record
+        state = component_state.setdefault(name, {'has': has, 'values': set()})
+        if state['has'] != has:
+            raise SystemExit('%s: %s mixes records with and without a component' % (path, name))
+        if has:
+            if record['component'] in state['values']:
+                raise SystemExit('%s: %s repeats component %r'
+                                 % (path, name, record['component']))
+            state['values'].add(record['component'])
     return data
 
 
@@ -213,7 +237,8 @@ def merge(base, other, other_path):
         if match is None:
             raise SystemExit('%s: %s output %d is missing' % (other_path, name, output))
         for key in ('points', 'measured_points', 'nan_inputs', 'nan_outputs',
-                    'nan_mismatches', 'reference', 'seed', 'arity', 'outputs', 'output_type'):
+                    'nan_mismatches', 'reference', 'seed', 'arity', 'outputs', 'output_type',
+                    'component'):
             if record.get(key) != match.get(key):
                 raise SystemExit('%s: %s output %d %s is %r, canonical says %r'
                                  % (other_path, name, output, key, match.get(key),
@@ -281,9 +306,12 @@ def groups_of(records):
 
 
 def base_name(record):
-    """The constant base for one output: `exp`, or `sincos_out1` for a second one."""
+    """The constant base for one output: `exp`, `sincos_out1`, or `complex_div_re`."""
     if record['outputs'] == 1:
         return record['name']
+    component = record.get('component')
+    if component:
+        return '%s_%s' % (record['name'], component)
     return '%s_out%d' % (record['name'], record['output'])
 
 
@@ -640,18 +668,22 @@ def emit_markdown(data, docs, path, fp64=None):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 '
-                 'digits (70 for the trig, inverse-trig, hypot and pow files: an angle near an axis, '
-                 'a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge '
-                 'exponent does not fit in 40), direct RNE; `fmod`, `remainder`, `fma`, `lround` '
-                 'and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, '
-                 'direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` '
-                 'and `round` use exact bit-level integer rounding on the float32 pattern, signed '
-                 'zero kept; `min` and `max` use exact bit-level `std::fmin`/`std::fmax` selection '
-                 'on the float32 pair (one NaN yields the other operand, both NaN the first '
-                 'argument bits, signed zeros pick -0 for min and +0 for max); `abs`, `copysign` '
-                 'and the three predicates use bit-level references on '
+                 'digits (70 for the trig, inverse-trig, hypot, pow and complex polar files: an '
+                 'angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm '
+                 'multiplied by a huge exponent does not fit in 40), direct RNE; `fmod`, '
+                 '`remainder`, `fma`, `lround` and `llround` use exact `fractions.Fraction` '
+                 'arithmetic from the float32 bits, direct RNE (the rounding pair halfway away from '
+                 'zero); `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding '
+                 'on the float32 pattern, signed zero kept; `min` and `max` use exact bit-level '
+                 '`std::fmin`/`std::fmax` selection on the float32 pair (one NaN yields the other '
+                 'operand, both NaN the first argument bits, signed zeros pick -0 for min and +0 '
+                 'for max); `abs`, `copysign` and the three predicates use bit-level references on '
                  'the float32 pattern (sign clear, magnitude of the first argument with the sign of '
-                 'the second, IEEE-754 exponent/fraction classification), no arithmetic |')
+                 'the second, IEEE-754 exponent/fraction classification), no arithmetic; the '
+                 'complex files use binary32 IEEE operations on exact `fractions.Fraction` values '
+                 'with direct RNE and hand-coded signed-zero/NaN rules, `hypot`/`atan2` at 70 '
+                 'digits for abs/arg, mpmath 70 digits for polar and the exact bit-level Smith '
+                 'formula (power-of-two prescaling) for division |')
     lines.append('| the runs being measured | `tools/measure_bounds.cpp`, this build |')
     lines.append('| measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |')
     lines.append('| declared numbers | `include/ulpgrad/tables.h`, this file |')
@@ -685,6 +717,8 @@ def emit_markdown(data, docs, path, fp64=None):
         for record in group:
             if record['outputs'] == 1:
                 heading = '## `%s`' % base_name(record)
+            elif record.get('component'):
+                heading = '## `%s`, %s' % (record['name'], record['component'])
             else:
                 heading = '## `%s`, output %d' % (record['name'], record['output'])
             lines.extend(record_lines(record, docs, heading))
@@ -896,6 +930,51 @@ def self_test():
                          'max ULP declared', 'An exact comparison'):
             if expected not in mixed_markdown:
                 failures.append('mixed error-tables.md has no %r' % expected)
+
+        # A component-named pair: complex results are _re / _im, never _out0 / _out1,
+        # and the markdown heading names the component.
+        complex_canonical = fake_measurement('compiler A', [3, 1], 1000)
+        for record, component in zip(complex_canonical['functions'], ('re', 'im')):
+            record.update(name='cpx', component=component)
+        complex_compare = copy.deepcopy(complex_canonical)
+        complex_compare['functions'][0]['max_ulp'] = 2
+        complex_compare['functions'][1]['max_ulp'] = 4
+        for path, document in ((canonical_path, complex_canonical),
+                               (compare_path, complex_compare)):
+            with open(path, 'w', encoding='ascii') as handle:
+                json.dump(document, handle)
+        component_docs = [load(canonical_path), load(compare_path)]
+        component_merged = copy.deepcopy(component_docs[0])
+        merge(component_merged, component_docs[1], compare_path)
+        emit_header(component_merged, component_docs, header)
+        emit_markdown(component_merged, component_docs, markdown)
+        with open(header, 'r', encoding='ascii') as handle:
+            component_header = handle.read()
+        with open(markdown, 'r', encoding='ascii') as handle:
+            component_markdown = handle.read()
+        if (component_merged['functions'][0]['max_ulp'],
+                component_merged['functions'][1]['max_ulp']) != (3, 4):
+            failures.append('component merge did not keep the per-output maximum')
+        for expected in ('constexpr int cpx_re_max_ulp = 3;',
+                         'constexpr int cpx_im_max_ulp = 4;',
+                         'constexpr ErrorBound cpx_re_error_bounds[] = {',
+                         'constexpr ErrorBound cpx_im_error_bounds[] = {'):
+            if expected not in component_header:
+                failures.append('component tables.h has no %r' % expected)
+        if 'cpx_out' in component_header or 'cpx_max_ulp' in component_header:
+            failures.append('component tables.h fell back to output numbering')
+        for expected in ('## `cpx`, re', '## `cpx`, im'):
+            if expected not in component_markdown:
+                failures.append('component error-tables.md has no %r' % expected)
+        bad_component = copy.deepcopy(complex_canonical)
+        bad_component['functions'][0]['component'] = 're,im'
+        with open(canonical_path, 'w', encoding='ascii') as handle:
+            json.dump(bad_component, handle)
+        try:
+            load(canonical_path)
+            failures.append('load accepted a component with a comma')
+        except SystemExit:
+            pass
 
         # The fp64 line writes its own header and its own section of the same
         # markdown: a generator that put the two lines in one namespace would

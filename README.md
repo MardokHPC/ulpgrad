@@ -7,8 +7,9 @@
 [![Header-only](https://img.shields.io/badge/header--only-yes-brightgreen.svg)](#integration)
 
 `ulpgrad` is a header-only C++17 library of approximate `float32` math functions — forty-seven
-of them — that compiles unchanged for the CPU and for CUDA device code. One header per function
-family, no link dependencies, and no CUDA header in `include/`.
+of them — plus a small `ulpgrad::complex` float32 layer (six functions and seven operators) that
+compiles unchanged for the CPU and for CUDA device code. One header per function family, no link
+dependencies, and no CUDA header in `include/`.
 
 Every function declares its maximum error in ULP. The bound lives in
 [`include/ulpgrad/tables.h`](include/ulpgrad/tables.h), generated from the committed
@@ -194,6 +195,13 @@ the table shows both.
 | `tan` | `ulpgrad/trig.h` | 3 ULP |
 | `tanh` | `ulpgrad/tanh.h` | 2 ULP |
 | `trunc` | `ulpgrad/rounding.h` | 0 ULP |
+| `abs(complex)`, `arg(complex)`, `norm(complex)` | `ulpgrad/complex.h` | 2 / 2 / 1 ULP |
+| `conj(complex)`, `proj(complex)`, unary `-` | `ulpgrad/complex.h` | 0 ULP (per component) |
+| `polar(rho, theta)` | `ulpgrad/complex.h` | 2 / 2 ULP (re / im) |
+| `complex` `operator+`, binary `operator-` | `ulpgrad/complex.h` | 0 ULP (per component) |
+| `complex` `operator*` | `ulpgrad/complex.h` | 1 / 1 ULP (re / im) |
+| `complex` `operator/` | `ulpgrad/complex.h` | 2 / 1 ULP (re / im) |
+| `complex` `operator==`, `operator!=` | `ulpgrad/complex.h` | 0 mismatches |
 | `fp64::exp` (opt-in) | `ulpgrad/fp64/exp.h` | 1 ULP |
 | `fp64::log` (opt-in) | `ulpgrad/fp64/log.h` | 1 ULP |
 | `fp64::log2`, `fp64::log10` (opt-in) | `ulpgrad/fp64/log.h` | 1 ULP |
@@ -231,9 +239,18 @@ A Windows consumer that includes `<windows.h>` without `NOMINMAX` must call `min
 `(ulpgrad::min)(x, y)` and `(ulpgrad::max)(x, y)` or define `NOMINMAX`, as with `std::min`.
 `silu` is `x * sigmoid(x)`; `gelu_tanh` is the tanh approximation, not the exact GELU. Softmax
 needs no function: per element it is `exp2((x - max) * log2 e)`, with the max subtraction left to
-the caller. The opt-in `float64` line has its own headers, golden files, measurement and table
-(`include/ulpgrad/fp64/tables64.h`); it carries the same bit-level service semantics on
-`double` (threshold `2^52`, `LONG_MIN` width for `lround`, `ExactBound` rows for the
+the caller. `ulpgrad::complex` is a plain aggregate `{float re; float im;}` in `ulpgrad/complex.h`:
+the arithmetic operators and `abs`, `arg`, `conj`, `norm`, `proj` and `polar` work on the bit
+patterns with the IEEE special table, so `-ftz=true` cannot flush a subnormal component; `+`,
+binary `-`, unary `-`, `conj` and `proj` are exact, `*` uses the paired NaN rule (any NaN poisons
+both components with the first payload in `a.re, a.im, b.re, b.im` order) and the usual
+`(ac - bd, ad + bc)` formula, and `/` is Smith's algorithm with power-of-two prescaling on the
+bits, with the PR #2788 subnormal cases bit-exact (`docs/functions.md` has the derivation,
+semantics and the double-rounding caveat on the subnormal grid). Bounds for complex results are
+per component, named `_re` and `_im` in `tables.h`. The opt-in `float64` line has its own headers,
+golden files, measurement and table (`include/ulpgrad/fp64/tables64.h`); it carries the same
+bit-level service semantics on `double` (threshold `2^52`, `LONG_MIN` width for `lround`,
+`ExactBound` rows for the
 predicates and integer rounding), the roots, the scaled logs, the trig and inverse trig, the
 hyperbolic and inverse hyperbolic, `erf` and `pow`, plus exact `fma`, `fmod` and `remainder`; no
 `float32` header includes it.
@@ -249,32 +266,38 @@ arguments reach 2^1023) and rounded directly to `float32` or
 step; `lround` and `llround` use exact `Fraction` rounding halfway away from zero; `ceil`,
 `floor`, `trunc` and `round` use exact bit-level integer rounding; `min` and `max` use exact
 bit-level `fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three predicates use
-bit-level references (no arithmetic). The fp64 files carry schema 4 with `# output_types:` and
+bit-level references (no arithmetic); the complex files use binary32 IEEE operations on exact
+`Fraction` values with direct RNE and the signed-zero/NaN rules, `hypot`/`atan2` at 70 digits for
+`abs`/`arg`, mpmath at 70 digits for `polar`, and the exact bit-level Smith formula for division.
+The fp64 files carry schema 4 with `# output_types:` and
 16 hex digits per field; the same references run on the binary64 patterns.
 `tools/measure_bounds.cpp` runs the headers against the reference and writes the JSON;
 `tools/gen_table.py` derives `tables.h`, `tables64.h` and `docs/error-tables.md`.
 `tests/test_table_freshness.cpp` fails if the generated header and either committed measurement
 disagree.
 
-- **Host suites:** 43 host suites, 418 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 44 host suites, 436 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
-  point of the forty-seven float32 golden files — 465,163 points — that the device result
-  equals the host result bit for bit and stays within `tables.h`; the bound side counts 474,691
-  points (432,228 float checks — 424,468 by ULP, 7,760 bit for bit — plus 42,463 exact
-  bool/int64 comparisons; `sincos` has two outputs); the parity side counts 14,302,926 comparisons.
+  point of the sixty float32 golden files — 672,867 points — that the device result
+  equals the host result bit for bit and stays within `tables.h`; the bound side counts 813,643
+  points (727,988 float checks — 654,674 by ULP, 73,314 bit for bit — plus 85,655 exact
+  bool/int64 comparisons; `sincos` and the complex outputs have two results); the parity side
+  counts 18,277,025 comparisons.
   `fp64_smoke.cu` does the same for the thirty-nine fp64 functions on 629,193 points:
   16,605,393 parity comparisons, 0 mismatch, and 642,675 bound comparisons (543,666 by ULP
   or bit for bit, 99,009 exact); `fp64_selfcheck.cu` drives the typed bool/int64 fixture
-  with its mutation control. The harnesses are told the file's arity, so two- and
-  three-argument functions never read a column that was not uploaded.
+  with its mutation control. The harnesses are told the file's arity, so one- to four-argument
+  functions never read a column that was not uploaded.
 - **FTZ check:** `tests/device/ftz_check.cu` compiles the same headers with `-ftz=false` and
   `-ftz=true` and compares bits on the golden sample, on every float32 subnormal argument
   (16,777,216 per one-argument function, 33 unary arithmetic functions), on 201,326,592
   companion pairs per two-argument function (eight blocks, including `copysign`, `min` and
-  `max`), on the 704,643,072-point reduced ternary grid of `fma`, and on the five typed unary
-  outputs (three predicates and `lround`/`llround`); the bound is checked under `-ftz=true`.
+  `max`), on the 704,643,072-point reduced ternary grid of `fma`, on the five typed unary
+  outputs (three predicates and `lround`/`llround`), and on the complex golden files and
+  subnormal placements (every float32 subnormal in each unary and binary complex column against
+  fixed companions); the bound is checked under `-ftz=true`.
 - **Release hygiene:** `python tools/check_release.py` checks the version, the README tag, the
   case count, the quoted counts, the structure tree, the minimal example and the call-sheet
   example, and that no personal path ships.
@@ -374,10 +397,12 @@ instruction-issue case.
 ## Limitations
 
 - **Measured, not proven.** The declared bounds are measured on the committed golden sample
-  (465,163 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
+  (672,867 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
   subnormal sweep behind the FTZ claim, the `gelu_tanh` tail scan — are in
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
+  The complex multiply and divide carry the same double rounding on the subnormal grid as the
+  rest of the library (`docs/functions.md` records the measured bound per component).
 - **`float32` is the product.** `float64` is an opt-in thirty-nine-function line (`exp`, `log`,
   `log2`, `log10`, the roots `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`,
   the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the

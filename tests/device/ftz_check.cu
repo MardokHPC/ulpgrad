@@ -28,6 +28,7 @@
 //
 // Build and run: run.bat --ftz (Windows) or bash tests/device/run.sh --ftz (Linux/WSL).
 
+#include <ulpgrad/complex.h>
 #include <ulpgrad/detail/bits.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
@@ -83,6 +84,12 @@ void run_ftz_off_max(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_on_max(const float* x_in, const float* y_in, float* out, int n);
 void run_ftz_off_typed(const float* x, std::uint64_t* out, int n);
 void run_ftz_on_typed(const float* x, std::uint64_t* out, int n);
+void run_ftz_off_complex_unary(const float* re_in, const float* im_in, float* out, int n);
+void run_ftz_on_complex_unary(const float* re_in, const float* im_in, float* out, int n);
+void run_ftz_off_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
+                                const float* bi_in, float* out, std::uint64_t* raw, int n);
+void run_ftz_on_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
+                               const float* bi_in, float* out, std::uint64_t* raw, int n);
 
 namespace {
 
@@ -997,6 +1004,447 @@ bool check_fma(const std::string& directory, const char* name, int bound,
     return ok;
 }
 
+// --------------------------------------------------------------------------- //
+// complex: the unary/binary blocks, golden files and subnormal placements
+// --------------------------------------------------------------------------- //
+
+constexpr int kComplexUnaryColumns = 11;
+constexpr int kComplexBinaryColumns = 8;
+
+struct ComplexFileSpec {
+    const char* name;
+    int arity;
+    int outputs;
+    int column[2];  // kernel output column per result (raw column for bool results)
+    int bounds[2];  // declared bound per result
+    int exact;      // 1 when the result is bool
+};
+
+constexpr ComplexFileSpec kComplexFiles[] = {
+    {"complex_abs", 2, 1, {0, 0}, {ulpgrad::complex_abs_max_ulp, 0}, 0},
+    {"complex_arg", 2, 1, {1, 0}, {ulpgrad::complex_arg_max_ulp, 0}, 0},
+    {"complex_conj", 2, 2, {2, 3},
+     {ulpgrad::complex_conj_re_max_ulp, ulpgrad::complex_conj_im_max_ulp}, 0},
+    {"complex_norm", 2, 1, {4, 0}, {ulpgrad::complex_norm_max_ulp, 0}, 0},
+    {"complex_proj", 2, 2, {5, 6},
+     {ulpgrad::complex_proj_re_max_ulp, ulpgrad::complex_proj_im_max_ulp}, 0},
+    {"complex_polar", 2, 2, {7, 8},
+     {ulpgrad::complex_polar_re_max_ulp, ulpgrad::complex_polar_im_max_ulp}, 0},
+    {"complex_add", 4, 2, {0, 1},
+     {ulpgrad::complex_add_re_max_ulp, ulpgrad::complex_add_im_max_ulp}, 0},
+    {"complex_sub", 4, 2, {2, 3},
+     {ulpgrad::complex_sub_re_max_ulp, ulpgrad::complex_sub_im_max_ulp}, 0},
+    {"complex_neg", 2, 2, {9, 10},
+     {ulpgrad::complex_neg_re_max_ulp, ulpgrad::complex_neg_im_max_ulp}, 0},
+    {"complex_mul", 4, 2, {4, 5},
+     {ulpgrad::complex_mul_re_max_ulp, ulpgrad::complex_mul_im_max_ulp}, 0},
+    {"complex_div", 4, 2, {6, 7},
+     {ulpgrad::complex_div_re_max_ulp, ulpgrad::complex_div_im_max_ulp}, 0},
+    {"complex_eq", 4, 1, {0, 0}, {ulpgrad::complex_eq_max_mismatches, 0}, 1},
+    {"complex_ne", 4, 1, {1, 0}, {ulpgrad::complex_ne_max_mismatches, 0}, 1},
+};
+constexpr int kComplexFileCount = static_cast<int>(sizeof kComplexFiles / sizeof kComplexFiles[0]);
+
+void host_complex_unary_point(float re, float im, float* out) {
+    const ulpgrad::complex z{re, im};
+    out[0] = ulpgrad::abs(z);
+    out[1] = ulpgrad::arg(z);
+    const ulpgrad::complex cj = ulpgrad::conj(z);
+    out[2] = cj.re;
+    out[3] = cj.im;
+    out[4] = ulpgrad::norm(z);
+    const ulpgrad::complex pj = ulpgrad::proj(z);
+    out[5] = pj.re;
+    out[6] = pj.im;
+    const ulpgrad::complex pw = ulpgrad::polar(re, im);
+    out[7] = pw.re;
+    out[8] = pw.im;
+    const ulpgrad::complex ng = -z;
+    out[9] = ng.re;
+    out[10] = ng.im;
+}
+
+void host_complex_binary_point(float ar, float ai, float br, float bi, float* out,
+                               std::uint64_t* raw) {
+    const ulpgrad::complex a{ar, ai};
+    const ulpgrad::complex b{br, bi};
+    const ulpgrad::complex sum = a + b;
+    out[0] = sum.re;
+    out[1] = sum.im;
+    const ulpgrad::complex diff = a - b;
+    out[2] = diff.re;
+    out[3] = diff.im;
+    const ulpgrad::complex prod = a * b;
+    out[4] = prod.re;
+    out[5] = prod.im;
+    const ulpgrad::complex quot = a / b;
+    out[6] = quot.re;
+    out[7] = quot.im;
+    raw[0] = (a == b) ? 1u : 0u;
+    raw[1] = (a != b) ? 1u : 0u;
+}
+
+bool run_complex_unary_both(const std::vector<std::uint32_t>& re_bits,
+                            const std::vector<std::uint32_t>& im_bits, std::vector<float>* off,
+                            std::vector<float>* on) {
+    const int n = static_cast<int>(re_bits.size());
+    const std::size_t bytes = static_cast<std::size_t>(n) * sizeof(float);
+    const std::size_t out_bytes = bytes * kComplexUnaryColumns;
+    std::vector<float> re(n);
+    std::vector<float> im(n);
+    for (int i = 0; i < n; ++i) {
+        re[static_cast<std::size_t>(i)] = bit_pattern_to_float(re_bits[static_cast<std::size_t>(i)]);
+        im[static_cast<std::size_t>(i)] = bit_pattern_to_float(im_bits[static_cast<std::size_t>(i)]);
+    }
+    float* device_re = nullptr;
+    float* device_im = nullptr;
+    float* device_off = nullptr;
+    float* device_on = nullptr;
+    if (cudaMalloc(&device_re, bytes) != cudaSuccess || cudaMalloc(&device_im, bytes) != cudaSuccess ||
+        cudaMalloc(&device_off, out_bytes) != cudaSuccess ||
+        cudaMalloc(&device_on, out_bytes) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMalloc failed (complex unary)\n");
+        cudaFree(device_re);
+        cudaFree(device_im);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    bool ok = cudaMemcpy(device_re, re.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess &&
+              cudaMemcpy(device_im, im.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess;
+    if (ok) {
+        run_ftz_off_complex_unary(device_re, device_im, device_off, n);
+        const cudaError_t off_error = cudaDeviceSynchronize();
+        run_ftz_on_complex_unary(device_re, device_im, device_on, n);
+        const cudaError_t on_error = cudaDeviceSynchronize();
+        if (off_error != cudaSuccess || on_error != cudaSuccess) {
+            std::fprintf(stderr, "kernel failed (complex unary): %s\n",
+                         cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+            ok = false;
+        }
+    }
+    if (ok) {
+        off->resize(static_cast<std::size_t>(n) * kComplexUnaryColumns);
+        on->resize(static_cast<std::size_t>(n) * kComplexUnaryColumns);
+        ok = cudaMemcpy(off->data(), device_off, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess &&
+             cudaMemcpy(on->data(), device_on, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess;
+    }
+    cudaFree(device_re);
+    cudaFree(device_im);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    return ok;
+}
+
+bool run_complex_binary_both(const std::vector<std::uint32_t>& ar_bits,
+                             const std::vector<std::uint32_t>& ai_bits,
+                             const std::vector<std::uint32_t>& br_bits,
+                             const std::vector<std::uint32_t>& bi_bits, std::vector<float>* off,
+                             std::vector<float>* on, std::vector<std::uint64_t>* raw_off,
+                             std::vector<std::uint64_t>* raw_on) {
+    const int n = static_cast<int>(ar_bits.size());
+    const std::size_t bytes = static_cast<std::size_t>(n) * sizeof(float);
+    const std::size_t out_bytes = bytes * kComplexBinaryColumns;
+    const std::size_t raw_bytes = static_cast<std::size_t>(n) * 2u * sizeof(std::uint64_t);
+    std::vector<float> ar(n);
+    std::vector<float> ai(n);
+    std::vector<float> br(n);
+    std::vector<float> bi(n);
+    for (int i = 0; i < n; ++i) {
+        const std::size_t at = static_cast<std::size_t>(i);
+        ar[at] = bit_pattern_to_float(ar_bits[at]);
+        ai[at] = bit_pattern_to_float(ai_bits[at]);
+        br[at] = bit_pattern_to_float(br_bits[at]);
+        bi[at] = bit_pattern_to_float(bi_bits[at]);
+    }
+    float* device_ar = nullptr;
+    float* device_ai = nullptr;
+    float* device_br = nullptr;
+    float* device_bi = nullptr;
+    float* device_off = nullptr;
+    float* device_on = nullptr;
+    std::uint64_t* device_raw_off = nullptr;
+    std::uint64_t* device_raw_on = nullptr;
+    const bool allocated =
+        cudaMalloc(&device_ar, bytes) == cudaSuccess && cudaMalloc(&device_ai, bytes) == cudaSuccess &&
+        cudaMalloc(&device_br, bytes) == cudaSuccess && cudaMalloc(&device_bi, bytes) == cudaSuccess &&
+        cudaMalloc(&device_off, out_bytes) == cudaSuccess &&
+        cudaMalloc(&device_on, out_bytes) == cudaSuccess &&
+        cudaMalloc(&device_raw_off, raw_bytes) == cudaSuccess &&
+        cudaMalloc(&device_raw_on, raw_bytes) == cudaSuccess;
+    if (!allocated) {
+        std::fprintf(stderr, "cudaMalloc failed (complex binary)\n");
+        cudaFree(device_ar);
+        cudaFree(device_ai);
+        cudaFree(device_br);
+        cudaFree(device_bi);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        cudaFree(device_raw_off);
+        cudaFree(device_raw_on);
+        return false;
+    }
+    bool ok = cudaMemcpy(device_ar, ar.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess &&
+              cudaMemcpy(device_ai, ai.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess &&
+              cudaMemcpy(device_br, br.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess &&
+              cudaMemcpy(device_bi, bi.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess;
+    if (ok) {
+        run_ftz_off_complex_binary(device_ar, device_ai, device_br, device_bi, device_off,
+                                   device_raw_off, n);
+        const cudaError_t off_error = cudaDeviceSynchronize();
+        run_ftz_on_complex_binary(device_ar, device_ai, device_br, device_bi, device_on,
+                                  device_raw_on, n);
+        const cudaError_t on_error = cudaDeviceSynchronize();
+        if (off_error != cudaSuccess || on_error != cudaSuccess) {
+            std::fprintf(stderr, "kernel failed (complex binary): %s\n",
+                         cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+            ok = false;
+        }
+    }
+    if (ok) {
+        off->resize(static_cast<std::size_t>(n) * kComplexBinaryColumns);
+        on->resize(static_cast<std::size_t>(n) * kComplexBinaryColumns);
+        raw_off->resize(static_cast<std::size_t>(n) * 2u);
+        raw_on->resize(static_cast<std::size_t>(n) * 2u);
+        ok = cudaMemcpy(off->data(), device_off, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess &&
+             cudaMemcpy(on->data(), device_on, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess &&
+             cudaMemcpy(raw_off->data(), device_raw_off, raw_bytes, cudaMemcpyDeviceToHost) ==
+                 cudaSuccess &&
+             cudaMemcpy(raw_on->data(), device_raw_on, raw_bytes, cudaMemcpyDeviceToHost) ==
+                 cudaSuccess;
+    }
+    cudaFree(device_ar);
+    cudaFree(device_ai);
+    cudaFree(device_br);
+    cudaFree(device_bi);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    cudaFree(device_raw_off);
+    cudaFree(device_raw_on);
+    return ok;
+}
+
+struct ComplexCheckStats {
+    long long points = 0;
+    long long off_mismatch = 0;
+    long long host_mismatch = 0;
+    long long bound_failures = 0;
+    unsigned max_ulp = 0;
+};
+
+bool check_complex_file(const std::string& directory, const ComplexFileSpec& spec,
+                        ComplexCheckStats* stats) {
+    ulpgrad_reference::File file;
+    std::string error;
+    const std::string path = directory + "/" + spec.name + ".csv";
+    if (!ulpgrad_reference::read(path, &file, &error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return false;
+    }
+    if (file.function != spec.name || file.arity != spec.arity || file.outputs != spec.outputs) {
+        std::fprintf(stderr, "error: %s names %s with arity %d and %d outputs, expected %s %d %d\n",
+                     path.c_str(), file.function.c_str(), file.arity, file.outputs, spec.name,
+                     spec.arity, spec.outputs);
+        return false;
+    }
+    for (int o = 0; o < spec.outputs; ++o) {
+        const ulpgrad_reference::OutputType wanted =
+            spec.exact != 0 ? ulpgrad_reference::OutputType::kBool
+                            : ulpgrad_reference::OutputType::kBinary32;
+        if (file.output_type(o) != wanted) {
+            std::fprintf(stderr, "error: %s output %d has the wrong type\n", path.c_str(), o);
+            return false;
+        }
+    }
+    const int n = static_cast<int>(file.rows());
+    std::vector<std::uint32_t> cols[4];
+    for (int a = 0; a < spec.arity; ++a) {
+        cols[a].resize(static_cast<std::size_t>(n));
+        for (int row = 0; row < n; ++row) {
+            cols[a][static_cast<std::size_t>(row)] =
+                file.input(static_cast<std::size_t>(row), a);
+        }
+    }
+    std::vector<float> off;
+    std::vector<float> on;
+    std::vector<std::uint64_t> raw_off;
+    std::vector<std::uint64_t> raw_on;
+    if (spec.arity == 2) {
+        if (!run_complex_unary_both(cols[0], cols[1], &off, &on)) {
+            return false;
+        }
+    } else if (!run_complex_binary_both(cols[0], cols[1], cols[2], cols[3], &off, &on, &raw_off,
+                                        &raw_on)) {
+        return false;
+    }
+    for (int row = 0; row < n; ++row) {
+        const std::size_t at = static_cast<std::size_t>(row);
+        float host_float[kComplexUnaryColumns] = {};
+        std::uint64_t host_raw[2] = {};
+        bool argument_is_nan = false;
+        for (int a = 0; a < spec.arity; ++a) {
+            argument_is_nan = argument_is_nan || is_nan_bits(cols[a][at]);
+        }
+        if (spec.arity == 2) {
+            host_complex_unary_point(bit_pattern_to_float(cols[0][at]),
+                                     bit_pattern_to_float(cols[1][at]), host_float);
+        } else {
+            host_complex_binary_point(bit_pattern_to_float(cols[0][at]),
+                                      bit_pattern_to_float(cols[1][at]),
+                                      bit_pattern_to_float(cols[2][at]),
+                                      bit_pattern_to_float(cols[3][at]), host_float, host_raw);
+        }
+        for (int o = 0; o < spec.outputs; ++o) {
+            ++stats->points;
+            if (spec.exact != 0) {
+                const int col = spec.column[0];
+                const std::uint64_t got_off = raw_off[static_cast<std::size_t>(col) * n + at];
+                const std::uint64_t got_on = raw_on[static_cast<std::size_t>(col) * n + at];
+                const std::uint64_t expected = file.output_raw(at, o);
+                if (got_off != got_on) {
+                    ++stats->off_mismatch;
+                }
+                if (host_raw[col] != got_on) {
+                    ++stats->host_mismatch;
+                }
+                if (got_on != expected) {
+                    ++stats->bound_failures;
+                }
+                continue;
+            }
+            const int col = spec.column[o];
+            const std::uint32_t bits_off =
+                float_to_bit_pattern(off[static_cast<std::size_t>(col) * n + at]);
+            const std::uint32_t bits_on =
+                float_to_bit_pattern(on[static_cast<std::size_t>(col) * n + at]);
+            const std::uint32_t bits_host = float_to_bit_pattern(host_float[col]);
+            const std::uint32_t expected = file.output(at, o);
+            if (bits_off != bits_on) {
+                ++stats->off_mismatch;
+            }
+            if (bits_host != bits_on) {
+                ++stats->host_mismatch;
+            }
+            if (argument_is_nan || is_nan_bits(expected) || is_nan_bits(bits_on)) {
+                if (bits_on != expected) {
+                    ++stats->bound_failures;
+                }
+                continue;
+            }
+            const unsigned distance = ulp_distance(bit_pattern_to_float(bits_on),
+                                                   bit_pattern_to_float(expected));
+            if (distance > stats->max_ulp) {
+                stats->max_ulp = distance;
+            }
+            if (distance > static_cast<unsigned>(spec.bounds[o])) {
+                ++stats->bound_failures;
+            }
+        }
+    }
+    return true;
+}
+
+bool check_complex(const std::string& directory, long long* golden_points,
+                   long long* golden_failures, long long* sweep_points,
+                   long long* sweep_mismatches) {
+    *golden_points = 0;
+    *golden_failures = 0;
+    *sweep_points = 0;
+    *sweep_mismatches = 0;
+    bool ok = true;
+    std::printf("\n== complex: golden files (%d)\n", kComplexFileCount);
+    std::printf("%-14s %9s %9s %9s %8s %7s  %s\n", "function", "points", "off!=on", "host!=on",
+                "bound", "max_ulp", "result");
+    for (int f = 0; f < kComplexFileCount; ++f) {
+        ComplexCheckStats stats;
+        if (!check_complex_file(directory, kComplexFiles[f], &stats)) {
+            return false;
+        }
+        const bool row_ok = stats.off_mismatch == 0 && stats.host_mismatch == 0 &&
+                            stats.bound_failures == 0;
+        ok = ok && row_ok;
+        *golden_points += stats.points;
+        *golden_failures += stats.off_mismatch + stats.host_mismatch + stats.bound_failures;
+        std::printf("%-14s %9lld %9lld %9lld %8lld %7u  %s\n", kComplexFiles[f].name, stats.points,
+                    stats.off_mismatch, stats.host_mismatch, stats.bound_failures, stats.max_ulp,
+                    row_ok ? "ok" : "FAIL");
+    }
+
+    const std::size_t kPositive = 0x007FFFFFu;
+    const std::size_t kSubnormalCount = 2 * kPositive + 2;
+    constexpr int kChunk = 1 << 21;
+    std::vector<std::uint32_t> chunk;
+    chunk.reserve(kChunk);
+    std::vector<std::uint32_t> ones;
+    std::vector<std::uint32_t> twos;
+    std::vector<std::uint32_t> halfs;
+    std::vector<float> off;
+    std::vector<float> on;
+    std::vector<std::uint64_t> raw_off;
+    std::vector<std::uint64_t> raw_on;
+    std::size_t index = 0;
+    int chunks = 0;
+    while (index < kSubnormalCount) {
+        chunk.clear();
+        while (index < kSubnormalCount && static_cast<int>(chunk.size()) < kChunk) {
+            const std::size_t k = index++;
+            if (k < kPositive) {
+                chunk.push_back(static_cast<std::uint32_t>(k + 1));
+            } else if (k < 2 * kPositive) {
+                chunk.push_back(0x80000000u | static_cast<std::uint32_t>(k - kPositive + 1));
+            } else if (k == 2 * kPositive) {
+                chunk.push_back(0x00000000u);
+            } else {
+                chunk.push_back(0x80000000u);
+            }
+        }
+        const int count = static_cast<int>(chunk.size());
+        ones.assign(static_cast<std::size_t>(count), 0x3F800000u);
+        twos.assign(static_cast<std::size_t>(count), 0x40000000u);
+        halfs.assign(static_cast<std::size_t>(count), 0x3F000000u);
+        for (int placement = 0; placement < 2; ++placement) {
+            const std::vector<std::uint32_t>& re_in = placement == 0 ? chunk : ones;
+            const std::vector<std::uint32_t>& im_in = placement == 0 ? ones : chunk;
+            if (!run_complex_unary_both(re_in, im_in, &off, &on)) {
+                return false;
+            }
+            *sweep_points += count;
+            for (std::size_t i = 0; i < off.size(); ++i) {
+                if (float_to_bit_pattern(off[i]) != float_to_bit_pattern(on[i])) {
+                    ++(*sweep_mismatches);
+                }
+            }
+        }
+        for (int placement = 0; placement < 4; ++placement) {
+            const std::vector<std::uint32_t>& ar = placement == 0 ? chunk : ones;
+            const std::vector<std::uint32_t>& ai = placement == 1 ? chunk : ones;
+            const std::vector<std::uint32_t>& br =
+                placement == 2 ? chunk : (placement == 3 ? halfs : twos);
+            const std::vector<std::uint32_t>& bi = placement == 3 ? chunk : halfs;
+            if (!run_complex_binary_both(ar, ai, br, bi, &off, &on, &raw_off, &raw_on)) {
+                return false;
+            }
+            *sweep_points += count;
+            for (std::size_t i = 0; i < off.size(); ++i) {
+                if (float_to_bit_pattern(off[i]) != float_to_bit_pattern(on[i])) {
+                    ++(*sweep_mismatches);
+                }
+            }
+            for (std::size_t i = 0; i < raw_off.size(); ++i) {
+                if (raw_off[i] != raw_on[i]) {
+                    ++(*sweep_mismatches);
+                }
+            }
+        }
+        ++chunks;
+    }
+    std::printf("%-14s %9lld %9lld %9s %9s %7s  %s\n", "complex sweep", *sweep_points,
+                *sweep_mismatches, "", "", "", *sweep_mismatches == 0 && ok ? "ok" : "FAIL");
+    std::printf("complex: %d golden files (%lld points), subnormal placements %d chunks\n",
+                kComplexFileCount, *golden_points, chunks);
+    return ok && *sweep_mismatches == 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1262,6 +1710,13 @@ int main(int argc, char** argv) {
                     &run_ftz_off_max, &run_ftz_on_max});
     const bool fma_ok = check_fma(directory, "fma", ulpgrad::fma_max_ulp, &ulpgrad::fma,
                                   &run_ftz_off_fma, &run_ftz_on_fma);
+    long long complex_golden_points = 0;
+    long long complex_golden_failures = 0;
+    long long complex_sweep_points = 0;
+    long long complex_sweep_mismatches = 0;
+    const bool complex_ok = check_complex(directory, &complex_golden_points,
+                                          &complex_golden_failures, &complex_sweep_points,
+                                          &complex_sweep_mismatches);
 
     TypedStats typed_golden[kTypedFunctionCount];
     bool typed_ok = true;
@@ -1290,18 +1745,21 @@ int main(int argc, char** argv) {
 
     std::printf("\nTotals: %d golden + %d sweep mismatching points, %d host mismatches, "
                 "%d points outside the bound, atan2 %s, hypot %s, pow %s, fmod %s, remainder %s, "
-                "fma %s, copysign %s, min %s, max %s, typed %s (golden %lld, sweep %llu)\n",
+                "fma %s, copysign %s, min %s, max %s, typed %s (golden %lld, sweep %llu), "
+                "complex %s (golden %lld pts/%lld failures, sweep %lld inputs/%lld)\n",
                 total_mismatch, sweep_mismatch, total_host_mismatch, total_bound_failures,
                 atan2_ok ? "ok" : "FAIL", hypot_ok ? "ok" : "FAIL", pow_ok ? "ok" : "FAIL",
                 fmod_ok ? "ok" : "FAIL", remainder_ok ? "ok" : "FAIL", fma_ok ? "ok" : "FAIL",
                 copysign_ok ? "ok" : "FAIL", min_ok ? "ok" : "FAIL", max_ok ? "ok" : "FAIL",
                 typed_ok ? "ok" : "FAIL", typed_golden_mismatches,
-                static_cast<unsigned long long>(typed_sweep_mismatch));
+                static_cast<unsigned long long>(typed_sweep_mismatch),
+                complex_ok ? "ok" : "FAIL", complex_golden_points, complex_golden_failures,
+                complex_sweep_points, complex_sweep_mismatches);
     const bool pass = total_mismatch == 0 && sweep_mismatch == 0 && total_host_mismatch == 0 &&
                       total_bound_failures == 0 && atan2_ok && hypot_ok && pow_ok && fmod_ok &&
                       remainder_ok && fma_ok && copysign_ok && min_ok && max_ok && typed_ok &&
                       typed_golden_host == 0 && typed_golden_bound == 0 &&
-                      typed_sweep_mismatch == 0;
+                      typed_sweep_mismatch == 0 && complex_ok && complex_sweep_mismatches == 0;
     std::printf("%s: -ftz=true and -ftz=false agree and every bound holds\n",
                 pass ? "PASS" : "FAIL");
     buffers.release();

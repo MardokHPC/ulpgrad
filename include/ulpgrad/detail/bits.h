@@ -205,5 +205,240 @@ namespace detail {
     return divide_scaled(an, bn, shift_b - shift_a);
 }
 
+// Unpack a non-zero finite magnitude to M * 2^(e - 23), M in [2^23, 2^24).
+ULPGRAD_HD inline void add_unpack_bits(std::uint32_t magnitude, std::uint32_t* m,
+                                       int* e) noexcept {
+    const std::uint32_t field = magnitude >> 23;
+    if (field != 0u) {
+        *m = 0x00800000u | (magnitude & 0x007FFFFFu);
+        *e = static_cast<int>(field) - 127;
+        return;
+    }
+    const int width = significant_bits(magnitude);
+    *m = magnitude << (24 - width);
+    *e = width - 150;
+}
+
+// Position of the highest set bit of a non-zero 64-bit value.
+[[nodiscard]] ULPGRAD_HD inline int highest_bit64(std::uint64_t value) noexcept {
+    int position = 63;
+    while (((value >> position) & 1u) == 0u) {
+        --position;
+    }
+    return position;
+}
+
+// Exact IEEE-754 round-to-nearest add on the bit patterns, no fp32 operation at all.
+[[nodiscard]] ULPGRAD_HD inline float add_ieee(float a, float b) noexcept {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    const std::uint32_t am = ab & 0x7FFFFFFFu;
+    const std::uint32_t bm = bb & 0x7FFFFFFFu;
+    if (am > 0x7F800000u) {
+        return a;  // NaN keeps its payload, first argument first
+    }
+    if (bm > 0x7F800000u) {
+        return b;
+    }
+    if (am == 0x7F800000u || bm == 0x7F800000u) {
+        if (am == 0x7F800000u && bm == 0x7F800000u && ((ab ^ bb) & 0x80000000u) != 0u) {
+            return bit_pattern_to_float(0x7FC00000u);
+        }
+        return am == 0x7F800000u ? a : b;
+    }
+    if (am == 0u && bm == 0u) {
+        return bit_pattern_to_float((ab & bb) & 0x80000000u);  // -0 only when both are -0
+    }
+    if (am == 0u) {
+        return b;
+    }
+    if (bm == 0u) {
+        return a;
+    }
+    std::uint32_t ma = 0u;
+    std::uint32_t mb = 0u;
+    int ea = 0;
+    int eb = 0;
+    add_unpack_bits(am, &ma, &ea);
+    add_unpack_bits(bm, &mb, &eb);
+    bool neg_a = (ab & 0x80000000u) != 0u;
+    bool neg_b = (bb & 0x80000000u) != 0u;
+    if (ea < eb || (ea == eb && ma < mb)) {  // make a the larger magnitude
+        const std::uint32_t tm = ma;
+        ma = mb;
+        mb = tm;
+        const int te = ea;
+        ea = eb;
+        eb = te;
+        const bool tn = neg_a;
+        neg_a = neg_b;
+        neg_b = tn;
+    }
+    const bool same_sign = (neg_a == neg_b);
+    if (!same_sign && ea == eb && ma == mb) {
+        return bit_pattern_to_float(0u);  // exact cancellation is +0 in round-to-nearest-even
+    }
+    const int delta = ea - eb;  // >= 0
+    constexpr int kGuardShift = 26;
+    const std::uint64_t big_scaled = static_cast<std::uint64_t>(ma) << kGuardShift;
+    std::uint64_t small_scaled = 0u;
+    bool sticky = false;
+    if (delta <= kGuardShift) {
+        small_scaled = static_cast<std::uint64_t>(mb) << (kGuardShift - delta);
+    } else if (delta <= kGuardShift + 24) {
+        const int shift = delta - kGuardShift;
+        small_scaled = static_cast<std::uint64_t>(mb) >> shift;
+        sticky = (mb & ((1u << shift) - 1u)) != 0u;
+    } else {
+        sticky = true;
+    }
+    std::uint64_t mag = 0u;
+    if (same_sign) {
+        mag = big_scaled + small_scaled;
+    } else if (sticky) {
+        mag = big_scaled - small_scaled - 1u;  // true value lies strictly above mag
+    } else {
+        mag = big_scaled - small_scaled;
+    }
+    if (mag == 0u) {
+        return bit_pattern_to_float(0u);
+    }
+    const std::uint32_t sign_bits = neg_a ? 0x80000000u : 0u;
+    const int base = ea - 23 - kGuardShift;  // value = (mag + tiny) * 2^base
+    const int highest = highest_bit64(mag);
+    const int top = base + highest;
+    if (top >= -126) {
+        std::uint32_t significand = 0u;
+        int exponent = top;
+        bool round_up = false;
+        if (highest >= 23) {
+            significand = static_cast<std::uint32_t>(mag >> (highest - 23));
+            const int guard_pos = highest - 24;
+            bool guard = false;
+            bool below = sticky;
+            if (guard_pos >= 0) {
+                guard = ((mag >> guard_pos) & 1u) != 0u;
+                if (guard_pos > 0) {
+                    below = below || (mag & ((1ull << guard_pos) - 1ull)) != 0ull;
+                }
+            }
+            round_up = guard && (below || (significand & 1u) != 0u);
+        } else {
+            significand = static_cast<std::uint32_t>(mag << (23 - highest));
+        }
+        if (round_up) {
+            ++significand;
+            if (significand == 0x01000000u) {
+                significand >>= 1;
+                ++exponent;
+            }
+        }
+        if (exponent > 127) {
+            return bit_pattern_to_float(sign_bits | 0x7F800000u);
+        }
+        return bit_pattern_to_float(sign_bits | (static_cast<std::uint32_t>(exponent + 127) << 23) |
+                                   (significand & 0x007FFFFFu));
+    }
+    const int shift = -149 - base;
+    if (shift <= 0) {
+        return bit_pattern_to_float(sign_bits | static_cast<std::uint32_t>(mag << (-shift)));
+    }
+    std::uint64_t rounded = 0u;
+    bool guard = false;
+    bool below = sticky;
+    if (shift >= 64) {
+        below = true;
+    } else {
+        rounded = mag >> shift;
+        guard = ((mag >> (shift - 1)) & 1u) != 0u;
+        if (shift > 1) {
+            below = below || (mag & ((1ull << (shift - 1)) - 1ull)) != 0ull;
+        }
+    }
+    if (guard && (below || (rounded & 1ull) != 0ull)) {
+        ++rounded;
+    }
+    if (rounded >= 0x00800000ull) {
+        return bit_pattern_to_float(sign_bits | 0x00800000u);
+    }
+    return bit_pattern_to_float(sign_bits | static_cast<std::uint32_t>(rounded));
+}
+
+// a * b * 2^k with the IEEE special table; finite nonzero operands go through multiply_scaled.
+[[nodiscard]] ULPGRAD_HD inline float multiply_ieee(float a, float b, int k) noexcept {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    const std::uint32_t am = ab & 0x7FFFFFFFu;
+    const std::uint32_t bm = bb & 0x7FFFFFFFu;
+    if (am > 0x7F800000u) {
+        return a;  // NaN keeps its payload, first argument first
+    }
+    if (bm > 0x7F800000u) {
+        return b;
+    }
+    const std::uint32_t sign = (ab ^ bb) & 0x80000000u;
+    const bool a_inf = am == 0x7F800000u;
+    const bool b_inf = bm == 0x7F800000u;
+    if (a_inf || b_inf) {
+        if (am == 0u || bm == 0u) {
+            return bit_pattern_to_float(0x7FC00000u);  // inf * 0 is invalid
+        }
+        return bit_pattern_to_float(sign | 0x7F800000u);
+    }
+    if (am == 0u || bm == 0u) {
+        return bit_pattern_to_float(sign);  // signed zero of the product
+    }
+    return multiply_scaled(a, b, k);
+}
+
+// a / b * 2^k with the IEEE special table; finite nonzero operands go through hoist + divide_scaled.
+[[nodiscard]] ULPGRAD_HD inline float divide_ieee(float a, float b, int k) noexcept {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    const std::uint32_t am = ab & 0x7FFFFFFFu;
+    const std::uint32_t bm = bb & 0x7FFFFFFFu;
+    if (am > 0x7F800000u) {
+        return a;  // NaN keeps its payload, first argument first
+    }
+    if (bm > 0x7F800000u) {
+        return b;
+    }
+    if (am == 0u && bm == 0u) {
+        return bit_pattern_to_float(0x7FC00000u);
+    }
+    if (am == 0x7F800000u && bm == 0x7F800000u) {
+        return bit_pattern_to_float(0x7FC00000u);
+    }
+    const std::uint32_t sign = (ab ^ bb) & 0x80000000u;
+    if (am == 0u) {
+        return bit_pattern_to_float(sign);
+    }
+    if (bm == 0u) {
+        return bit_pattern_to_float(sign | 0x7F800000u);
+    }
+    if (am == 0x7F800000u) {
+        return bit_pattern_to_float(sign | 0x7F800000u);
+    }
+    if (bm == 0x7F800000u) {
+        return bit_pattern_to_float(sign);
+    }
+    int shift_b = 0;
+    const float bn = hoist_to_normal(b, &shift_b);  // normal magnitude, sign kept
+    return divide_scaled(a, bn, shift_b + k);
+}
+
+// x * 2^k for every value: zero, infinity and NaN unchanged, finite through hoist + scale_by_pow2.
+[[nodiscard]] ULPGRAD_HD inline float scale_value(float x, int k) noexcept {
+    const std::uint32_t bits = float_to_bit_pattern(x);
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if (magnitude == 0u || magnitude >= 0x7F800000u) {
+        return x;
+    }
+    int shift = 0;
+    const float h = hoist_to_normal(bit_pattern_to_float(magnitude), &shift);
+    const float scaled = scale_by_pow2(h, k - shift);
+    return bit_pattern_to_float(float_to_bit_pattern(scaled) | (bits & 0x80000000u));
+}
+
 }  // namespace detail
 }  // namespace ulpgrad

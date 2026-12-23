@@ -1,6 +1,7 @@
 // The multi-argument, multi-output and typed paths of the device harness, on
 // functions that are exact: `y0 = x0 + x1` and `y1 = x0 * x1` for pair.csv,
-// `y = x0 + x1 + x2` for the three-argument triple.csv, and the raw bool/int64
+// `y = x0 + x1 + x2` for the three-argument triple.csv, the four-argument and
+// four-output quad.csv (a + c, b + d, a - c, b - d), and the raw bool/int64
 // service fixture typed.csv.
 //
 // This is not a library function and no bound is declared for it. It exists
@@ -56,6 +57,14 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
     {"triple", 3, 1, [](const float* in, float* out) { out[0] = in[0] + in[1] + in[2]; }, {0}},
     {"typed", 1, 2, nullptr, {0, 0}, evaluate_typed,
      {OutputType::kBool, OutputType::kInt64}},
+    {"quad", 4, 4,
+     [](const float* in, float* out) {
+         out[0] = in[0] + in[2];
+         out[1] = in[1] + in[3];
+         out[2] = in[0] - in[2];
+         out[3] = in[1] - in[3];
+     },
+     {0, 0, 0, 0}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -73,6 +82,15 @@ __global__ void apply_fixture(const float* x, float* y, std::uint64_t* raw, int 
         y[(0 * kSlotOutputs + 1) * n + i] = a * b;
     } else if (arity == 3) {
         y[(1 * kSlotOutputs + 0) * n + i] = x[0 * n + i] + x[1 * n + i] + x[2 * n + i];
+    } else if (arity == 4) {
+        const float a = x[0 * n + i];
+        const float b = x[1 * n + i];
+        const float c = x[2 * n + i];
+        const float d = x[3 * n + i];
+        y[(3 * kSlotOutputs + 0) * n + i] = a + c;
+        y[(3 * kSlotOutputs + 1) * n + i] = b + d;
+        y[(3 * kSlotOutputs + 2) * n + i] = a - c;
+        y[(3 * kSlotOutputs + 3) * n + i] = b - d;
     } else {
         std::uint64_t b = typed_bool(x[i]);
         if (damage != 0 && i == 0) {
@@ -97,7 +115,7 @@ int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr,
                      "usage: %s <fixture-dir>\n"
-                     "  <fixture-dir> holds pair.csv, triple.csv and typed.csv, for example ..\\..\\tests\\data\n",
+                     "  <fixture-dir> holds pair.csv, triple.csv, typed.csv and quad.csv, for example ..\\..\\tests\\data\n",
                      argv[0]);
         return 1;
     }

@@ -10,4 +10,6 @@
 #define FTZ_RUN_MIN run_ftz_off_min
 #define FTZ_RUN_MAX run_ftz_off_max
 #define FTZ_RUN_TYPED run_ftz_off_typed
+#define FTZ_RUN_COMPLEX_UNARY run_ftz_off_complex_unary
+#define FTZ_RUN_COMPLEX_BINARY run_ftz_off_complex_binary
 #include "ftz_kernel.h"

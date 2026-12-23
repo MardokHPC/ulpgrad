@@ -348,6 +348,94 @@ each (3,500 uniform, 2,500 wide, 4,138 borders, 500 subnormal and 1,225 special 
 measured, 325 NaN inputs checked bit for bit, all eight buckets populated, on both compilers
 and on the device under both `-ftz` flags.
 
+## `complex` (operators and functions)
+
+`include/ulpgrad/complex.h` adds a `float32` complex layer: `ulpgrad::complex` is a plain aggregate
+`{float re; float im;}` (no `std::complex`, no `<complex>` in `include/`), and the operators live
+in namespace `ulpgrad` so ADL finds them. The arithmetic operators and `abs`, `arg`, `conj`, `norm`,
+`proj`, `polar` are `ULPGRAD_HD` and `noexcept`, and every primitive works on the bit patterns:
+zero tests, magnitude order, sign flips and NaN classification never use a float compare or a
+negation, so `-ftz=true` cannot flush a subnormal component. The helpers live in
+`detail/bits.h` (`add_ieee`, `multiply_ieee`, `divide_ieee`, `scale_value`) and
+`detail/complex_ops.h` (`complex_mul`, `complex_div` and the Smith step).
+
+**Golden format and measurement.** A complex argument is two consecutive columns `(re, im)`; two
+complex operands are four columns `(a.re, a.im, b.re, b.im)`; `polar` takes `(rho, theta)`; a
+complex result is two columns `(re, im)`. Each component is one record in `data/error-bounds.json`
+and one bound constant in `tables.h` (`complex_div_re_max_ulp`, `complex_div_im_max_ulp`, and so
+on). The measurement bucket is the existing one: the maximum magnitude over all argument columns,
+i.e. the larger complex component.
+
+**Semantics and bounds.**
+
+- `+`, binary `-` and unary `-` are exact (0 ULP): componentwise `add_ieee` and `detail::negate`,
+  with the IEEE signed-zero rules (`-0 + -0 = -0`, exact cancellation `+0`, `-(-0) = +0`). A NaN
+  payload stays on its own component, first operand first.
+- `==` and `!=` return `bool` on the bit patterns: a NaN component is never equal, `+0` equals
+  `-0`, otherwise the bits must match; `!=` is the negation.
+- `*` follows the paired NaN rule: if any of `a.re, a.im, b.re, b.im` is a NaN, both result
+  components carry the payload of the first one in that order before any arithmetic. Otherwise
+  the usual `(ac - bd, ad + bc)` is formed from `multiply_ieee` and `add_ieee` (with `negate` on
+  `bd`), so the IEEE tables for infinities and zeros decide the rest. Measured 1 ULP per
+  component (`complex_mul_re`, `complex_mul_im`).
+- `/` applies the rules in this order: paired NaN rule first; a divisor whose two components are
+  zero (bit test) gives the canonical quiet NaN `0x7FC00000` on both components; an axis divisor
+  (`d == 0` or `c == 0` on the bits) divides componentwise through `divide_ieee`; otherwise
+  Baudin-Smith with power-of-two prescaling (`up = 2^47`): the overflow/underflow limits are
+  tested on the magnitude bit patterns, components are scaled with `scale_value`, then
+  `r = small / big`, `den = big + small * r`, and each component is `(x + y*r)/den` with the
+  underflow-safe fallbacks (`y*r == 0` splits into `x/den + (y/den)*r`, `r == 0` forms
+  `x + small*(y/big)`), all through `add_ieee`, `multiply_ieee`, `divide_ieee`; the result is
+  scaled back with `scale_value`. Non-finite operands go through the same formula with the IEEE
+  tables — no separate Annex G table — and the special matrix of the golden file pins the NaN
+  results bit for bit, the finite ones within the declared bound. Measured 2 ULP on the real
+  component and 1 ULP on the imaginary one.
+- `abs(z)` is `hypot(re, im)` (2 ULP): an infinite component wins over a NaN (IEEE 754-2019 9.2),
+  otherwise a NaN payload is `re` first and `im` second.
+  `arg(z)` guards NaN on the bits in `(re, im)` order first, then calls `atan2(im, re)` (2 ULP).
+  `conj(z)` flips the imaginary sign bit (0 ULP). `norm(z)` is
+  `add_ieee(multiply_ieee(re, re), multiply_ieee(im, im))` (1 ULP; overflow to `+inf` is the
+  honest answer, `(±0, ±0)` gives `+0`, a NaN payload is `re` then `im`).
+  `proj(z)` follows `std::proj`: an infinite component yields `(+inf, copysign(+0, im))`,
+  otherwise the input bits are returned unchanged (0 ULP, NaN payloads included).
+  `polar(rho, theta)` guards NaN on the bits in `(rho, theta)` order and returns both components
+  with that payload; an infinite `theta` gives the canonical quiet NaN on both (from `sincos`),
+  and otherwise `sincos(theta)` supplies `(cos, sin)` and `multiply_ieee(rho, ·)` the two
+  products (2 / 2 ULP, measured separately for `re` and `im`).
+
+**PR #2788 cases.** `tests/test_complex.cpp` repeats the float cases of the upstream division
+discussion: `(u,u)/(u,u)`, `(4u,0)/(2,2)`, the partial-underflow pair
+`(-2u, 0x1.8p-80)/(0x1p-80, u)` and `(0x1.8p-80, -2u)/(u, 0x1p-80)` with `u = 2^-149`, the
+exact subnormal product `(0x802fffff, 0x1.8p-80)/(0x1.8p-79, 0x1.8p-127)` and the axis-aligned
+triples with `2^127` are checked bit for bit (0 ULP); the normal self-divisions are within
+`4 eps` and the `3e19`/`3e-25`/`1.5` range pairs and `2/z` within `8 eps · |expected|` of an
+exact binary64 reference. Those points are also rows of the committed `complex_div.csv`.
+
+**Sample and measurements.** The six two-column files (`complex_abs`, `complex_arg`,
+`complex_conj`, `complex_norm`, `complex_proj`, `complex_neg`) have 11,088 points each and the
+`polar` file 11,600; the six four-column files (`complex_add`, `complex_sub`, `complex_mul`,
+`complex_div`, `complex_eq`, `complex_ne`) have 21,596 points each, including the 10×10×10×10
+cartesian product of the special patterns. Every file populates all eight buckets: the unary files
+have 11,037 measured points per component, `complex_polar` 11,535 (re) and 11,527 (im), the binary
+files 13,899 (`add`/`sub`), 12,994 / 13,023 (`mul`), 13,099 (`div`) and 21,596 exact comparisons
+each for `eq`/`ne`; NaN points are compared bit for bit with zero mismatches.
+Worst measured inputs: `complex_abs` `(0x3A812C77, 0x3BD9D378)`, `complex_arg`
+`(0x3414DE13, 0x33921983)`, `complex_norm` `(0x9E4DE4D7, 0x1EC51DC2)`, `complex_polar` re
+`(0x3FAD9651, 0xBFF49A41)` and im `(0x3F3ADDC0, 0x5A43F5B9)`, `complex_mul` re
+`(0x413A00C6, 0xC032619F, 0x0002528E, 0x80009F16)`, `complex_div` re
+`(0xF2DF673A, 0x003D9AB2, 0x0800AAE5, 0x47560C61)` at 2 ULP and im
+`(0x0DBDFD0A, 0x0B879A64, 0x4D84B21E, 0xCDF1361C)` at 1 ULP.
+
+**Double rounding on the subnormal grid.** `multiply_ieee` and `divide_ieee` reuse the library's
+`multiply_scaled` / `divide_scaled`, which round the significand in the normal range and then
+round once on the subnormal grid; a result subnormal to about one binade can therefore differ
+from the hardware's single rounding by 1 ULP. That is measured (`tests/test_complex.cpp` checks
+the helper sweep against the hardware with at most 1 ULP on subnormal results, and the declared
+bound includes it) rather than hidden; `add_ieee` is an exact integer round-to-nearest-even add
+and matches the hardware bit for bit on every pair. The device-side `-ftz=true` check for the
+complex files and subnormal placements lives in `tests/device/ftz_check.cu`; the measured device
+table is recorded in [`docs/ftz.md`](ftz.md) by the device run.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at

@@ -218,13 +218,18 @@ TEST(TableFreshness, MeasuredJsonNamesEveryShippedFunction) {
                               "isfinite", "isinf", "isnan", "llround", "log", "log10", "log1p",
                               "log2", "lround", "max", "min", "pow", "remainder", "round",
                               "rsqrt", "sigmoid", "silu", "sin", "sincos", "sinh", "sqrt", "tan",
-                              "tanh", "trunc"};
+                              "tanh", "trunc", "complex_abs", "complex_arg", "complex_conj",
+                              "complex_norm", "complex_proj", "complex_polar", "complex_add",
+                              "complex_sub", "complex_neg", "complex_mul", "complex_div",
+                              "complex_eq", "complex_ne"};
     for (const char* name : expected) {
         const ParsedFunction* function = find(functions, name);
         ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name << " entry";
         const bool predicate = std::strcmp(name, "isfinite") == 0 ||
                                std::strcmp(name, "isinf") == 0 ||
-                               std::strcmp(name, "isnan") == 0;
+                               std::strcmp(name, "isnan") == 0 ||
+                               std::strcmp(name, "complex_eq") == 0 ||
+                               std::strcmp(name, "complex_ne") == 0;
         const bool integer = std::strcmp(name, "lround") == 0 ||
                              std::strcmp(name, "llround") == 0;
         const char* type = predicate ? "bool" : (integer ? "int64" : "binary32");
@@ -374,7 +379,7 @@ TEST(TableFreshness, EveryCompilerMeasurementCoversTheSameSample) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 48u) << "a compiler measurement is missing or has fewer "
+    EXPECT_EQ(functions.size(), 69u) << "a compiler measurement is missing or has fewer "
                                          "functions than the canonical one";
     for (const ParsedFunction& function : functions) {
         EXPECT_EQ(function.buckets.size(), 8u) << function.name;
@@ -969,6 +974,100 @@ TEST(TableFreshness, MaxBoundsMatchTheMeasuredJson) {
     SCOPED_TRACE("max");
     expect_matches(*function, ulpgrad::max_error_bounds, ulpgrad::max_error_bounds_count,
                    ulpgrad::max_max_ulp);
+}
+
+TEST(TableFreshness, ComplexBoundsMatchTheMeasuredJson) {
+    // Per component: a complex result has one bound per output, named _re and _im.
+    std::string error;
+    const std::vector<ParsedFunction> functions = load_merged(&error);
+    ASSERT_TRUE(error.empty()) << error;
+    struct Single {
+        const char* name;
+        const ulpgrad::ErrorBound* bounds;
+        int count;
+        int max_ulp;
+    };
+    const Single singles[] = {
+        {"complex_abs", ulpgrad::complex_abs_error_bounds, ulpgrad::complex_abs_error_bounds_count,
+         ulpgrad::complex_abs_max_ulp},
+        {"complex_arg", ulpgrad::complex_arg_error_bounds, ulpgrad::complex_arg_error_bounds_count,
+         ulpgrad::complex_arg_max_ulp},
+        {"complex_norm", ulpgrad::complex_norm_error_bounds,
+         ulpgrad::complex_norm_error_bounds_count, ulpgrad::complex_norm_max_ulp},
+    };
+    for (const Single& single : singles) {
+        const ParsedFunction* function = find(functions, single.name);
+        ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << single.name;
+        SCOPED_TRACE(single.name);
+        expect_matches(*function, single.bounds, single.count, single.max_ulp);
+    }
+    struct Pair {
+        const char* name;
+        const ulpgrad::ErrorBound* re_bounds;
+        int re_count;
+        int re_max;
+        const ulpgrad::ErrorBound* im_bounds;
+        int im_count;
+        int im_max;
+    };
+    const Pair pairs[] = {
+        {"complex_conj", ulpgrad::complex_conj_re_error_bounds,
+         ulpgrad::complex_conj_re_error_bounds_count, ulpgrad::complex_conj_re_max_ulp,
+         ulpgrad::complex_conj_im_error_bounds, ulpgrad::complex_conj_im_error_bounds_count,
+         ulpgrad::complex_conj_im_max_ulp},
+        {"complex_proj", ulpgrad::complex_proj_re_error_bounds,
+         ulpgrad::complex_proj_re_error_bounds_count, ulpgrad::complex_proj_re_max_ulp,
+         ulpgrad::complex_proj_im_error_bounds, ulpgrad::complex_proj_im_error_bounds_count,
+         ulpgrad::complex_proj_im_max_ulp},
+        {"complex_polar", ulpgrad::complex_polar_re_error_bounds,
+         ulpgrad::complex_polar_re_error_bounds_count, ulpgrad::complex_polar_re_max_ulp,
+         ulpgrad::complex_polar_im_error_bounds, ulpgrad::complex_polar_im_error_bounds_count,
+         ulpgrad::complex_polar_im_max_ulp},
+        {"complex_add", ulpgrad::complex_add_re_error_bounds,
+         ulpgrad::complex_add_re_error_bounds_count, ulpgrad::complex_add_re_max_ulp,
+         ulpgrad::complex_add_im_error_bounds, ulpgrad::complex_add_im_error_bounds_count,
+         ulpgrad::complex_add_im_max_ulp},
+        {"complex_sub", ulpgrad::complex_sub_re_error_bounds,
+         ulpgrad::complex_sub_re_error_bounds_count, ulpgrad::complex_sub_re_max_ulp,
+         ulpgrad::complex_sub_im_error_bounds, ulpgrad::complex_sub_im_error_bounds_count,
+         ulpgrad::complex_sub_im_max_ulp},
+        {"complex_neg", ulpgrad::complex_neg_re_error_bounds,
+         ulpgrad::complex_neg_re_error_bounds_count, ulpgrad::complex_neg_re_max_ulp,
+         ulpgrad::complex_neg_im_error_bounds, ulpgrad::complex_neg_im_error_bounds_count,
+         ulpgrad::complex_neg_im_max_ulp},
+        {"complex_mul", ulpgrad::complex_mul_re_error_bounds,
+         ulpgrad::complex_mul_re_error_bounds_count, ulpgrad::complex_mul_re_max_ulp,
+         ulpgrad::complex_mul_im_error_bounds, ulpgrad::complex_mul_im_error_bounds_count,
+         ulpgrad::complex_mul_im_max_ulp},
+        {"complex_div", ulpgrad::complex_div_re_error_bounds,
+         ulpgrad::complex_div_re_error_bounds_count, ulpgrad::complex_div_re_max_ulp,
+         ulpgrad::complex_div_im_error_bounds, ulpgrad::complex_div_im_error_bounds_count,
+         ulpgrad::complex_div_im_max_ulp},
+    };
+    for (const Pair& pair : pairs) {
+        const ParsedFunction* re = find(functions, pair.name, 0);
+        const ParsedFunction* im = find(functions, pair.name, 1);
+        ASSERT_NE(re, nullptr) << "data/error-bounds.json has no " << pair.name << " output 0";
+        ASSERT_NE(im, nullptr) << "data/error-bounds.json has no " << pair.name << " output 1";
+        SCOPED_TRACE(std::string(pair.name) + " re");
+        expect_matches(*re, pair.re_bounds, pair.re_count, pair.re_max);
+        SCOPED_TRACE(std::string(pair.name) + " im");
+        expect_matches(*im, pair.im_bounds, pair.im_count, pair.im_max);
+    }
+    for (const char* name : {"complex_eq", "complex_ne"}) {
+        const ParsedFunction* function = find(functions, name);
+        ASSERT_NE(function, nullptr) << "data/error-bounds.json has no " << name;
+        SCOPED_TRACE(name);
+        if (std::strcmp(name, "complex_eq") == 0) {
+            expect_exact_matches(*function, ulpgrad::complex_eq_exact_bounds,
+                                 ulpgrad::complex_eq_exact_bounds_count,
+                                 ulpgrad::complex_eq_max_mismatches);
+        } else {
+            expect_exact_matches(*function, ulpgrad::complex_ne_exact_bounds,
+                                 ulpgrad::complex_ne_exact_bounds_count,
+                                 ulpgrad::complex_ne_max_mismatches);
+        }
+    }
 }
 
 TEST(TableFreshness, ReadmeBenchmarksMatchTheCommittedSnapshot) {
