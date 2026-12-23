@@ -196,6 +196,7 @@ if(ULPGRAD_BUILD_TESTS)
     ulpgrad_add_test(test_fma tests/test_fma.cpp)
     ulpgrad_add_test(test_gelu tests/test_gelu.cpp)
     ulpgrad_add_test(test_sigmoid_silu tests/test_sigmoid_silu.cpp)
+    ulpgrad_add_test(test_complex tests/test_complex.cpp)
     ulpgrad_add_test(test_special_cases tests/test_special_cases.cpp)
     ulpgrad_add_test(test_table_freshness tests/test_table_freshness.cpp)
     # The golden format reader and the measurement core are shared with the device

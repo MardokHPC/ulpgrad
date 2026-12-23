@@ -65,6 +65,8 @@ struct Slot {
     void (*evaluate_exact)(const float* arguments, std::uint64_t* results) = nullptr;
     ulpgrad_reference::OutputType output_types[kMaxOutputs] = {
         ulpgrad_reference::OutputType::kBinary32,
+        ulpgrad_reference::OutputType::kBinary32,
+        ulpgrad_reference::OutputType::kBinary32,
         ulpgrad_reference::OutputType::kBinary32};
 };
 

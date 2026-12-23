@@ -34,6 +34,7 @@
 #include "measurement_env.h"
 #include "reference_csv.h"
 
+#include "ulpgrad/complex.h"
 #include "ulpgrad/erf.h"
 #include "ulpgrad/exp.h"
 #include "ulpgrad/fma.h"
@@ -82,6 +83,7 @@ constexpr struct {
     void (*evaluate)(const float* arguments, float* results);
     void (*evaluate_exact)(const float* arguments, std::uint64_t* results) = nullptr;
     const char* output_types = nullptr;
+    const char* components = nullptr;
 } kFunctions[] = {
     {"acos", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acos(in[0]); }},
     {"acosh", 1, 1, [](const float* in, float* out) { out[0] = ulpgrad::acosh(in[0]); }},
@@ -146,6 +148,69 @@ constexpr struct {
      "int64"},
     {"min", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::min(in[0], in[1]); }},
     {"max", 2, 1, [](const float* in, float* out) { out[0] = ulpgrad::max(in[0], in[1]); }},
+    {"complex_abs", 2, 1, [](const float* in, float* out) {
+         out[0] = ulpgrad::abs(ulpgrad::complex{in[0], in[1]});
+     }},
+    {"complex_arg", 2, 1, [](const float* in, float* out) {
+         out[0] = ulpgrad::arg(ulpgrad::complex{in[0], in[1]});
+     }},
+    {"complex_conj", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::conj(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_norm", 2, 1, [](const float* in, float* out) {
+         out[0] = ulpgrad::norm(ulpgrad::complex{in[0], in[1]});
+     }},
+    {"complex_proj", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::proj(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_polar", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::polar(in[0], in[1]);
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_add", 4, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::complex{in[0], in[1]} + ulpgrad::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_sub", 4, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::complex{in[0], in[1]} - ulpgrad::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_neg", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = -ulpgrad::complex{in[0], in[1]};
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_mul", 4, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::complex{in[0], in[1]} * ulpgrad::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_div", 4, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::complex{in[0], in[1]} / ulpgrad::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_eq", 4, 1, nullptr,
+     [](const float* in, std::uint64_t* out) {
+         out[0] = (ulpgrad::complex{in[0], in[1]} == ulpgrad::complex{in[2], in[3]}) ? 1u : 0u;
+     },
+     "bool"},
+    {"complex_ne", 4, 1, nullptr,
+     [](const float* in, std::uint64_t* out) {
+         out[0] = (ulpgrad::complex{in[0], in[1]} != ulpgrad::complex{in[2], in[3]}) ? 1u : 0u;
+     },
+     "bool"},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);
@@ -171,6 +236,23 @@ std::string worst_text(const std::uint32_t* inputs, int arity) {
         text += pattern;
     }
     return text;
+}
+
+// The name of one component of a `components` list ("re,im"), empty when absent.
+std::string component_name(const char* components, int output) {
+    if (components == nullptr) {
+        return std::string();
+    }
+    const char* begin = components;
+    for (int i = 0; i < output; ++i) {
+        const char* comma = std::strchr(begin, ',');
+        if (comma == nullptr) {
+            return std::string();
+        }
+        begin = comma + 1;
+    }
+    const char* comma = std::strchr(begin, ',');
+    return comma == nullptr ? std::string(begin) : std::string(begin, comma);
 }
 
 const char* output_type_name(ulpgrad_reference::OutputType type) {
@@ -269,6 +351,11 @@ void emit_json(std::FILE* out, const std::vector<ulpgrad_reference::File>& files
             std::fprintf(out, "    {\n");
             std::fprintf(out, "      \"name\": \"%s\",\n", kFunctions[f].name);
             std::fprintf(out, "      \"output\": %d,\n", o);
+            const std::string component =
+                file.outputs > 1 ? component_name(kFunctions[f].components, o) : std::string();
+            if (!component.empty()) {
+                std::fprintf(out, "      \"component\": \"%s\",\n", component.c_str());
+            }
             std::fprintf(out, "      \"output_type\": \"%s\",\n", output_type_name(type));
             std::fprintf(out, "      \"arity\": %d,\n", file.arity);
             std::fprintf(out, "      \"outputs\": %d,\n", file.outputs);

@@ -18,8 +18,9 @@ twenty-function tree at `21c60d9`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, 
 M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`),
 M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2 (`ceil`,
 `floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
-cover forty-seven functions, 465,163 golden points, 14,302,926 parity comparisons and 474,691 bound
-comparisons; the parity count is in `docs/compiler-parity.md`, the other two also in `README.md`.
+cover sixty golden files — the forty-seven float32 functions and the complex layer — 672,867 golden
+points, 18,277,025 parity comparisons and 813,643 bound comparisons, all quoted in `README.md`; the
+`docs/compiler-parity.md` pair run is the one of the 0.9.0 tree.
 
 ## Machine and toolchains
 

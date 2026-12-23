@@ -1,6 +1,7 @@
 // examples/all_functions.cpp: every public function in one file, built by CI on every host job.
 #include <cstdio>
 
+#include <ulpgrad/complex.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/fma.h>
@@ -90,6 +91,23 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
+    // complex float32: six functions and seven operators, componentwise on the bits
+    ulpgrad::complex z{x, y};
+    ulpgrad::complex w{y, x};
+    float cz_abs = ulpgrad::abs(z);      // hypot(re, im): an infinity wins over a NaN
+    float cz_arg = ulpgrad::arg(z);      // atan2(im, re), NaN payload per argument order
+    float cz_norm = ulpgrad::norm(z);    // re*re + im*im with the IEEE multiply and add
+    ulpgrad::complex cz_conj = ulpgrad::conj(z);    // imaginary sign flipped on the bits
+    ulpgrad::complex cz_proj = ulpgrad::proj(z);    // infinite -> (+inf, copysign(+0, im))
+    ulpgrad::complex cz_polar = ulpgrad::polar(x, y);  // rho * (cos theta, sin theta)
+    ulpgrad::complex cz_add = z + w;     // exact componentwise IEEE add
+    ulpgrad::complex cz_sub = z - w;     // exact componentwise subtract
+    ulpgrad::complex cz_neg = -z;        // sign flip on the bits
+    ulpgrad::complex cz_mul = z * w;     // paired NaN rule, Smith-free formula
+    ulpgrad::complex cz_div = z / w;     // Smith on the bits with power-of-two prescaling
+    bool cz_eq = z == w;                 // bit-level IEEE equality without NaN
+    bool cz_ne = z != w;                 // negation of ==
+
     // float64, opt-in: thirty-nine functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
     double dlg = ulpgrad::fp64::log(1.0);  // +0
@@ -138,7 +156,11 @@ float all_of_them(float x, float y) {
            ge + ef + ec + sn + cs + sn2 + cs2 + tn + at2 + atn + ash + ach + ath + as + ac + hy +
            pw + fm + rm + fm2 + ab + csg + static_cast<float>(inan) + static_cast<float>(iinf) +
            static_cast<float>(ifin) + cl + fl + tc + rn + static_cast<float>(lr) +
-           static_cast<float>(llr) + mn + mx + static_cast<float>(dex) + static_cast<float>(dlg) +
+           static_cast<float>(llr) + mn + mx + cz_abs + cz_arg + cz_norm + cz_conj.re + cz_conj.im +
+           cz_proj.re + cz_proj.im + cz_polar.re + cz_polar.im + cz_add.re + cz_add.im +
+           cz_sub.re + cz_sub.im + cz_neg.re + cz_neg.im + cz_mul.re + cz_mul.im + cz_div.re +
+           cz_div.im + static_cast<float>(cz_eq) + static_cast<float>(cz_ne) +
+           static_cast<float>(dex) + static_cast<float>(dlg) +
            static_cast<float>(dab) + static_cast<float>(dcs) + static_cast<float>(dinan) +
            static_cast<float>(diinf) + static_cast<float>(difin) + static_cast<float>(dcl) +
            static_cast<float>(dfl) + static_cast<float>(dtc) + static_cast<float>(drn) +
@@ -155,7 +177,7 @@ float all_of_them(float x, float y) {
 }
 
 int main() {
-    std::printf("sum of the eighty-eight results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the 109 results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

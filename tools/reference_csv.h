@@ -34,6 +34,11 @@
 // it that is checked on load, so a hand-edited header cannot pass. A record is
 // `arity` arguments followed by `outputs` results, comma-separated, no spaces.
 //
+// Complex convention: a complex argument is two consecutive columns (re, im); two
+// complex operands are four columns (a.re, a.im, b.re, b.im); polar takes two
+// columns (rho, theta); a complex result is two columns (re, im); a real result is
+// one; a bool is one. Everything is binary32 except bool.
+//
 // Both the host tools (tools/measure_bounds.cpp, the unit tests) and the device
 // suites (tests/device/*.cu) include this header: two parsers of one schema
 // diverge, and the one that diverges is always the one nobody runs.
@@ -71,12 +76,11 @@ constexpr int kSchema64 = 4;
 // (0 or 1) or an int64 (two's complement).
 enum class OutputType { kBinary32, kBool, kInt64, kBinary64 };
 
-// What the harness can carry today: `sin`/`cos`/`sincos`/`atan2`/`hypot`/`pow`
-// need at most two arguments and two results; a three-argument function is the
-// first that needs a third input column. A fourth is a compile error here rather
-// than a wrong stride discovered by a bound that suddenly fails.
-constexpr int kMaxArity = 3;
-constexpr int kMaxOutputs = 2;
+// What the harness can carry: two complex operands take four argument columns and
+// two complex results take four output columns. A fifth column is a compile error
+// here rather than a wrong stride discovered by a bound that suddenly fails.
+constexpr int kMaxArity = 4;
+constexpr int kMaxOutputs = 4;
 
 // What distinguishes the two word sizes: the field width, the binary type and
 // the hex reader. Everything else about the format is shared.

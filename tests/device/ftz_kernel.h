@@ -9,6 +9,7 @@
 // one-result stride would silently compare the sine against the cosine.
 #pragma once
 
+#include <ulpgrad/complex.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/fma.h>
@@ -162,6 +163,53 @@ __global__ void apply_fma(const float* x_in, const float* y_in, const float* z_i
     }
 }
 
+// Complex unary block: 11 columns, abs/arg/conj(re,im)/norm/proj(re,im)/polar(re,im)/neg(re,im).
+__global__ void apply_complex_unary(const float* re_in, const float* im_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        const ulpgrad::complex z{re_in[i], im_in[i]};
+        out[(0 * n) + i] = ulpgrad::abs(z);
+        out[(1 * n) + i] = ulpgrad::arg(z);
+        const ulpgrad::complex cj = ulpgrad::conj(z);
+        out[(2 * n) + i] = cj.re;
+        out[(3 * n) + i] = cj.im;
+        out[(4 * n) + i] = ulpgrad::norm(z);
+        const ulpgrad::complex pj = ulpgrad::proj(z);
+        out[(5 * n) + i] = pj.re;
+        out[(6 * n) + i] = pj.im;
+        const ulpgrad::complex pw = ulpgrad::polar(re_in[i], im_in[i]);
+        out[(7 * n) + i] = pw.re;
+        out[(8 * n) + i] = pw.im;
+        const ulpgrad::complex ng = -z;
+        out[(9 * n) + i] = ng.re;
+        out[(10 * n) + i] = ng.im;
+    }
+}
+
+// Complex binary block: 8 float columns add/sub/mul/div and 2 raw bool columns eq/ne.
+__global__ void apply_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
+                                     const float* bi_in, float* out, std::uint64_t* raw, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        const ulpgrad::complex a{ar_in[i], ai_in[i]};
+        const ulpgrad::complex b{br_in[i], bi_in[i]};
+        const ulpgrad::complex sum = a + b;
+        out[(0 * n) + i] = sum.re;
+        out[(1 * n) + i] = sum.im;
+        const ulpgrad::complex diff = a - b;
+        out[(2 * n) + i] = diff.re;
+        out[(3 * n) + i] = diff.im;
+        const ulpgrad::complex prod = a * b;
+        out[(4 * n) + i] = prod.re;
+        out[(5 * n) + i] = prod.im;
+        const ulpgrad::complex quot = a / b;
+        out[(6 * n) + i] = quot.re;
+        out[(7 * n) + i] = quot.im;
+        raw[(0 * n) + i] = (a == b) ? 1u : 0u;
+        raw[(1 * n) + i] = (a != b) ? 1u : 0u;
+    }
+}
+
 }  // namespace
 
 void FTZ_RUN(const float* x, float* y, int n) {
@@ -206,4 +254,13 @@ void FTZ_RUN_MAX(const float* x_in, const float* y_in, float* out, int n) {
 
 void FTZ_RUN_TYPED(const float* x, std::uint64_t* out, int n) {
     apply_typed<<<(n + 255) / 256, 256>>>(x, out, n);
+}
+
+void FTZ_RUN_COMPLEX_UNARY(const float* re_in, const float* im_in, float* out, int n) {
+    apply_complex_unary<<<(n + 255) / 256, 256>>>(re_in, im_in, out, n);
+}
+
+void FTZ_RUN_COMPLEX_BINARY(const float* ar_in, const float* ai_in, const float* br_in,
+                            const float* bi_in, float* out, std::uint64_t* raw, int n) {
+    apply_complex_binary<<<(n + 255) / 256, 256>>>(ar_in, ai_in, br_in, bi_in, out, raw, n);
 }

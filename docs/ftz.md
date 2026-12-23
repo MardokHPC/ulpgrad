@@ -379,6 +379,27 @@ other operand, both NaN the first argument), signed zeros and the order of subno
 infinities depend only on bits and no fp32 operation can flush them. No mismatch on the golden
 sample, the subnormal sweep or any pair block.
 
+## The complex layer
+
+The complex layer (`ulpgrad::complex`: seven operators and `abs`, `arg`, `conj`, `norm`, `proj`,
+`polar`) is checked as its own block, with 13 golden files (`complex_*`, 338,952 result points) and
+a sweep of its own instead of the scalar union. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and
+in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between `-ftz=false` and
+`-ftz=true` on the 13 golden files, 0 on the 100,663,296 subnormal placements — every float32
+subnormal pattern, both signs and `±0` (16,777,216 patterns), in each of the two input columns of
+the unary block (companion `1`) and in each of the four columns of the binary block (fixed
+companions `1`, `2`, `0.5`), six placements per chunk, eight chunks — and 0 host/device
+differences. Every per-component `max_ulp` stays within the declared bound under the flag: `abs`
+2, `arg` 2, `conj` 0, `norm` 1, `proj` 0, `polar` 2 (re / im 2 / 2), `+` 0, binary `-` 0, unary
+`-` 0, `*` 1 (1 / 1), `/` 2 (2 / 1), `==` and `!=` 0 mismatches. The layer does no fp32 operation
+on a subnormal operand or a subnormal result: zero tests, magnitude order, sign flips and NaN
+classification are on the bit patterns; `+`, binary `-` and unary `-` are an exact integer add
+and a bit xor; `==` and `!=` compare bits; `abs` and `arg` delegate to `hypot` and `atan2`; `*` and
+`/` route every multiplication and division through `multiply_ieee` / `divide_ieee`, which hoist
+normal operands, compute in the normal range and scale back once on the subnormal grid, and the
+division prescaling is a power-of-two move on the exponent field. A NaN result is compared bit for
+bit on the golden sample. No mismatch on the golden files, the subnormal placements or any block.
+
 ## The other side: libdevice and the intrinsics
 
 Every table above compares the library with itself. The question a consumer asks is what
@@ -585,10 +606,10 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The golden sample is 465,163 points; the sweep
-  is exhaustive over subnormal arguments and silent about the other 4 billion
-  normal floats. A normal argument is covered because the golden files contain
-  one, not because anything enumerates them.
+- **The sample, not the domain.** The float32 golden sample is 672,867 points in 60 files; the
+  sweep is exhaustive over subnormal arguments — the scalar functions and the complex blocks
+  alike — and silent about the other 4 billion normal floats. A normal argument is covered
+  because the golden files contain one, not because anything enumerates them.
 - **One toolchain pair per platform.** nvcc 12.4.131 with GCC 15.2.0 in WSL2 and
   nvcc 12.6.20 with MSVC 14.44 on Windows, `sm_75`, driver 610.88. Another CUDA
   release is another measurement, and it is another libdevice: the table in the previous

@@ -1,3 +1,4 @@
+#include <ulpgrad/complex.h>
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
 #include <ulpgrad/fma.h>
@@ -1249,4 +1250,36 @@ TEST(Predicates, IsnanIsinfIsfiniteClassifyEverySpecialPattern) {
         EXPECT_FALSE(ulpgrad::isinf(x)) << "0x" << std::hex << bits;
         EXPECT_TRUE(ulpgrad::isfinite(x)) << "0x" << std::hex << bits;
     }
+}
+
+// ----------------------------------------------------------------------------- //
+// complex: componentwise specials
+// ----------------------------------------------------------------------------- //
+
+TEST(SpecialCases, ComplexOperatorsKeepComponentwiseSpecialValues) {
+    const std::uint32_t payload = 0x7FC00001u;
+    const ulpgrad::complex z = ulpgrad::complex{from_bits(payload), from_bits(kOne)};
+    const ulpgrad::complex sum = z + ulpgrad::complex{from_bits(kOne), from_bits(kOne)};
+    EXPECT_EQ(bits_of(sum.re), payload);
+    EXPECT_EQ(bits_of(sum.im), 0x40000000u);
+    const ulpgrad::complex negated = -ulpgrad::complex{from_bits(kNegZero), from_bits(kNegZero)};
+    EXPECT_EQ(bits_of(negated.re), kPosZero);
+    EXPECT_EQ(bits_of(negated.im), kPosZero);
+    const ulpgrad::complex conj = ulpgrad::conj(ulpgrad::complex{from_bits(kOne),
+                                                                 from_bits(kNegZero)});
+    EXPECT_EQ(bits_of(conj.re), kOne);
+    EXPECT_EQ(bits_of(conj.im), kPosZero);
+    const ulpgrad::complex prod = z * ulpgrad::complex{from_bits(kOne), from_bits(kOne)};
+    EXPECT_EQ(bits_of(prod.re), payload);
+    EXPECT_EQ(bits_of(prod.im), payload);
+    const ulpgrad::complex q = ulpgrad::complex{from_bits(kOne), from_bits(kOne)} /
+                               ulpgrad::complex{from_bits(kPosZero), from_bits(kPosZero)};
+    EXPECT_EQ(bits_of(q.re), kQuietNan);
+    EXPECT_EQ(bits_of(q.im), kQuietNan);
+    const ulpgrad::complex z_same{from_bits(payload), from_bits(kOne)};
+    const ulpgrad::complex z_zero_first{from_bits(kPosZero), from_bits(kNegZero)};
+    const ulpgrad::complex z_zero_other{from_bits(kNegZero), from_bits(kPosZero)};
+    EXPECT_FALSE(z == z_same);
+    EXPECT_TRUE(z != z_same);
+    EXPECT_TRUE(z_zero_first == z_zero_other);
 }

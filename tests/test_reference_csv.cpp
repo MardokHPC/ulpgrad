@@ -8,7 +8,7 @@
 //
 // What is checked:
 //
-//   * every committed golden file (47) parses, with the arity, output count and
+//   * every committed golden file (60) parses, with the arity, output count and
 //     output types it says it has, and its declared point count matches its
 //     records;
 //   * the reader refuses the ways a file would lie: no schema line, an old schema
@@ -45,9 +45,10 @@ constexpr const char* kFunctions[] = {
     "log1p", "log2", "rsqrt", "sigmoid", "silu", "tanh",
 };
 
-// Every committed golden file, with the shape it must declare: 47 functions,
+// Every committed golden file, with the shape it must declare: 60 functions,
 // including the two- and three-argument files, the two-output sincos, the three
-// bool predicates and the two int64 rounding functions.
+// bool predicates, the two int64 rounding functions and the thirteen complex
+// files (four-argument binary operators, bool equality).
 struct GoldenShape {
     const char* name;
     int arity;
@@ -72,9 +73,22 @@ constexpr GoldenShape kCommittedFiles[] = {
     {"round", 1, 1},     {"rsqrt", 1, 1},    {"sigmoid", 1, 1},   {"silu", 1, 1},
     {"sin", 1, 1},       {"sincos", 1, 2},   {"sinh", 1, 1},      {"sqrt", 1, 1},
     {"tan", 1, 1},       {"tanh", 1, 1},     {"trunc", 1, 1},
+    {"complex_abs", 2, 1},
+    {"complex_add", 4, 2},
+    {"complex_arg", 2, 1},
+    {"complex_conj", 2, 2},
+    {"complex_div", 4, 2},
+    {"complex_eq", 4, 1, ulpgrad_reference::OutputType::kBool},
+    {"complex_mul", 4, 2},
+    {"complex_ne", 4, 1, ulpgrad_reference::OutputType::kBool},
+    {"complex_neg", 2, 2},
+    {"complex_norm", 2, 1},
+    {"complex_polar", 2, 2},
+    {"complex_proj", 2, 2},
+    {"complex_sub", 4, 2},
 };
 
-static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 47,
+static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 60,
               "every committed golden file has a shape entry");
 
 // Every committed fp64 golden file: 39 functions, schema 4 with 16 hex digits
@@ -113,6 +127,7 @@ std::string typed64_path() {
 
 std::string pair_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/pair.csv"; }
 std::string triple_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/triple.csv"; }
+std::string quad_path() { return std::string(ULPGRAD_SOURCE_DIR) + "/tests/data/quad.csv"; }
 
 // The fixture's function, exact in float32 on every point it contains.
 void evaluate_pair(const float* arguments, float* results) {
@@ -253,16 +268,31 @@ TEST(ReferenceCsv, RefusesAFileWithoutTheSchemaLine) {
 TEST(ReferenceCsv, RefusesAnArityPastTheLimit) {
     const std::string text =
         "# schema: 4\n"
-        "# function: quad\n"
-        "# arity: 4\n"
+        "# function: five\n"
+        "# arity: 5\n"
         "# outputs: 1\n"
         "# output_types: binary32\n"
         "# points: 1\n"
         "# columns: input1_bits_hex,input2_bits_hex,input3_bits_hex,input4_bits_hex,"
-        "output1_bits_hex\n"
-        "3f800000,3f800000,3f800000,3f800000,40800000\n";
+        "input5_bits_hex,output1_bits_hex\n"
+        "3f800000,3f800000,3f800000,3f800000,3f800000,40800000\n";
     const std::string error = expect_parse_error(text);
     EXPECT_NE(error.find("arity"), std::string::npos) << error;
+}
+
+TEST(ReferenceCsv, RefusesAnOutputsPastTheLimit) {
+    const std::string text =
+        "# schema: 4\n"
+        "# function: five\n"
+        "# arity: 1\n"
+        "# outputs: 5\n"
+        "# output_types: binary32,binary32,binary32,binary32,binary32\n"
+        "# points: 1\n"
+        "# columns: input1_bits_hex,output1_bits_hex,output2_bits_hex,output3_bits_hex,"
+        "output4_bits_hex,output5_bits_hex\n"
+        "3f800000,3f800000,3f800000,3f800000,3f800000,3f800000\n";
+    const std::string error = expect_parse_error(text);
+    EXPECT_NE(error.find("outputs"), std::string::npos) << error;
 }
 
 TEST(ReferenceCsv, RefusesColumnsThatDisagreeWithTheCounts) {
@@ -755,6 +785,44 @@ TEST(ReferenceCsv, ReadsTwoArgumentsAndTwoResults) {
     EXPECT_EQ(file.input(2, 1), 0x80000000u);
     EXPECT_EQ(file.output(2, 0), 0x00000000u);
     EXPECT_EQ(file.output(2, 1), 0x80000000u);
+}
+
+TEST(ReferenceCsv, ReadsFourArgumentsAndFourResults) {
+    ulpgrad_reference::File file;
+    std::string error;
+    ASSERT_TRUE(ulpgrad_reference::read(quad_path(), &file, &error)) << error;
+    EXPECT_EQ(file.arity, 4);
+    EXPECT_EQ(file.outputs, 4);
+    for (int o = 0; o < file.outputs; ++o) {
+        EXPECT_EQ(file.output_type(o), ulpgrad_reference::OutputType::kBinary32);
+    }
+    ASSERT_EQ(file.rows(), 6u);
+    EXPECT_EQ(file.input(0, 0), 0x3F800000u);
+    EXPECT_EQ(file.input(0, 1), 0x40000000u);
+    EXPECT_EQ(file.input(0, 2), 0x40400000u);
+    EXPECT_EQ(file.input(0, 3), 0x3F000000u);
+    EXPECT_EQ(file.output(0, 0), 0x40800000u);
+    EXPECT_EQ(file.output(0, 1), 0x40200000u);
+    EXPECT_EQ(file.output(0, 2), 0xC0000000u);
+    EXPECT_EQ(file.output(0, 3), 0x3FC00000u);
+
+    ulpgrad_measure::Result result;
+    ulpgrad_measure::measure(
+        file,
+        [](const float* in, float* out) {
+            out[0] = in[0] + in[2];
+            out[1] = in[1] + in[3];
+            out[2] = in[0] - in[2];
+            out[3] = in[1] - in[3];
+        },
+        &result);
+    EXPECT_EQ(result.arity, 4);
+    EXPECT_EQ(result.outputs, 4);
+    EXPECT_EQ(result.points, 6);
+    for (int o = 0; o < 4; ++o) {
+        EXPECT_EQ(result.output[o].max_ulp, 0u) << "output " << o;
+        EXPECT_EQ(result.output[o].measured, 6) << "output " << o;
+    }
 }
 
 TEST(ReferenceCsv, ReadsThreeArguments) {

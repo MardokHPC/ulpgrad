@@ -4620,6 +4620,622 @@ def minmax_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# complex float32
+#
+# The complex type is two float32 columns (re, im); two complex operands are
+# four columns (a.re, a.im, b.re, b.im). The reference computes each binary32
+# primitive from the exact Fraction of its inputs with direct round-to-nearest-
+# even and the IEEE signed-zero and NaN rules the Fraction arithmetic does not
+# carry. Operators that combine primitives follow the IEEE formula of the
+# header (multiply, then add/subtract with a sign xor); division uses the exact
+# rational quotient for finite inputs and the header's IEEE Smith formula for
+# non-finite operands; polar uses mpmath at 70 digits for cos and sin.
+# --------------------------------------------------------------------------- #
+
+COMPLEX_DPS = 70
+
+
+def _c_is_nan(bits):
+    bits = int(bits)
+    return (bits & 0x7F800000) == 0x7F800000 and (bits & 0x007FFFFF) != 0
+
+
+def _c_is_inf(bits):
+    bits = int(bits)
+    return (bits & 0x7FFFFFFF) == F32_INF
+
+
+def _c_is_zero(bits):
+    return (int(bits) & 0x7FFFFFFF) == 0
+
+
+def _c_mag(bits):
+    return int(bits) & 0x7FFFFFFF
+
+
+def _c_sign(bits):
+    return 0x80000000 if (int(bits) & 0x80000000) != 0 else 0
+
+
+def _c_neg(bits):
+    return int(bits) ^ 0x80000000
+
+
+def _c_fraction(bits):
+    return Fraction(gr.bits_to_float(int(bits)))
+
+
+def _c_scale_fraction(value, k):
+    if k >= 0:
+        return value * Fraction(1 << k)
+    return value / Fraction(1 << (-k))
+
+
+def _c_add_bits(a, b):
+    a = int(a)
+    b = int(b)
+    if _c_is_nan(a):
+        return a
+    if _c_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFF
+    bm = b & 0x7FFFFFFF
+    if am == F32_INF or bm == F32_INF:
+        if am == F32_INF and bm == F32_INF and ((a ^ b) & 0x80000000) != 0:
+            return F32_QNAN
+        return a if am == F32_INF else b
+    if am == 0 and bm == 0:
+        return (a & b) & 0x80000000
+    if am == 0:
+        return b
+    if bm == 0:
+        return a
+    value = _c_fraction(a) + _c_fraction(b)
+    if value == 0:
+        return 0
+    return _f32_bits_from_fraction(value)
+
+
+def _c_mul_bits(a, b, k=0):
+    a = int(a)
+    b = int(b)
+    if _c_is_nan(a):
+        return a
+    if _c_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFF
+    bm = b & 0x7FFFFFFF
+    sign = (a ^ b) & 0x80000000
+    if am == F32_INF or bm == F32_INF:
+        if am == 0 or bm == 0:
+            return F32_QNAN
+        return sign | F32_INF
+    if am == 0 or bm == 0:
+        return sign
+    return _f32_bits_from_fraction(_c_scale_fraction(_c_fraction(a) * _c_fraction(b), k))
+
+
+def _c_div_bits(a, b, k=0):
+    a = int(a)
+    b = int(b)
+    if _c_is_nan(a):
+        return a
+    if _c_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFF
+    bm = b & 0x7FFFFFFF
+    if am == 0 and bm == 0:
+        return F32_QNAN
+    if am == F32_INF and bm == F32_INF:
+        return F32_QNAN
+    sign = (a ^ b) & 0x80000000
+    if am == 0:
+        return sign
+    if bm == 0:
+        return sign | F32_INF
+    if am == F32_INF:
+        return sign | F32_INF
+    if bm == F32_INF:
+        return sign
+    return _f32_bits_from_fraction(_c_scale_fraction(_c_fraction(a) / _c_fraction(b), k))
+
+
+def _c_scale_value_bits(x, k):
+    x = int(x)
+    magic = x & 0x7FFFFFFF
+    if magic == 0 or magic >= F32_INF:
+        return x
+    return _f32_bits_from_fraction(_c_scale_fraction(_c_fraction(x), k))
+
+
+def _c_first_nan(values):
+    for value in values:
+        if _c_is_nan(value):
+            return value
+    return None
+
+
+def _c_mul_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    nan = _c_first_nan((ar, ai, br, bi))
+    if nan is not None:
+        return [nan, nan]
+    p1 = _c_mul_bits(ar, br)
+    p2 = _c_mul_bits(ai, bi)
+    real = _c_add_bits(p1, _c_neg(p2))
+    p3 = _c_mul_bits(ar, bi)
+    p4 = _c_mul_bits(ai, br)
+    imag = _c_add_bits(p3, p4)
+    return [real, imag]
+
+
+def _c_div_smith_bits(ar, ai, br, bi):
+    """The header's IEEE Smith formula with power-of-two prescaling, on bits."""
+    a, b, c, d = ar, ai, br, bi
+    scale_exp = 0
+
+    def max_mag(x, y):
+        return max(_c_mag(x), _c_mag(y))
+
+    if max_mag(a, b) >= 0x7EFFFFFF:
+        a = _c_scale_value_bits(a, -1)
+        b = _c_scale_value_bits(b, -1)
+        scale_exp += 1
+    if max_mag(c, d) >= 0x7EFFFFFF:
+        c = _c_scale_value_bits(c, -1)
+        d = _c_scale_value_bits(d, -1)
+        scale_exp -= 1
+    if max_mag(a, b) <= 0x0C800000:
+        a = _c_scale_value_bits(a, 47)
+        b = _c_scale_value_bits(b, 47)
+        scale_exp -= 47
+    if max_mag(c, d) <= 0x0C800000:
+        c = _c_scale_value_bits(c, 47)
+        d = _c_scale_value_bits(d, 47)
+        scale_exp += 47
+    if max_mag(c, d) < 0x3F800000 and max_mag(a, b) < 0x677FFFFF:
+        a = _c_scale_value_bits(a, 47)
+        b = _c_scale_value_bits(b, 47)
+        c = _c_scale_value_bits(c, 47)
+        d = _c_scale_value_bits(d, 47)
+    branch_c = _c_mag(d) <= _c_mag(c)
+    big, small = (c, d) if branch_c else (d, c)
+    r = _c_div_bits(small, big)
+    den = _c_add_bits(big, _c_mul_bits(small, r))
+
+    def part(x, y):
+        if not _c_is_zero(r):
+            yr = _c_mul_bits(y, r)
+            if not _c_is_zero(yr):
+                return _c_div_bits(_c_add_bits(x, yr), den)
+            return _c_add_bits(_c_div_bits(x, den),
+                               _c_mul_bits(_c_div_bits(y, den), r))
+        t = _c_mul_bits(small, _c_div_bits(y, big))
+        return _c_div_bits(_c_add_bits(x, t), den)
+
+    if branch_c:
+        real = part(a, b)
+        imag = part(b, _c_neg(a))
+    else:
+        real = part(b, a)
+        imag = _c_neg(part(a, _c_neg(b)))
+    return [_c_scale_value_bits(real, scale_exp), _c_scale_value_bits(imag, scale_exp)]
+
+
+def _c_div_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    nan = _c_first_nan((ar, ai, br, bi))
+    if nan is not None:
+        return [nan, nan]
+    if _c_is_zero(br) and _c_is_zero(bi):
+        return [F32_QNAN, F32_QNAN]
+    if _c_is_zero(bi):
+        return [_c_div_bits(ar, br), _c_div_bits(ai, br)]
+    if _c_is_zero(br):
+        return [_c_div_bits(ai, bi), _c_neg(_c_div_bits(ar, bi))]
+    return _c_div_smith_bits(ar, ai, br, bi)
+
+
+def _c_add_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [_c_add_bits(ar, br), _c_add_bits(ai, bi)]
+
+
+def _c_sub_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [_c_add_bits(ar, _c_neg(br)), _c_add_bits(ai, _c_neg(bi))]
+
+
+def _c_neg_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [_c_neg(re), _c_neg(im)]
+
+
+def _c_conj_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [re, _c_neg(im)]
+
+
+def _c_proj_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _c_mag(re) == F32_INF or _c_mag(im) == F32_INF:
+        return [F32_INF, im & 0x80000000]
+    return [re, im]
+
+
+def _c_norm_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [_c_add_bits(_c_mul_bits(re, re), _c_mul_bits(im, im))]
+
+
+def _c_component_eq(a, b):
+    a = int(a)
+    b = int(b)
+    if _c_is_nan(a) or _c_is_nan(b):
+        return 0
+    if _c_is_zero(a) and _c_is_zero(b):
+        return 1
+    return 1 if a == b else 0
+
+
+def _c_eq_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [1 if (_c_component_eq(ar, br) and _c_component_eq(ai, bi)) else 0]
+
+
+def _c_ne_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [0 if (_c_component_eq(ar, br) and _c_component_eq(ai, bi)) else 1]
+
+
+def _c_abs_special_bits(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _c_is_inf(re) or _c_is_inf(im):
+        return [F32_INF]
+    if _c_is_nan(re):
+        return [re]
+    if _c_is_nan(im):
+        return [im]
+    return None
+
+
+def _c_arg_special_bits(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _c_is_nan(re):
+        return [re]
+    if _c_is_nan(im):
+        return [im]
+    return None
+
+
+def _c_polar_bits(bits_list, rounding):
+    rb, tb = [int(v) for v in bits_list]
+    if _c_is_nan(rb):
+        return [rb, rb]
+    if _c_is_nan(tb):
+        return [tb, tb]
+    if _c_is_inf(tb):
+        return [F32_QNAN, F32_QNAN]
+    if _c_is_zero(tb):
+        return [_c_mul_bits(rb, 0x3F800000), _c_mul_bits(rb, tb)]
+    theta = mpmath.mpf(gr.bits_to_float(tb))
+    c = mpmath.cos(theta)
+    s = mpmath.sin(theta)
+    if _c_is_inf(rb):
+        rsign = _c_sign(rb)
+        return [F32_INF | (rsign ^ (0x80000000 if c < 0 else 0)),
+                F32_INF | (rsign ^ (0x80000000 if s < 0 else 0))]
+    if _c_is_zero(rb):
+        rsign = _c_sign(rb)
+        return [rsign ^ (0x80000000 if c < 0 else 0),
+                rsign ^ (0x80000000 if s < 0 else 0)]
+    rho = mpmath.mpf(gr.bits_to_float(rb))
+    return [gr.round_to_f32_bits(rho * c), gr.round_to_f32_bits(rho * s)]
+
+
+def _ref_unused(*args):
+    return 0.0
+
+
+def ref_arg(re, im):
+    return ref_atan2(im, re)
+
+
+def _complex_radius_direction(rng, count, exp_lo, exp_hi):
+    angles = rng.uniform(-math.pi, math.pi, count)
+    radii = np.exp(rng.uniform(np.log(2.0 ** exp_lo), np.log(2.0 ** exp_hi), count))
+    return (np.stack([(radii * np.cos(angles)).astype(np.float32).view(np.uint32),
+                      (radii * np.sin(angles)).astype(np.float32).view(np.uint32)], axis=1)
+            .astype(np.uint32))
+
+
+def complex_unary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two-column sample (re, im): every bucket, axes, diagonals, subnormals, specials."""
+    rng = np.random.default_rng(seed)
+    uniform = _complex_radius_direction(rng, uniform_dense, -30, 30)
+    wide = _complex_radius_direction(rng, uniform_wide, -149, 127)
+
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        for orient in range(2):
+            if bucket == 0:
+                xf = _field_bits(rng, per_bucket, 0, 126)
+                yf = _field_bits(rng, per_bucket, 0, 126)
+            elif bucket == 7:
+                xf = _field_bits(rng, per_bucket, 133, 254)
+                yf = _field_bits(rng, per_bucket, 0, 254)
+            else:
+                top = 126 + bucket
+                xf = _field_bits(rng, per_bucket, top, top)
+                yf = _field_bits(rng, per_bucket, 0, top)
+            chunks.append(np.stack([xf, yf] if orient == 0 else [yf, xf], axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint32)
+
+    axes_rows = []
+    for exponent in range(-149, 128, 3):
+        bits = int(np.float32(np.ldexp(1.0, exponent)).view(np.uint32))
+        for sign in (0, 0x80000000):
+            value = bits | sign
+            axes_rows.append((value, 0))
+            axes_rows.append((0, value))
+            axes_rows.append((value, value))
+            axes_rows.append((value, value ^ 0x80000000))
+    axes = np.array(axes_rows, dtype=np.uint32)
+
+    count = subnormal_points
+    sub_a = subnormal_bits(count, seed ^ 0x51ED270B)
+    sub_b = subnormal_bits(count, seed ^ 0x7A5B3C1D)
+    normal = _field_bits(rng, count, 1, 254)
+    subnormal = np.concatenate([
+        np.stack([sub_a, normal], axis=1),
+        np.stack([normal, sub_a], axis=1),
+        np.stack([sub_a, sub_b], axis=1),
+        np.stack([sub_a, sub_a], axis=1),
+    ], axis=0).astype(np.uint32)
+
+    edge = np.array([
+        0x00000000, 0x80000000, 0x7F800000, 0xFF800000, 0x7F7FFFFF, 0xFF7FFFFF,
+        0x00000001, 0x80000001, 0x00800000, 0x80800000, 0x3F800000, 0xBF800000,
+        0x3F000000, 0xBF000000, 0x40000000, 0xC0000000, 0x40400000, 0xC0400000,
+    ], dtype=np.uint32)
+    borders = np.stack([np.repeat(edge, edge.size), np.tile(edge, edge.size)],
+                       axis=1).astype(np.uint32)
+
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('axes', axes),
+        ('subnormal', subnormal),
+        ('borders', borders),
+        ('specials', special_pairs),
+    ]
+
+
+def complex_polar_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two-column sample (rho, theta): angles across the range, axes, subnormals, specials."""
+    rng = np.random.default_rng(seed)
+    rho_u = np.exp(rng.uniform(np.log(2.0 ** -30), np.log(2.0 ** 30), uniform_dense))
+    rsign_u = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), uniform_dense)
+    theta_u = rng.uniform(-math.pi, math.pi, uniform_dense)
+    uniform = np.stack([(rho_u * rsign_u).astype(np.float32).view(np.uint32),
+                        theta_u.astype(np.float32).view(np.uint32)], axis=1).astype(np.uint32)
+
+    rho_w = np.exp(rng.uniform(np.log(2.0 ** -149), np.log(2.0 ** 127), uniform_wide))
+    rsign_w = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), uniform_wide)
+    theta_mag = np.exp(rng.uniform(np.log(2.0 ** -40), np.log(2.0 ** 100), uniform_wide))
+    tsign_w = rng.choice(np.array([-1.0, 1.0], dtype=np.float32), uniform_wide)
+    wide = np.stack([(rho_w * rsign_w).astype(np.float32).view(np.uint32),
+                     (theta_mag * tsign_w).astype(np.float32).view(np.uint32)], axis=1).astype(
+                         np.uint32)
+
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        for orient in range(2):
+            if bucket == 0:
+                tf = _field_bits(rng, per_bucket, 0, 126)
+                rf = _field_bits(rng, per_bucket, 0, 126)
+            elif bucket == 7:
+                tf = _field_bits(rng, per_bucket, 133, 254)
+                rf = _field_bits(rng, per_bucket, 0, 254)
+            else:
+                top = 126 + bucket
+                tf = _field_bits(rng, per_bucket, top, top)
+                rf = _field_bits(rng, per_bucket, 0, top)
+            chunks.append(np.stack([rf, tf] if orient == 0 else [tf, rf], axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint32)
+
+    angles = [0.0, -0.0, math.pi / 2, -math.pi / 2, math.pi, -math.pi, 3 * math.pi / 2,
+              2 * math.pi, 1.0, -1.0, 0.5, -0.5]
+    theta_bits = [int(np.float32(a).view(np.uint32)) for a in angles]
+    for k in range(-40, 41, 4):
+        theta_bits.append(int(np.float32(math.ldexp(1.0, k)).view(np.uint32)))
+        theta_bits.append(int(np.float32(-math.ldexp(1.0, k)).view(np.uint32)))
+    for n in range(-4, 5):
+        base = int(np.float32(n * math.pi / 2).view(np.uint32))
+        for delta in (-2, -1, 0, 1, 2):
+            point = base + delta
+            if 0 <= point <= 0xFFFFFFFF and (point & 0x7FFFFFFF) <= F32_MAX:
+                theta_bits.append(point)
+                theta_bits.append(point | 0x80000000)
+    theta_list = dedupe(theta_bits)
+    rho_patterns = np.array([
+        0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x40000000, 0x00000001,
+        0x80000001, 0x00800000, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000,
+    ], dtype=np.uint32)
+    angle_grid = np.array([[int(r), int(t)] for r in rho_patterns for t in theta_list],
+                          dtype=np.uint32)
+
+    count = subnormal_points
+    sub_a = subnormal_bits(count, seed ^ 0x51ED270B)
+    normal = _field_bits(rng, count, 1, 254)
+    zero = np.zeros(count, dtype=np.uint32)
+    subnormal = np.concatenate([
+        np.stack([sub_a, normal], axis=1),
+        np.stack([normal, sub_a], axis=1),
+        np.stack([sub_a, sub_a], axis=1),
+        np.stack([zero, sub_a], axis=1),
+        np.stack([sub_a, zero], axis=1),
+    ], axis=0).astype(np.uint32)
+
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('angles', angle_grid),
+        ('subnormal', subnormal),
+        ('specials', special_pairs),
+    ]
+
+
+def _c_bits(value):
+    return int(np.float32(value).view(np.uint32))
+
+
+def complex_pr_cases():
+    """The PR #2788 float cases, as rows of (a.re, a.im, b.re, b.im)."""
+    u = 0x00000001
+    b = _c_bits(float.fromhex('0x1.8p-80'))
+    c = _c_bits(float.fromhex('0x1p-80'))
+    a_sub = 0x802FFFFF
+    b_exact = _c_bits(float.fromhex('0x1.8p-80'))
+    c_exact = _c_bits(float.fromhex('0x1.8p-79'))
+    d_exact = _c_bits(float.fromhex('0x1.8p-127'))
+    big = 0x7F000000  # 2^127
+    one = 0x3F800000
+    zero = 0
+    mn = 0x00800000
+    mn_neg = 0x80800000
+    max_f = 0x7F7FFFFF
+    max_neg = 0xFF7FFFFF
+    three_quarter = _c_bits(0.75 * 3.4028235e38)
+    half = _c_bits(0.5 * 3.4028235e38)
+    rows = [
+        (u, u, u, u),
+        (4 * u, 0, _c_bits(2.0), _c_bits(2.0)),
+        (0x80000002, b, c, u),
+        (b, 0x80000002, u, c),
+        (a_sub, b_exact, c_exact, d_exact),
+        (b_exact, a_sub, d_exact, c_exact),
+        (u, big, one, zero),
+        (big, u, one, zero),
+        (u, big, zero, one),
+        (mn, mn_neg, mn, mn_neg),
+        (three_quarter, three_quarter, three_quarter, three_quarter),
+        (max_neg, half, max_neg, half),
+    ]
+    values = [
+        (3e19, 4e19), (-4e19, 3e19), (3e-25, -4e-25), (4e-25, 3e-25), (1.5, -2.5),
+    ]
+    for ar, ai in values:
+        for br, bi in values:
+            rows.append((_c_bits(ar), _c_bits(ai), _c_bits(br), _c_bits(bi)))
+        rows.append((_c_bits(2.0), 0, _c_bits(ar), _c_bits(ai)))
+    return np.array(rows, dtype=np.uint32)
+
+
+def complex_binary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Four-column sample (a.re, a.im, b.re, b.im): every bucket, axes, PR cases, specials."""
+    rng = np.random.default_rng(seed)
+
+    def pair(count, exp_lo, exp_hi):
+        columns = []
+        for _ in range(2):
+            angle = rng.uniform(-math.pi, math.pi, count)
+            radius = np.exp(rng.uniform(np.log(2.0 ** exp_lo), np.log(2.0 ** exp_hi), count))
+            columns.append((radius * np.cos(angle)).astype(np.float32).view(np.uint32))
+            columns.append((radius * np.sin(angle)).astype(np.float32).view(np.uint32))
+        return np.stack(columns, axis=1).astype(np.uint32)
+
+    uniform = pair(uniform_dense, -30, 30)
+    wide = pair(uniform_wide, -149, 127)
+
+    count = 300
+    radius = np.exp(rng.uniform(np.log(2.0 ** -30), np.log(2.0 ** 30), count))
+    angle = rng.uniform(-math.pi, math.pi, count)
+    ar = (radius * np.cos(angle)).astype(np.float32).view(np.uint32)
+    ai = (radius * np.sin(angle)).astype(np.float32).view(np.uint32)
+    ai_pert = (ai.astype(np.int64) + rng.integers(-2, 3, count)).astype(np.uint32)
+    ar_pert = (ar.astype(np.int64) + rng.integers(-2, 3, count)).astype(np.uint32)
+    close = np.concatenate([
+        np.stack([ar, ai, ai, ar], axis=1),
+        np.stack([ar, ai, ai_pert, ar], axis=1),
+        np.stack([ar, ai, ar_pert, ai], axis=1),
+    ], axis=0).astype(np.uint32)
+
+    chunks = []
+    per_bucket = 80
+    for bucket in range(8):
+        for orient in range(4):
+            if bucket == 0:
+                cols = [_field_bits(rng, per_bucket, 0, 126) for _ in range(4)]
+            elif bucket == 7:
+                cols = [_field_bits(rng, per_bucket, 0, 254) for _ in range(4)]
+                cols[orient] = _field_bits(rng, per_bucket, 133, 254)
+            else:
+                top = 126 + bucket
+                cols = [_field_bits(rng, per_bucket, 0, top) for _ in range(4)]
+                cols[orient] = _field_bits(rng, per_bucket, top, top)
+            chunks.append(np.stack(cols, axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint32)
+
+    sub_count = max(100, subnormal_points // 4)
+    sub = subnormal_bits(sub_count, seed ^ 0x51ED270B)
+    sub2 = subnormal_bits(sub_count, seed ^ 0x7A5B3C1D)
+    rows = []
+    for position in range(4):
+        cols = [_field_bits(rng, sub_count, 1, 254) for _ in range(4)]
+        cols[position] = sub
+        rows.append(np.stack(cols, axis=1))
+    rows.append(np.stack([sub, sub2, _field_bits(rng, sub_count, 1, 254),
+                          _field_bits(rng, sub_count, 1, 254)], axis=1))
+    rows.append(np.stack([sub, sub2, sub, sub2], axis=1))
+    subnormal = np.concatenate(rows, axis=0).astype(np.uint32)
+
+    small4 = np.array([0x00000000, 0x3F800000, 0xBF800000, 0x00800000, 0x7F7FFFFF,
+                       0x00000001], dtype=np.uint32)
+    grid = np.array([(int(a), int(b), int(c), int(d)) for a in small4 for b in small4
+                     for c in small4 for d in small4], dtype=np.uint32)
+
+    edge = np.array([0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000,
+                     0x7F7FFFFF, 0xFF7FFFFF, 0x00000001, 0x80000001, 0x00800000, 0x80800000],
+                    dtype=np.uint32)
+    axis_rows = []
+    for value in edge:
+        axis_rows.append((0x3F800000, 0x40000000, int(value), 0))
+        axis_rows.append((0x3F800000, 0x40000000, 0, int(value)))
+        axis_rows.append((int(value), 0x3F800000, 0x40000000, 0x40400000))
+        axis_rows.append((0x3F800000, int(value), 0x40000000, 0x40400000))
+    borders = np.concatenate([
+        np.array(axis_rows, dtype=np.uint32),
+        complex_pr_cases(),
+    ], axis=0).astype(np.uint32)
+
+    special = special_bits()
+    special_quad = np.array([(int(a), int(b), int(c), int(d))
+                             for a in special for b in special
+                             for c in special for d in special], dtype=np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('close', close),
+        ('bands', bands),
+        ('subnormal', subnormal),
+        ('grid', grid),
+        ('borders', borders),
+        ('specials', special_quad),
+    ]
+
+
 FUNCTIONS = {
     'acosh': (ref_acosh, acosh_sample, 1, 1, HYPERBOLIC_DPS),
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -4668,6 +5284,20 @@ FUNCTIONS = {
     'llround': (ref_llround, llround_sample, 1, 1, 40, llround_special_bits),
     'min': (ref_min, minmax_sample, 2, 1, 40, minmax_special_bits),
     'max': (ref_max, minmax_sample, 2, 1, 40, minmax_special_bits),
+    'complex_abs': (ref_hypot, complex_unary_sample, 2, 1, HYPOT_DPS, _c_abs_special_bits),
+    'complex_arg': (ref_arg, complex_unary_sample, 2, 1, INVERSE_TRIG_DPS,
+                    _c_arg_special_bits),
+    'complex_conj': (_ref_unused, complex_unary_sample, 2, 2, 40, _c_conj_reference),
+    'complex_norm': (_ref_unused, complex_unary_sample, 2, 1, 40, _c_norm_reference),
+    'complex_proj': (_ref_unused, complex_unary_sample, 2, 2, 40, _c_proj_reference),
+    'complex_polar': (_ref_unused, complex_polar_sample, 2, 2, COMPLEX_DPS, _c_polar_bits),
+    'complex_add': (_ref_unused, complex_binary_sample, 4, 2, 40, _c_add_reference),
+    'complex_sub': (_ref_unused, complex_binary_sample, 4, 2, 40, _c_sub_reference),
+    'complex_neg': (_ref_unused, complex_unary_sample, 2, 2, 40, _c_neg_reference),
+    'complex_mul': (_ref_unused, complex_binary_sample, 4, 2, 40, _c_mul_reference),
+    'complex_div': (_ref_unused, complex_binary_sample, 4, 2, 40, _c_div_reference),
+    'complex_eq': (_ref_unused, complex_binary_sample, 4, 1, 40, _c_eq_reference),
+    'complex_ne': (_ref_unused, complex_binary_sample, 4, 1, 40, _c_ne_reference),
 }
 
 # The result type of each output, per function; a missing entry is all binary32
@@ -4678,6 +5308,8 @@ OUTPUT_TYPES = {
     'isnan': ('bool',),
     'lround': ('int64',),
     'llround': ('int64',),
+    'complex_eq': ('bool',),
+    'complex_ne': ('bool',),
 }
 
 # The fp64 line, same five fields. The names are the header names (`ulpgrad::fp64::exp`)
@@ -4751,6 +5383,34 @@ EXACT_REFERENCE_NOTES = {
     'llround': 'exact Fraction(x) rounded halfway away from zero; out of range/+-inf/NaN -> LLONG_MIN',
     'min': 'exact bit-level fmin selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, min(+-0) = -0',
     'max': 'exact bit-level fmax selection on the binary32 patterns: one NaN yields the other operand, both NaN the first argument bits, max(+-0) = +0',
+    'complex_abs': 'mpmath at 70 decimal digits sqrt(re^2 + im^2), direct round-to-nearest-even '
+                   'to float32; an infinite component wins over NaN, NaN payload re then im',
+    'complex_arg': 'mpmath at 70 decimal digits atan2(im, re), direct round-to-nearest-even to '
+                   'float32; NaN payload re then im, signed zeros kept',
+    'complex_conj': 'bit-level reference on the binary32 patterns: imaginary sign bit flipped, '
+                    'payload and subnormals preserved',
+    'complex_norm': 'binary32 IEEE multiply and add on the exact Fractions (direct '
+                    'round-to-nearest-even per operation) for re*re + im*im; NaN payload re then im',
+    'complex_proj': 'bit-level std::proj reference: infinite component -> (+inf, copysign(+0, im)), '
+                    'otherwise the input patterns unchanged',
+    'complex_polar': 'mpmath at 70 decimal digits cos/sin of theta, exact float32 product rounded '
+                     'directly to binary32; NaN payload rho then theta, signed zeros kept',
+    'complex_add': 'binary32 IEEE add per component on the exact Fractions (direct '
+                   'round-to-nearest-even); NaN payload per component, first operand first',
+    'complex_sub': 'binary32 IEEE subtract per component on the exact Fractions (direct '
+                   'round-to-nearest-even); NaN payload per component, first operand first',
+    'complex_neg': 'bit-level reference on the binary32 patterns: both sign bits flipped, payload '
+                   'and subnormals preserved',
+    'complex_mul': 'binary32 IEEE multiply then add/subtract on the exact Fractions (direct '
+                   'round-to-nearest-even per operation); any NaN poisons both components with '
+                   'the first payload',
+    'complex_div': 'binary32 IEEE Smith formula on the exact Fractions (direct '
+                   'round-to-nearest-even per operation), power-of-two prescaling; NaN poisons '
+                   'both components with the first payload, non-finite operands through the same '
+                   'IEEE formula',
+    'complex_eq': 'exact bit-level IEEE equality per component: NaN is false, both signed zeros '
+                  'are equal, otherwise equal bits',
+    'complex_ne': 'exact bit-level IEEE inequality: negation of the per-component equality',
 }
 
 
@@ -4881,7 +5541,11 @@ def main(argv=None):
     out_dir = args.out_dir
     if out_dir is None:
         out_dir = os.path.join(REPO, 'data', 'reference' if precision == 32 else 'reference64')
-    if args.function != 'all' and args.function not in table:
+    if args.function.endswith('*'):
+        if not any(name.startswith(args.function[:-1]) for name in table):
+            raise SystemExit('%s matches no %s function of this generator'
+                             % (args.function, args.precision))
+    elif args.function != 'all' and args.function not in table:
         raise SystemExit('%s is not a %s function of this generator' % (args.function, args.precision))
 
     if not args.skip_selftest:
@@ -4890,7 +5554,13 @@ def main(argv=None):
         rounding['selftest']()
 
     os.makedirs(out_dir, exist_ok=True)
-    names = sorted(table) if args.function == 'all' else [args.function]
+    if args.function == 'all':
+        names = sorted(table)
+    elif args.function.endswith('*'):
+        prefix = args.function[:-1]
+        names = sorted(name for name in table if name.startswith(prefix))
+    else:
+        names = [args.function]
     for name in names:
         # A sixth field is the one function whose special cases break the
         # payload-first rule; the five-field entries are the default.
