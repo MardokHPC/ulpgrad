@@ -20,6 +20,12 @@ static_assert(noexcept(ulpgrad::detail::divide_scaled(1.0f, 1.0f, 0)),
               "the FTZ quotient must be callable from a noexcept context");
 static_assert(std::is_same<decltype(ulpgrad::detail::ulp_distance(0.0f, 0.0f)), unsigned>::value,
               "a distance of +inf to -inf does not fit in int, so the result is unsigned");
+static_assert(noexcept(ulpgrad::detail::two_sum(1.0f, 1.0f, nullptr, nullptr)),
+              "the two-sum helper must be callable from a noexcept context");
+static_assert(noexcept(ulpgrad::detail::fast_two_sum(1.0f, 1.0f, nullptr, nullptr)),
+              "the fast two-sum helper must be callable from a noexcept context");
+static_assert(noexcept(ulpgrad::detail::two_prod(1.0f, 1.0f, nullptr, nullptr)),
+              "the two-product helper must be callable from a noexcept context");
 
 constexpr std::uint32_t kPosZero = 0x00000000u;
 constexpr std::uint32_t kNegZero = 0x80000000u;
@@ -244,4 +250,23 @@ TEST(Bits, DivideScaledHoistsTheNumeratorAndRoundsTheGridOnce) {
     // 3 * 2^-149 / 2 = 1.5 * 2^-149: the tie rounds to the even 2 * 2^-149.
     EXPECT_EQ(float_to_bit_pattern(ulpgrad::detail::divide_scaled(from_bits(3u), 2.0f, 0)),
               0x00000002u);
+}
+
+TEST(Bits, TwoSumFastTwoSumAndTwoProdExposeTheRoundingResidual) {
+    float sum = 0.0f;
+    float err = 0.0f;
+    const float half_ulp = from_bits(0x33800000u);  // 2^-24
+    ulpgrad::detail::two_sum(1.0f, half_ulp, &sum, &err);
+    EXPECT_EQ(float_to_bit_pattern(sum), 0x3F800000u);
+    EXPECT_EQ(float_to_bit_pattern(err), 0x33800000u);
+    ulpgrad::detail::fast_two_sum(1.0f, half_ulp, &sum, &err);
+    EXPECT_EQ(float_to_bit_pattern(sum), 0x3F800000u);
+    EXPECT_EQ(float_to_bit_pattern(err), 0x33800000u);
+
+    const float successor = from_bits(0x3F800001u);  // 1 + 2^-23
+    float hi = 0.0f;
+    float lo = 0.0f;
+    ulpgrad::detail::two_prod(successor, successor, &hi, &lo);
+    EXPECT_EQ(float_to_bit_pattern(hi), 0x3F800002u);
+    EXPECT_EQ(float_to_bit_pattern(lo), 0x28800000u);  // 2^-46
 }

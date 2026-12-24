@@ -7,7 +7,7 @@
 [![Header-only](https://img.shields.io/badge/header--only-yes-brightgreen.svg)](#integration)
 
 `ulpgrad` is a header-only C++17 library of approximate `float32` math functions — forty-seven
-of them — plus a small `ulpgrad::complex` float32 layer (six functions and seven operators) that
+of them — plus a `ulpgrad::complex` float32 layer (twenty-six functions and seven operators) that
 compiles unchanged for the CPU and for CUDA device code. One header per function family, no link
 dependencies, and no CUDA header in `include/`.
 
@@ -202,6 +202,18 @@ the table shows both.
 | `complex` `operator*` | `ulpgrad/complex.h` | 1 / 1 ULP (re / im) |
 | `complex` `operator/` | `ulpgrad/complex.h` | 2 / 1 ULP (re / im) |
 | `complex` `operator==`, `operator!=` | `ulpgrad/complex.h` | 0 mismatches |
+| `exp(complex)`, `sin(complex)`, `sinh(complex)` | `ulpgrad/complex.h` | 2 / 2 ULP (re / im) |
+| `log(complex)` | `ulpgrad/complex.h` | 1 / 2 ULP |
+| `log2(complex)`, `log10(complex)`, `sqrt(complex)` | `ulpgrad/complex.h` | 2 / 2 ULP |
+| `rsqrt(complex)` | `ulpgrad/complex.h` | 5 / 6 ULP |
+| `pow(complex, complex)` | `ulpgrad/complex.h` | 3 / 2 ULP |
+| `cos(complex)`, `cosh(complex)` | `ulpgrad/complex.h` | 2 / 3 ULP |
+| `sincos(complex)` | `ulpgrad/complex.h` | 2 / 2 / 2 / 3 ULP (sin re, sin im, cos re, cos im) |
+| `tan(complex)` | `ulpgrad/complex.h` | 4 / 4 ULP |
+| `asin(complex)`, `acos(complex)`, `atan(complex)` | `ulpgrad/complex.h` | 1 / 1 ULP |
+| `tanh(complex)` | `ulpgrad/complex.h` | 3 / 4 ULP |
+| `asinh(complex)`, `acosh(complex)` | `ulpgrad/complex.h` | 1 / 1 ULP |
+| `atanh(complex)` | `ulpgrad/complex.h` | 2 / 2 ULP |
 | `fp64::exp` (opt-in) | `ulpgrad/fp64/exp.h` | 1 ULP |
 | `fp64::log` (opt-in) | `ulpgrad/fp64/log.h` | 1 ULP |
 | `fp64::log2`, `fp64::log10` (opt-in) | `ulpgrad/fp64/log.h` | 1 ULP |
@@ -246,8 +258,20 @@ binary `-`, unary `-`, `conj` and `proj` are exact, `*` uses the paired NaN rule
 both components with the first payload in `a.re, a.im, b.re, b.im` order) and the usual
 `(ac - bd, ad + bc)` formula, and `/` is Smith's algorithm with power-of-two prescaling on the
 bits, with the PR #2788 subnormal cases bit-exact (`docs/functions.md` has the derivation,
-semantics and the double-rounding caveat on the subnormal grid). Bounds for complex results are
-per component, named `_re` and `_im` in `tables.h`. The opt-in `float64` line has its own headers,
+semantics and the double-rounding caveat on the subnormal grid). The twenty analytic complex
+functions (`exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `pow`, `sin`, `cos`, `sincos`, `tan`,
+`asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`) are `ULPGRAD_HD` and
+`noexcept`; zeros, infinities, cuts, axes and overflow rows are decided on the bit patterns and
+their finite interior values are computed with binary64 helpers where cancellation is possible
+(`asin`/`acos`, `asinh`/`acosh`, `atan`/`atanh`, `tan`/`tanh`, and the P8 algebra of `pow`).
+`pow` keeps its contract table P1-P4 first (P1/P2 before the NaN rule; P3 is the NaN rule; P4
+zero base) — C11 G.6.4.1 does not define a `cpow` special table — pins its real integer P5 branch
+on the exact squaring algorithm (its phase grows with the exponent and cannot be compared at
+fixed digits), uses `exp(w log z)` for the finite interior, and falls back to the direct binary32
+formula for non-finite or very large exponents; the committed sample includes integer,
+half-integer, special, threshold and subnormal strata. Bounds for complex results are per
+component, named `_re` and `_im` in `tables.h` (and `_sin_re`, `_sin_im`, `_cos_re`, `_cos_im`
+for `complex_sincos`). The opt-in `float64` line has its own headers,
 golden files, measurement and table (`include/ulpgrad/fp64/tables64.h`); it carries the same
 bit-level service semantics on `double` (threshold `2^52`, `LONG_MIN` width for `lround`,
 `ExactBound` rows for the
@@ -257,34 +281,40 @@ hyperbolic and inverse hyperbolic, `erf` and `pow`, plus exact `fma`, `fmod` and
 
 ## How the bound is verified
 
-The golden reference in `data/reference/` (and `data/reference64/` for fp64) is computed with
-`mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`, `tan`, `atan`, `atan2`, `asin`,
-`acos`, `hypot`, `pow` and the fp64 analytic functions; 400 for the fp64 trig files, whose
-arguments reach 2^1023) and rounded directly to `float32` or
-`binary64` by round-to-nearest-even, never through a wider cast. `fma`, `fmod` and
-`remainder` use exact `Fraction` arithmetic from the float32 or binary64 inputs with no mpmath
-step; `lround` and `llround` use exact `Fraction` rounding halfway away from zero; `ceil`,
-`floor`, `trunc` and `round` use exact bit-level integer rounding; `min` and `max` use exact
-bit-level `fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three predicates use
-bit-level references (no arithmetic); the complex files use binary32 IEEE operations on exact
-`Fraction` values with direct RNE and the signed-zero/NaN rules, `hypot`/`atan2` at 70 digits for
-`abs`/`arg`, mpmath at 70 digits for `polar`, and the exact bit-level Smith formula for division.
+The golden reference in `data/reference/` (80 files, 997,543 points; `data/reference64/` holds
+the fp64 set) is computed with `mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`,
+`tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `pow` and the fp64 analytic functions; 140 for
+the complex analytic files; 400 for the fp64 trig files, whose arguments reach 2^1023) and
+rounded directly to `float32` or `binary64` by round-to-nearest-even, never through a wider cast.
+`fma`, `fmod` and `remainder` use exact `Fraction` arithmetic from the float32 or binary64
+inputs with no mpmath step; `lround` and `llround` use exact `Fraction` rounding halfway away
+from zero; `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding; `min` and
+`max` use exact bit-level `fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three
+predicates use bit-level references (no arithmetic); the complex files use binary32 IEEE
+operations on exact `Fraction` values with direct RNE and the signed-zero/NaN rules,
+`hypot`/`atan2` at 70 digits for `abs`/`arg`, mpmath at 70 digits for `polar`, and the exact
+bit-level Smith formula for division; the complex analytic files use mpmath at 140 digits for
+finite interior points and deterministic C11 G.6 binary32 pattern tables for zeros, infinities,
+axes, cuts, signed zeros and the documented first-NaN exceptions, and `pow` checks its contract
+P1/P2 before the NaN rule (P3), pins its real integer P5 branch on exact fractions, and keeps
+the non-finite/very large P8 direct formula on binary32 bits; the P5/P8 bound is a sample
+maximum (`pow` conditioning is documented in `docs/functions.md`).
 The fp64 files carry schema 4 with `# output_types:` and
 16 hex digits per field; the same references run on the binary64 patterns.
-`tools/measure_bounds.cpp` runs the headers against the reference and writes the JSON;
-`tools/gen_table.py` derives `tables.h`, `tables64.h` and `docs/error-tables.md`.
-`tests/test_table_freshness.cpp` fails if the generated header and either committed measurement
-disagree.
+`tools/measure_bounds.cpp` runs the headers against the reference and writes the JSON across
+1,494,323 bound comparisons; `tools/gen_table.py` derives `tables.h`, `tables64.h` and
+`docs/error-tables.md`. `tests/test_table_freshness.cpp` fails if the generated header and either
+committed measurement disagree.
 
-- **Host suites:** 44 host suites, 436 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 44 host suites, 451 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
-  point of the sixty float32 golden files — 672,867 points — that the device result
-  equals the host result bit for bit and stays within `tables.h`; the bound side counts 813,643
-  points (727,988 float checks — 654,674 by ULP, 73,314 bit for bit — plus 85,655 exact
-  bool/int64 comparisons; `sincos` and the complex outputs have two results); the parity side
-  counts 18,277,025 comparisons.
+  point of the eighty float32 golden files — 997,543 points — that the device result
+  equals the host result bit for bit and stays within `tables.h`. On the WSL2 pair (GCC 15.2.0
+  host flags, nvcc 12.4.131, `sm_75`) the run printed 43,886,841 parity comparisons, 0 mismatch,
+  and 1,408,668 bound comparisons (1,313,466 by ULP, 95,202 bit for bit), plus 85,655 exact
+  bool/int64 comparisons, 0 mismatch; `sincos` and the complex outputs have up to four results.
   `fp64_smoke.cu` does the same for the thirty-nine fp64 functions on 629,193 points:
   16,605,393 parity comparisons, 0 mismatch, and 642,675 bound comparisons (543,666 by ULP
   or bit for bit, 99,009 exact); `fp64_selfcheck.cu` drives the typed bool/int64 fixture
@@ -397,12 +427,22 @@ instruction-issue case.
 ## Limitations
 
 - **Measured, not proven.** The declared bounds are measured on the committed golden sample
-  (672,867 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
+  (997,543 float32 points); the exhaustive parts — the `rsqrt` mantissa enumeration, the
   subnormal sweep behind the FTZ claim, the `gelu_tanh` tail scan — are in
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
   The complex multiply and divide carry the same double rounding on the subnormal grid as the
-  rest of the library (`docs/functions.md` records the measured bound per component).
+  rest of the library; the complex analytic functions use the same binary64 helpers and
+  bit-pattern special branches, and `pow`'s integer P5 branch pins the squaring algorithm. The
+  declared `pow` bound (3 / 2 ULP) is a sample maximum, not a global bound in |w|: the random P8
+  blocks have |w| <= 8 and the threshold blocks reach |w| = 254 (finite results within the
+  3 / 2 ULP sample maximum); |w| >= 2^119 uses the direct binary32 path, outside the bound in |w|.
+  With the pinned P5 algorithm a 160-digit reference gives 580 / 10 ULP for `(0.6 + 0.8i)^100`
+  and 359,048 / 177,166 ULP for `(0.6 + 0.8i)^2^20`, and P8 phase error grows roughly linearly
+  with |w| (761 ULP on the real part at `z=(0x3f519aef,0x3f12f99b)`,
+  `w=(0x4e6e6b28,0x3f800000)`). C11 G.6.4.1 leaves `cpow`
+  implementation-defined; `pow` uses its contract table P1-P4 (`docs/functions.md` records the
+  per-component bounds and the conditioning details).
 - **`float32` is the product.** `float64` is an opt-in thirty-nine-function line (`exp`, `log`,
   `log2`, `log10`, the roots `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`,
   the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the

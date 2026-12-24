@@ -91,7 +91,7 @@ float all_of_them(float x, float y) {
     float mn   = ulpgrad::min(x, y);     // fmin semantics: one NaN selects the other operand
     float mx   = ulpgrad::max(x, y);     // fmax semantics: min(+-0) = -0, max(+-0) = +0
 
-    // complex float32: six functions and seven operators, componentwise on the bits
+    // complex float32: twenty-six functions and seven operators, componentwise on the bits
     ulpgrad::complex z{x, y};
     ulpgrad::complex w{y, x};
     float cz_abs = ulpgrad::abs(z);      // hypot(re, im): an infinity wins over a NaN
@@ -107,6 +107,29 @@ float all_of_them(float x, float y) {
     ulpgrad::complex cz_div = z / w;     // Smith on the bits with power-of-two prescaling
     bool cz_eq = z == w;                 // bit-level IEEE equality without NaN
     bool cz_ne = z != w;                 // negation of ==
+    // complex analytic functions: principal branches, bit-pinned specials, binary64 helpers inside
+    ulpgrad::complex cz_exp = ulpgrad::exp(z);        // e^re * (cos im, sin im)
+    ulpgrad::complex cz_log = ulpgrad::log(z);        // log|z|, atan2(im, re)
+    ulpgrad::complex cz_log2 = ulpgrad::log2(z);      // scaled in hi + lo
+    ulpgrad::complex cz_log10 = ulpgrad::log10(z);    // scaled in hi + lo
+    ulpgrad::complex cz_sqrt = ulpgrad::sqrt(z);      // exponent split on the bits
+    ulpgrad::complex cz_rsqrt = ulpgrad::rsqrt(z);    // (1, 0) / sqrt(z), (+inf, +0) at zero
+    ulpgrad::complex cz_pow = ulpgrad::pow(z, w);     // P1-P8: squaring for integer w, exp(w log z) else
+    ulpgrad::complex cz_sin = ulpgrad::sin(z);        // sin re cosh im, cos re sinh im
+    ulpgrad::complex cz_cos = ulpgrad::cos(z);        // cos re cosh im, -sin re sinh im
+    ulpgrad::complex cz_sc_sin{0.0f, 0.0f};
+    ulpgrad::complex cz_sc_cos{0.0f, 0.0f};
+    ulpgrad::sincos(z, &cz_sc_sin, &cz_sc_cos);       // same bits as sin and cos
+    ulpgrad::complex cz_tan = ulpgrad::tan(z);        // cancellation-free fraction
+    ulpgrad::complex cz_asin = ulpgrad::asin(z);      // |1+z|/|1-z| core in binary64
+    ulpgrad::complex cz_acos = ulpgrad::acos(z);      // same core, principal branch
+    ulpgrad::complex cz_atan = ulpgrad::atan(z);      // stable scalar real/imag formulas
+    ulpgrad::complex cz_sinh = ulpgrad::sinh(z);      // sinh re cos im, cosh re sin im
+    ulpgrad::complex cz_cosh = ulpgrad::cosh(z);      // cosh re cos im, sinh re sin im
+    ulpgrad::complex cz_tanh = ulpgrad::tanh(z);      // cancellation-free fraction
+    ulpgrad::complex cz_asinh = ulpgrad::asinh(z);    // -i asin(i z) through the stable core
+    ulpgrad::complex cz_acosh = ulpgrad::acosh(z);    // i acos(z), pi shift on the left cut
+    ulpgrad::complex cz_atanh = ulpgrad::atanh(z);    // log1p ratio and two atan2
 
     // float64, opt-in: thirty-nine functions, their own table
     double dex = ulpgrad::fp64::exp(0.5);  // the float32 method one word size up
@@ -160,6 +183,13 @@ float all_of_them(float x, float y) {
            cz_proj.re + cz_proj.im + cz_polar.re + cz_polar.im + cz_add.re + cz_add.im +
            cz_sub.re + cz_sub.im + cz_neg.re + cz_neg.im + cz_mul.re + cz_mul.im + cz_div.re +
            cz_div.im + static_cast<float>(cz_eq) + static_cast<float>(cz_ne) +
+           cz_exp.re + cz_exp.im + cz_log.re + cz_log.im + cz_log2.re + cz_log2.im +
+           cz_log10.re + cz_log10.im + cz_sqrt.re + cz_sqrt.im + cz_rsqrt.re + cz_rsqrt.im +
+           cz_pow.re + cz_pow.im + cz_sin.re + cz_sin.im + cz_cos.re + cz_cos.im +
+           cz_sc_sin.re + cz_sc_sin.im + cz_sc_cos.re + cz_sc_cos.im + cz_tan.re + cz_tan.im +
+           cz_asin.re + cz_asin.im + cz_acos.re + cz_acos.im + cz_atan.re + cz_atan.im +
+           cz_sinh.re + cz_sinh.im + cz_cosh.re + cz_cosh.im + cz_tanh.re + cz_tanh.im +
+           cz_asinh.re + cz_asinh.im + cz_acosh.re + cz_acosh.im + cz_atanh.re + cz_atanh.im +
            static_cast<float>(dex) + static_cast<float>(dlg) +
            static_cast<float>(dab) + static_cast<float>(dcs) + static_cast<float>(dinan) +
            static_cast<float>(diinf) + static_cast<float>(difin) + static_cast<float>(dcl) +
@@ -177,7 +207,7 @@ float all_of_them(float x, float y) {
 }
 
 int main() {
-    std::printf("sum of the 109 results at (0.5, -0.75): %.9g\n",
+    std::printf("sum of the 151 results at (0.5, -0.75): %.9g\n",
                 static_cast<double>(all_of_them(0.5f, -0.75f)));
     return 0;
 }

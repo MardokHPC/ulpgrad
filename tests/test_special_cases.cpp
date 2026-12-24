@@ -90,6 +90,46 @@ static_assert(noexcept(ulpgrad::lround(1.0f)), "lround cannot fail, so it cannot
 static_assert(noexcept(ulpgrad::llround(1.0f)), "llround cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::min(1.0f, 1.0f)), "min cannot fail, so it cannot throw");
 static_assert(noexcept(ulpgrad::max(1.0f, 1.0f)), "max cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::exp(ulpgrad::complex{0.0f, 0.0f})),
+              "complex exp cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::log(ulpgrad::complex{0.0f, 0.0f})),
+              "complex log cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::log2(ulpgrad::complex{0.0f, 0.0f})),
+              "complex log2 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::log10(ulpgrad::complex{0.0f, 0.0f})),
+              "complex log10 cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sqrt(ulpgrad::complex{0.0f, 0.0f})),
+              "complex sqrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::rsqrt(ulpgrad::complex{0.0f, 0.0f})),
+              "complex rsqrt cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::pow(ulpgrad::complex{0.0f, 0.0f}, ulpgrad::complex{0.0f, 0.0f})),
+              "complex pow cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sin(ulpgrad::complex{0.0f, 0.0f})),
+              "complex sin cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::cos(ulpgrad::complex{0.0f, 0.0f})),
+              "complex cos cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sincos(ulpgrad::complex{0.0f, 0.0f}, nullptr, nullptr)),
+              "complex sincos cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::tan(ulpgrad::complex{0.0f, 0.0f})),
+              "complex tan cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::asin(ulpgrad::complex{0.0f, 0.0f})),
+              "complex asin cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::acos(ulpgrad::complex{0.0f, 0.0f})),
+              "complex acos cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::atan(ulpgrad::complex{0.0f, 0.0f})),
+              "complex atan cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::sinh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex sinh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::cosh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex cosh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::tanh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex tanh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::asinh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex asinh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::acosh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex acosh cannot fail, so it cannot throw");
+static_assert(noexcept(ulpgrad::atanh(ulpgrad::complex{0.0f, 0.0f})),
+              "complex atanh cannot fail, so it cannot throw");
 
 float from_bits(std::uint32_t bits) { return ulpgrad::detail::bit_pattern_to_float(bits); }
 
@@ -101,6 +141,17 @@ void expect_bits(float actual, std::uint32_t expected) {
     EXPECT_EQ(bits_of(actual), expected)
         << "got 0x" << std::hex << bits_of(actual) << " (" << actual << "), expected 0x"
         << expected << " (" << from_bits(expected) << ")" << std::dec;
+}
+
+void expect_complex_bits(ulpgrad::complex actual, std::uint32_t expected_re,
+                         std::uint32_t expected_im, const char* what) {
+    SCOPED_TRACE(what);
+    expect_bits(actual.re, expected_re);
+    expect_bits(actual.im, expected_im);
+}
+
+bool is_nan_pattern(std::uint32_t bits) {
+    return (bits & 0x7F800000u) == 0x7F800000u && (bits & 0x007FFFFFu) != 0u;
 }
 
 }  // namespace
@@ -1282,4 +1333,765 @@ TEST(SpecialCases, ComplexOperatorsKeepComponentwiseSpecialValues) {
     EXPECT_FALSE(z == z_same);
     EXPECT_TRUE(z != z_same);
     EXPECT_TRUE(z_zero_first == z_zero_other);
+}
+
+TEST(ComplexFunctionsSpecials, ExponentialLogAndRootsKeepCutsAndInfinity) {
+    using ulpgrad::complex;
+    const complex exp0 = ulpgrad::exp(complex{0.0f, 0.0f});
+    expect_bits(exp0.re, kOne);
+    expect_bits(exp0.im, kPosZero);
+    const complex exp_m_inf = ulpgrad::exp(complex{from_bits(kNegInf), 0.0f});
+    expect_bits(exp_m_inf.re, kPosZero);
+    expect_bits(exp_m_inf.im, kPosZero);
+
+    const complex log0 = ulpgrad::log(complex{0.0f, 0.0f});
+    expect_bits(log0.re, kNegInf);
+    expect_bits(log0.im, kPosZero);
+    const complex log_cut_pos = ulpgrad::log(complex{-1.0f, from_bits(kPosZero)});
+    expect_bits(log_cut_pos.re, kPosZero);
+    expect_bits(log_cut_pos.im, 0x40490FDBu);
+    const complex log_cut_neg = ulpgrad::log(complex{-1.0f, from_bits(kNegZero)});
+    expect_bits(log_cut_neg.re, kPosZero);
+    expect_bits(log_cut_neg.im, 0xC0490FDBu);
+    for (const complex one : {complex{1.0f, 0.0f}}) {
+        const complex l2 = ulpgrad::log2(one);
+        expect_bits(l2.re, kPosZero);
+        expect_bits(l2.im, kPosZero);
+        const complex l10 = ulpgrad::log10(one);
+        expect_bits(l10.re, kPosZero);
+        expect_bits(l10.im, kPosZero);
+    }
+
+    const complex sqrt_cut_pos = ulpgrad::sqrt(complex{-1.0f, from_bits(kPosZero)});
+    expect_bits(sqrt_cut_pos.re, kPosZero);
+    expect_bits(sqrt_cut_pos.im, kOne);
+    const complex sqrt_cut_neg = ulpgrad::sqrt(complex{-1.0f, from_bits(kNegZero)});
+    expect_bits(sqrt_cut_neg.re, kPosZero);
+    expect_bits(sqrt_cut_neg.im, 0xBF800000u);
+    const complex sqrt_neg_four = ulpgrad::sqrt(complex{-4.0f, 0.0f});
+    expect_bits(sqrt_neg_four.re, kPosZero);
+    expect_bits(sqrt_neg_four.im, 0x40000000u);
+
+    const complex rsqrt_zero = ulpgrad::rsqrt(complex{0.0f, 0.0f});
+    expect_bits(rsqrt_zero.re, kPosInf);
+    expect_bits(rsqrt_zero.im, kPosZero);
+    const complex rsqrt_one = ulpgrad::rsqrt(complex{1.0f, 0.0f});
+    expect_bits(rsqrt_one.re, kOne);
+    expect_bits(rsqrt_one.im, kPosZero);
+    const complex rsqrt_cut = ulpgrad::rsqrt(complex{-1.0f, 0.0f});
+    expect_bits(rsqrt_cut.re, kPosZero);
+    expect_bits(rsqrt_cut.im, 0xBF800000u);
+}
+
+TEST(ComplexFunctionsSpecials, TrigAndHyperbolicKeepAxesAndOverflow) {
+    using ulpgrad::complex;
+    const complex sin0 = ulpgrad::sin(complex{0.0f, 0.0f});
+    expect_bits(sin0.re, kPosZero);
+    expect_bits(sin0.im, kPosZero);
+    const complex sin_i = ulpgrad::sin(complex{0.0f, 1.0f});
+    expect_bits(sin_i.re, kPosZero);
+    expect_bits(sin_i.im, 0x3F966CFEu);
+    const complex cos0 = ulpgrad::cos(complex{0.0f, 0.0f});
+    expect_bits(cos0.re, kOne);
+    expect_bits(cos0.im, kNegZero);
+    const complex cos_i = ulpgrad::cos(complex{0.0f, 1.0f});
+    expect_bits(cos_i.re, 0x3FC583ABu);
+    expect_bits(cos_i.im, kNegZero);
+
+    complex sc_sin{0.0f, 0.0f};
+    complex sc_cos{0.0f, 0.0f};
+    ulpgrad::sincos(complex{0.0f, 0.0f}, &sc_sin, &sc_cos);
+    expect_bits(sc_sin.re, kPosZero);
+    expect_bits(sc_sin.im, kPosZero);
+    expect_bits(sc_cos.re, kOne);
+    expect_bits(sc_cos.im, kNegZero);
+    const complex z12{1.0f, 2.0f};
+    ulpgrad::sincos(z12, &sc_sin, &sc_cos);
+    const complex sin12 = ulpgrad::sin(z12);
+    const complex cos12 = ulpgrad::cos(z12);
+    expect_bits(sc_sin.re, bits_of(sin12.re));
+    expect_bits(sc_sin.im, bits_of(sin12.im));
+    expect_bits(sc_cos.re, bits_of(cos12.re));
+    expect_bits(sc_cos.im, bits_of(cos12.im));
+
+    const complex tan0 = ulpgrad::tan(complex{0.0f, 0.0f});
+    expect_bits(tan0.re, kPosZero);
+    expect_bits(tan0.im, kPosZero);
+    const complex tan_over = ulpgrad::tan(complex{1.0f, 100.0f});
+    expect_bits(tan_over.re, kPosZero);
+    expect_bits(tan_over.im, kOne);
+    const complex tan_under = ulpgrad::tan(complex{1.0f, -100.0f});
+    expect_bits(tan_under.re, kPosZero);
+    expect_bits(tan_under.im, 0xBF800000u);
+
+    const complex tanh_neg0 = ulpgrad::tanh(complex{from_bits(kNegZero), 0.0f});
+    expect_bits(tanh_neg0.re, kNegZero);
+    expect_bits(tanh_neg0.im, kPosZero);
+    const complex tanh_sat = ulpgrad::tanh(complex{100.0f, 1.0f});
+    expect_bits(tanh_sat.re, kOne);
+    expect_bits(tanh_sat.im, kPosZero);
+
+    const complex sinh_over = ulpgrad::sinh(complex{100.0f, 0.0f});
+    expect_bits(sinh_over.re, kPosInf);
+    expect_bits(sinh_over.im, kPosZero);
+    const complex cosh_over = ulpgrad::cosh(complex{100.0f, 0.0f});
+    expect_bits(cosh_over.re, kPosInf);
+    expect_bits(cosh_over.im, kPosZero);
+}
+
+TEST(ComplexFunctionsSpecials, InverseBranchesOnCutsAndInfinity) {
+    using ulpgrad::complex;
+    const complex asin_pos = ulpgrad::asin(complex{2.0f, 0.0f});
+    expect_bits(asin_pos.re, 0x3FC90FDBu);
+    expect_bits(asin_pos.im, 0x3FA89214u);
+    const complex asin_neg = ulpgrad::asin(complex{2.0f, from_bits(kNegZero)});
+    expect_bits(asin_neg.re, 0x3FC90FDBu);
+    expect_bits(asin_neg.im, 0xBFA89214u);
+    const complex asin_imag = ulpgrad::asin(complex{0.0f, 1.0f});
+    expect_bits(asin_imag.re, kPosZero);
+    expect_bits(asin_imag.im, 0x3F61A1B3u);
+    const complex acos_pos = ulpgrad::acos(complex{2.0f, 0.0f});
+    expect_bits(acos_pos.re, kPosZero);
+    expect_bits(acos_pos.im, 0xBFA89214u);
+    const complex acos_imag = ulpgrad::acos(complex{0.0f, 1.0f});
+    expect_bits(acos_imag.re, 0x3FC90FDBu);
+    expect_bits(acos_imag.im, 0xBF61A1B3u);
+
+    const complex atan_imag = ulpgrad::atan(complex{0.0f, 2.0f});
+    expect_bits(atan_imag.re, 0x3FC90FDBu);
+    expect_bits(atan_imag.im, 0x3F0C9F54u);
+    const complex atan_neg0 = ulpgrad::atan(complex{from_bits(kNegZero), 0.0f});
+    expect_bits(atan_neg0.re, kNegZero);
+    expect_bits(atan_neg0.im, kPosZero);
+
+    const complex atanh_pos = ulpgrad::atanh(complex{2.0f, 0.0f});
+    expect_bits(atanh_pos.re, 0x3F0C9F54u);
+    expect_bits(atanh_pos.im, 0x3FC90FDBu);
+    const complex atanh_neg = ulpgrad::atanh(complex{2.0f, from_bits(kNegZero)});
+    expect_bits(atanh_neg.re, 0x3F0C9F54u);
+    expect_bits(atanh_neg.im, 0xBFC90FDBu);
+    const complex atanh_zero = ulpgrad::atanh(complex{0.0f, 0.0f});
+    expect_bits(atanh_zero.re, kPosZero);
+    expect_bits(atanh_zero.im, kPosZero);
+
+    const complex acosh_neg_pos = ulpgrad::acosh(complex{-2.0f, 0.0f});
+    expect_bits(acosh_neg_pos.re, 0x3FA89214u);
+    expect_bits(acosh_neg_pos.im, 0x40490FDBu);
+    const complex acosh_neg_neg = ulpgrad::acosh(complex{-2.0f, from_bits(kNegZero)});
+    expect_bits(acosh_neg_neg.re, 0x3FA89214u);
+    expect_bits(acosh_neg_neg.im, 0xC0490FDBu);
+    const complex acosh_pos = ulpgrad::acosh(complex{2.0f, 0.0f});
+    expect_bits(acosh_pos.re, 0x3FA89214u);
+    expect_bits(acosh_pos.im, kPosZero);
+}
+
+TEST(ComplexFunctionsSpecials, PowIntegerHalfIntegerAndZeroRules) {
+    using ulpgrad::complex;
+    const complex zero{0.0f, 0.0f};
+    const complex one{1.0f, 0.0f};
+    const complex two_three{2.0f, 3.0f};
+    const complex p00 = ulpgrad::pow(zero, zero);
+    expect_bits(p00.re, kOne);
+    expect_bits(p00.im, kPosZero);
+    const complex p1 = ulpgrad::pow(one, two_three);
+    expect_bits(p1.re, kOne);
+    expect_bits(p1.im, kPosZero);
+    const complex p_zero_neg = ulpgrad::pow(zero, complex{-1.0f, 0.0f});
+    expect_bits(p_zero_neg.re, kPosInf);
+    expect_bits(p_zero_neg.im, kPosZero);
+
+    const complex p_m1_2 = ulpgrad::pow(complex{-1.0f, 0.0f}, complex{2.0f, 0.0f});
+    expect_bits(p_m1_2.re, kOne);
+    expect_bits(p_m1_2.im, kPosZero);
+    const complex p_i_2 = ulpgrad::pow(complex{0.0f, 1.0f}, complex{2.0f, 0.0f});
+    expect_bits(p_i_2.re, 0xBF800000u);
+    expect_bits(p_i_2.im, kPosZero);
+    const complex p_i_4 = ulpgrad::pow(complex{0.0f, 1.0f}, complex{4.0f, 0.0f});
+    expect_bits(p_i_4.re, kOne);
+    expect_bits(p_i_4.im, kPosZero);
+    const complex p_1i_2 = ulpgrad::pow(complex{1.0f, 1.0f}, complex{2.0f, 0.0f});
+    expect_bits(p_1i_2.re, kPosZero);
+    expect_bits(p_1i_2.im, 0x40000000u);
+
+    const complex p_cut = ulpgrad::pow(complex{-4.0f, 0.0f}, complex{0.5f, 0.0f});
+    expect_bits(p_cut.re, kPosZero);
+    expect_bits(p_cut.im, 0x40000000u);
+    const complex p_half_pos = ulpgrad::pow(complex{-1.0f, 0.0f}, complex{0.5f, 0.0f});
+    expect_bits(p_half_pos.re, kPosZero);
+    expect_bits(p_half_pos.im, kOne);
+    const complex p_half_neg =
+        ulpgrad::pow(complex{-1.0f, from_bits(kNegZero)}, complex{0.5f, 0.0f});
+    expect_bits(p_half_neg.re, kPosZero);
+    expect_bits(p_half_neg.im, 0xBF800000u);
+    const complex p_quarter = ulpgrad::pow(complex{-1.0f, 0.0f}, complex{0.25f, 0.0f});
+    expect_bits(p_quarter.re, 0x3F3504F3u);
+    expect_bits(p_quarter.im, 0x3F3504F3u);
+
+    const complex p_eight = ulpgrad::pow(complex{2.0f, 0.0f}, complex{3.0f, 0.0f});
+    expect_bits(p_eight.re, 0x41000000u);
+    expect_bits(p_eight.im, kPosZero);
+}
+
+TEST(ComplexFunctionsSpecials, NaNsPoisonBothComponents) {
+    using ulpgrad::complex;
+    const std::uint32_t payload = 0x7FC00001u;
+    const std::uint32_t payload2 = 0xFFA12345u;
+    const complex cases[] = {complex{from_bits(payload), 1.0f},
+                             complex{1.0f, from_bits(payload)}};
+    for (const complex& z : cases) {
+        auto both = [&](complex r, const char* name) {
+            EXPECT_EQ(bits_of(r.re), payload) << name << " re";
+            EXPECT_EQ(bits_of(r.im), payload) << name << " im";
+        };
+        both(ulpgrad::exp(z), "exp");
+        both(ulpgrad::log(z), "log");
+        both(ulpgrad::log2(z), "log2");
+        both(ulpgrad::log10(z), "log10");
+        both(ulpgrad::sqrt(z), "sqrt");
+        both(ulpgrad::rsqrt(z), "rsqrt");
+        both(ulpgrad::sin(z), "sin");
+        both(ulpgrad::cos(z), "cos");
+        both(ulpgrad::tan(z), "tan");
+        both(ulpgrad::asin(z), "asin");
+        both(ulpgrad::acos(z), "acos");
+        both(ulpgrad::atan(z), "atan");
+        both(ulpgrad::sinh(z), "sinh");
+        both(ulpgrad::cosh(z), "cosh");
+        both(ulpgrad::tanh(z), "tanh");
+        both(ulpgrad::asinh(z), "asinh");
+        both(ulpgrad::acosh(z), "acosh");
+        both(ulpgrad::atanh(z), "atanh");
+        complex s{0.0f, 0.0f};
+        complex c{0.0f, 0.0f};
+        ulpgrad::sincos(z, &s, &c);
+        both(s, "sincos sin");
+        both(c, "sincos cos");
+        both(ulpgrad::pow(z, complex{2.0f, 0.0f}), "pow base");
+        both(ulpgrad::pow(complex{2.0f, 0.0f}, z), "pow exponent");
+    }
+    const complex first_nan =
+        ulpgrad::pow(complex{2.0f, from_bits(payload)}, complex{from_bits(payload2), 0.0f});
+    EXPECT_EQ(bits_of(first_nan.re), payload);
+    EXPECT_EQ(bits_of(first_nan.im), payload);
+}
+
+TEST(ComplexC11Rows, ExpSinCosTanInfinityTable) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const std::uint32_t Q = 0x7FC00000u;
+    const std::uint32_t ONE = 0x3F800000u;
+    const float pinf = from_bits(INF);
+    const float ninf = from_bits(INF | S);
+    const float pz = from_bits(0u);
+    const float nz = from_bits(S);
+
+    expect_complex_bits(ulpgrad::exp(complex{pinf, pinf}), INF, Q, "exp(+inf+i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{pinf, ninf}), INF, Q, "exp(+inf-i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, pinf}), 0u, 0u, "exp(-inf+i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, ninf}), 0u, S, "exp(-inf-i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{1.0f, pinf}), Q, Q, "exp(1+i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{pz, pinf}), Q, Q, "exp(0+i inf)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, 2.0f}), S, 0u, "exp(-inf+2i)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, -2.0f}), S, S, "exp(-inf-2i)");
+    expect_complex_bits(ulpgrad::exp(complex{pinf, 2.0f}), INF | S, INF, "exp(+inf+2i)");
+    expect_complex_bits(ulpgrad::exp(complex{pinf, -2.0f}), INF | S, INF | S,
+                        "exp(+inf-2i)");
+    expect_complex_bits(ulpgrad::exp(complex{100.0f, 2.0f}), INF | S, INF,
+                        "exp(overflow+2i)");
+    expect_complex_bits(ulpgrad::exp(complex{pinf, pz}), INF, 0u, "exp(+inf+0)");
+    expect_complex_bits(ulpgrad::exp(complex{pinf, nz}), INF, S, "exp(+inf-0)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, pz}), 0u, 0u, "exp(-inf+0)");
+    expect_complex_bits(ulpgrad::exp(complex{ninf, nz}), 0u, S, "exp(-inf-0)");
+
+    expect_complex_bits(ulpgrad::sin(complex{pinf, pz}), Q, 0u, "sin(+inf+0)");
+    expect_complex_bits(ulpgrad::cos(complex{pinf, pz}), Q, S, "cos(+inf+0)");
+    expect_complex_bits(ulpgrad::sin(complex{ninf, pz}), Q, 0u, "sin(-inf+0)");
+    expect_complex_bits(ulpgrad::cos(complex{ninf, pz}), Q, 0u, "cos(-inf+0)");
+    expect_complex_bits(ulpgrad::sin(complex{pinf, nz}), Q, S, "sin(+inf-0)");
+    expect_complex_bits(ulpgrad::cos(complex{pinf, nz}), Q, 0u, "cos(+inf-0)");
+    expect_complex_bits(ulpgrad::sin(complex{ninf, nz}), Q, S, "sin(-inf-0)");
+    expect_complex_bits(ulpgrad::cos(complex{ninf, nz}), Q, S, "cos(-inf-0)");
+    expect_complex_bits(ulpgrad::sin(complex{pinf, 1.0f}), Q, Q, "sin(+inf+1i)");
+    expect_complex_bits(ulpgrad::cos(complex{ninf, 1.0f}), Q, Q, "cos(-inf+1i)");
+    expect_complex_bits(ulpgrad::sin(complex{pinf, pinf}), Q, INF, "sin(+inf+i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{pinf, pinf}), INF, Q, "cos(+inf+i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{ninf, ninf}), Q, INF | S, "sin(-inf-i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{ninf, ninf}), INF, Q, "cos(-inf-i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{pz, pinf}), 0u, INF, "sin(+0+i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{pz, pinf}), INF, S, "cos(+0+i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{nz, pinf}), S, INF, "sin(-0+i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{nz, pinf}), INF, 0u, "cos(-0+i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{pz, ninf}), 0u, INF | S, "sin(+0-i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{pz, ninf}), INF, 0u, "cos(+0-i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{nz, ninf}), S, INF | S, "sin(-0-i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{nz, ninf}), INF, S, "cos(-0-i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{2.0f, pinf}), INF, INF | S, "sin(2+i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{2.0f, pinf}), INF | S, INF | S, "cos(2+i inf)");
+    expect_complex_bits(ulpgrad::sin(complex{2.0f, ninf}), INF, INF, "sin(2-i inf)");
+    expect_complex_bits(ulpgrad::cos(complex{2.0f, ninf}), INF | S, INF, "cos(2-i inf)");
+    complex sc_sin{0.0f, 0.0f};
+    complex sc_cos{0.0f, 0.0f};
+    ulpgrad::sincos(complex{pinf, pz}, &sc_sin, &sc_cos);
+    expect_complex_bits(sc_sin, Q, 0u, "sincos sin(+inf+0)");
+    expect_complex_bits(sc_cos, Q, S, "sincos cos(+inf+0)");
+
+    expect_complex_bits(ulpgrad::tan(complex{pinf, pinf}), 0u, ONE, "tan(+inf+i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{ninf, pinf}), S, ONE, "tan(-inf+i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{pinf, ninf}), 0u, ONE | S, "tan(+inf-i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{ninf, ninf}), S, ONE | S, "tan(-inf-i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{pinf, pz}), Q, Q, "tan(+inf+0)");
+    expect_complex_bits(ulpgrad::tan(complex{ninf, 1.0f}), Q, Q, "tan(-inf+1i)");
+    expect_complex_bits(ulpgrad::tan(complex{2.0f, pinf}), S, ONE, "tan(2+i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{1.0f, ninf}), 0u, ONE | S, "tan(1-i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{pz, pinf}), 0u, ONE, "tan(+0+i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{nz, pinf}), S, ONE, "tan(-0+i inf)");
+    expect_complex_bits(ulpgrad::tan(complex{1.0f, 100.0f}), 0u, ONE,
+                        "tan(1+100i) overflow");
+    expect_complex_bits(ulpgrad::tan(complex{1.0f, -100.0f}), 0u, ONE | S,
+                        "tan(1-100i) overflow");
+    expect_bits(ulpgrad::tan(complex{1.0f, nz}).im, S);
+    expect_bits(ulpgrad::tan(complex{nz, 1.0f}).re, S);
+    expect_bits(ulpgrad::tan(complex{pz, -1.0f}).re, 0u);
+}
+
+TEST(ComplexC11Rows, HyperbolicInfinityTable) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const std::uint32_t Q = 0x7FC00000u;
+    const std::uint32_t ONE = 0x3F800000u;
+    const float pinf = from_bits(INF);
+    const float ninf = from_bits(INF | S);
+    const float pz = from_bits(0u);
+    const float nz = from_bits(S);
+
+    expect_complex_bits(ulpgrad::sinh(complex{pz, pinf}), 0u, Q, "sinh(+0+i inf)");
+    expect_complex_bits(ulpgrad::sinh(complex{nz, ninf}), S, Q, "sinh(-0-i inf)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, pinf}), INF, Q, "sinh(+inf+i inf)");
+    expect_complex_bits(ulpgrad::sinh(complex{ninf, ninf}), INF | S, Q, "sinh(-inf-i inf)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, pz}), INF, 0u, "sinh(+inf+0)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, nz}), INF, S, "sinh(+inf-0)");
+    expect_complex_bits(ulpgrad::sinh(complex{ninf, pz}), INF | S, 0u, "sinh(-inf+0)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, 1.0f}), INF, INF, "sinh(+inf+1i)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, 2.0f}), INF | S, INF, "sinh(+inf+2i)");
+    expect_complex_bits(ulpgrad::sinh(complex{ninf, 2.0f}), INF, INF, "sinh(-inf+2i)");
+    expect_complex_bits(ulpgrad::sinh(complex{pinf, -2.0f}), INF | S, INF | S,
+                        "sinh(+inf-2i)");
+    expect_complex_bits(ulpgrad::sinh(complex{1.0f, pinf}), Q, Q, "sinh(1+i inf)");
+    expect_complex_bits(ulpgrad::sinh(complex{100.0f, 2.0f}), INF | S, INF,
+                        "sinh(100+2i) overflow");
+    expect_complex_bits(ulpgrad::sinh(complex{nz, 1.0f}), S, bits_of(ulpgrad::sin(1.0f)),
+                        "sinh(-0+i)");
+    expect_complex_bits(ulpgrad::sinh(complex{1.0f, nz}), bits_of(ulpgrad::sinh(1.0f)), S,
+                        "sinh(1-i0)");
+
+    expect_complex_bits(ulpgrad::cosh(complex{pz, pinf}), Q, 0u, "cosh(+0+i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, pinf}), Q, S, "cosh(-0+i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{pz, ninf}), Q, S, "cosh(+0-i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, ninf}), Q, 0u, "cosh(-0-i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{pinf, pinf}), INF, Q, "cosh(+inf+i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{ninf, ninf}), INF, Q, "cosh(-inf-i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{pinf, pz}), INF, 0u, "cosh(+inf+0)");
+    expect_complex_bits(ulpgrad::cosh(complex{pinf, nz}), INF, S, "cosh(+inf-0)");
+    expect_complex_bits(ulpgrad::cosh(complex{ninf, pz}), INF, S, "cosh(-inf+0)");
+    expect_complex_bits(ulpgrad::cosh(complex{pinf, 1.0f}), INF, INF, "cosh(+inf+1i)");
+    expect_complex_bits(ulpgrad::cosh(complex{pinf, 2.0f}), INF | S, INF, "cosh(+inf+2i)");
+    expect_complex_bits(ulpgrad::cosh(complex{ninf, 2.0f}), INF | S, INF | S,
+                        "cosh(-inf+2i)");
+    expect_complex_bits(ulpgrad::cosh(complex{1.0f, pinf}), Q, Q, "cosh(1+i inf)");
+    expect_complex_bits(ulpgrad::cosh(complex{100.0f, 2.0f}), INF | S, INF,
+                        "cosh(100+2i) overflow");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, 4.0f}), bits_of(ulpgrad::cos(4.0f)), 0u,
+                        "cosh(-0+4i)");
+    expect_complex_bits(ulpgrad::cosh(complex{pz, -4.0f}), bits_of(ulpgrad::cos(4.0f)), 0u,
+                        "cosh(+0-4i)");
+    expect_complex_bits(ulpgrad::cosh(complex{pz, 4.0f}), bits_of(ulpgrad::cos(4.0f)), S,
+                        "cosh(+0+4i)");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, -4.0f}), bits_of(ulpgrad::cos(4.0f)), S,
+                        "cosh(-0-4i)");
+    const float pi = from_bits(0x40490FDBu);
+    expect_complex_bits(ulpgrad::cosh(complex{pz, 16.0f}), bits_of(ulpgrad::cos(16.0f)), S,
+                        "cosh(+0+16i)");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, 16.0f}), bits_of(ulpgrad::cos(16.0f)), 0u,
+                        "cosh(-0+16i)");
+    expect_complex_bits(ulpgrad::cosh(complex{pz, pi}), bits_of(ulpgrad::cos(pi)), S,
+                        "cosh(+0+i pi)");
+    expect_complex_bits(ulpgrad::cosh(complex{nz, pi}), bits_of(ulpgrad::cos(pi)), 0u,
+                        "cosh(-0+i pi)");
+    expect_complex_bits(ulpgrad::cosh(complex{1.0f, nz}), bits_of(ulpgrad::cosh(1.0f)), S,
+                        "cosh(1-i0)");
+    expect_complex_bits(ulpgrad::cosh(complex{-1.0f, pz}), bits_of(ulpgrad::cosh(1.0f)), S,
+                        "cosh(-1+0)");
+
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, pinf}), ONE, 0u, "tanh(+inf+i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, ninf}), ONE, S, "tanh(+inf-i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{ninf, pinf}), ONE | S, 0u, "tanh(-inf+i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{ninf, ninf}), ONE | S, S, "tanh(-inf-i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, pz}), ONE, 0u, "tanh(+inf+0)");
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, nz}), ONE, S, "tanh(+inf-0)");
+    expect_complex_bits(ulpgrad::tanh(complex{ninf, pz}), ONE | S, 0u, "tanh(-inf+0)");
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, 1.0f}), ONE, 0u, "tanh(+inf+1i)");
+    expect_complex_bits(ulpgrad::tanh(complex{pinf, 2.0f}), ONE, S, "tanh(+inf+2i)");
+    expect_complex_bits(ulpgrad::tanh(complex{ninf, 2.0f}), ONE | S, S, "tanh(-inf+2i)");
+    expect_complex_bits(ulpgrad::tanh(complex{pz, pinf}), Q, Q, "tanh(+0+i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{-1.0f, ninf}), Q, Q, "tanh(-1-i inf)");
+    expect_complex_bits(ulpgrad::tanh(complex{100.0f, 2.0f}), ONE, S,
+                        "tanh(100+2i) overflow");
+    expect_complex_bits(ulpgrad::tanh(complex{-100.0f, 2.0f}), ONE | S, S,
+                        "tanh(-100+2i) overflow");
+    expect_complex_bits(ulpgrad::tanh(complex{nz, nz}), S, S, "tanh(-0-i0)");
+    expect_bits(ulpgrad::tanh(complex{-0.0f, 1.0f}).re, S);
+    expect_bits(ulpgrad::tanh(complex{0.0f, -1.0f}).re, 0u);
+}
+
+TEST(ComplexC11Rows, InverseTrigHyperbolicTable) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const std::uint32_t PI = 0x40490FDBu;
+    const std::uint32_t PI2 = 0x3FC90FDBu;
+    const std::uint32_t PI4 = 0x3F490FDBu;
+    const std::uint32_t THREE_PI4 = 0x4016CBE4u;
+    const std::uint32_t A2 = 0x3FA89214u;
+    const std::uint32_t LOG3_HALF = 0x3F0C9F54u;
+    const float pinf = from_bits(INF);
+    const float ninf = from_bits(INF | S);
+    const float pz = from_bits(0u);
+    const float nz = from_bits(S);
+
+    expect_complex_bits(ulpgrad::asin(complex{pz, nz}), 0u, S, "asin(0-0)");
+    expect_complex_bits(ulpgrad::asin(complex{2.0f, pz}), PI2, A2, "asin(2+0)");
+    expect_complex_bits(ulpgrad::asin(complex{-2.0f, nz}), PI2 | S, A2 | S,
+                        "asin(-2-0)");
+    expect_complex_bits(ulpgrad::asin(complex{pinf, pz}), PI2, INF, "asin(+inf+0)");
+    expect_complex_bits(ulpgrad::asin(complex{ninf, nz}), PI2 | S, INF | S,
+                        "asin(-inf-0)");
+    expect_complex_bits(ulpgrad::asin(complex{nz, 2.0f}), S,
+                        bits_of(ulpgrad::asinh(2.0f)), "asin(-0+2i)");
+    expect_complex_bits(ulpgrad::asin(complex{2.0f, pinf}), 0u, INF, "asin(2+i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{2.0f, ninf}), 0u, INF | S,
+                        "asin(2-i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{-2.0f, pinf}), S, INF, "asin(-2+i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{nz, ninf}), S, INF | S, "asin(-0-i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{pinf, 2.0f}), PI2, INF, "asin(+inf+2i)");
+    expect_complex_bits(ulpgrad::asin(complex{ninf, -2.0f}), PI2 | S, INF | S,
+                        "asin(-inf-2i)");
+    expect_complex_bits(ulpgrad::asin(complex{pinf, pinf}), PI4, INF, "asin(+inf+i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{ninf, pinf}), PI4 | S, INF,
+                        "asin(-inf+i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{pinf, ninf}), PI4, INF | S,
+                        "asin(+inf-i inf)");
+    expect_complex_bits(ulpgrad::asin(complex{ninf, ninf}), PI4 | S, INF | S,
+                        "asin(-inf-i inf)");
+
+    expect_complex_bits(ulpgrad::acos(complex{pinf, pinf}), PI4, INF | S,
+                        "acos(+inf+i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{ninf, pinf}), THREE_PI4, INF | S,
+                        "acos(-inf+i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{pinf, ninf}), PI4, INF,
+                        "acos(+inf-i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{ninf, ninf}), THREE_PI4, INF,
+                        "acos(-inf-i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{2.0f, pinf}), PI2, INF | S,
+                        "acos(2+i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{-2.0f, ninf}), PI2, INF,
+                        "acos(-2-i inf)");
+    expect_complex_bits(ulpgrad::acos(complex{0.5f, pz}),
+                        bits_of(ulpgrad::acos(0.5f)), S, "acos(0.5+0)");
+    expect_complex_bits(ulpgrad::acos(complex{0.5f, nz}),
+                        bits_of(ulpgrad::acos(0.5f)), 0u, "acos(0.5-0)");
+    expect_complex_bits(ulpgrad::acos(complex{2.0f, pz}), 0u, A2 | S, "acos(2+0)");
+    expect_complex_bits(ulpgrad::acos(complex{2.0f, nz}), 0u, A2, "acos(2-0)");
+    expect_complex_bits(ulpgrad::acos(complex{pinf, pz}), 0u, INF | S, "acos(+inf+0)");
+    expect_complex_bits(ulpgrad::acos(complex{pinf, nz}), 0u, INF, "acos(+inf-0)");
+    expect_complex_bits(ulpgrad::acos(complex{-2.0f, pz}), PI, A2 | S, "acos(-2+0)");
+    expect_complex_bits(ulpgrad::acos(complex{-2.0f, nz}), PI, A2, "acos(-2-0)");
+    expect_complex_bits(ulpgrad::acos(complex{ninf, pz}), PI, INF | S, "acos(-inf+0)");
+    expect_complex_bits(ulpgrad::acos(complex{pz, 1.0f}), PI2,
+                        bits_of(ulpgrad::asinh(1.0f)) | S, "acos(0+i)");
+    expect_complex_bits(ulpgrad::acos(complex{nz, -2.0f}), PI2,
+                        bits_of(ulpgrad::asinh(2.0f)), "acos(-0-2i)");
+    expect_complex_bits(ulpgrad::acos(complex{pinf, 2.0f}), 0u, INF | S,
+                        "acos(+inf+2i)");
+    expect_complex_bits(ulpgrad::acos(complex{pinf, -2.0f}), 0u, INF,
+                        "acos(+inf-2i)");
+    expect_complex_bits(ulpgrad::acos(complex{ninf, 2.0f}), PI, INF | S,
+                        "acos(-inf+2i)");
+
+    expect_complex_bits(ulpgrad::atan(complex{pinf, pz}), PI2, 0u, "atan(+inf+0)");
+    expect_complex_bits(ulpgrad::atan(complex{ninf, nz}), PI2 | S, S, "atan(-inf-0)");
+    expect_complex_bits(ulpgrad::atan(complex{nz, 2.0f}), PI2 | S, LOG3_HALF,
+                        "atan(-0+2i)");
+    expect_complex_bits(ulpgrad::atan(complex{pz, 2.0f}), PI2, LOG3_HALF,
+                        "atan(+0+2i)");
+    expect_complex_bits(ulpgrad::atan(complex{nz, -2.0f}), PI2 | S, LOG3_HALF | S,
+                        "atan(-0-2i)");
+    expect_complex_bits(ulpgrad::atan(complex{pz, -2.0f}), PI2, LOG3_HALF | S,
+                        "atan(+0-2i)");
+    expect_complex_bits(ulpgrad::atan(complex{nz, 1.0f}), S, INF, "atan(-0+i)");
+    expect_complex_bits(ulpgrad::atan(complex{pz, -1.0f}), 0u, INF | S,
+                        "atan(+0-i)");
+    expect_complex_bits(ulpgrad::atan(complex{nz, pinf}), PI2 | S, 0u,
+                        "atan(-0+i inf)");
+    expect_complex_bits(ulpgrad::atan(complex{pz, ninf}), PI2, S, "atan(+0-i inf)");
+    expect_complex_bits(ulpgrad::atan(complex{ninf, 1.0f}), PI2 | S, 0u,
+                        "atan(-inf+1i)");
+    expect_complex_bits(ulpgrad::atan(complex{ninf, -1.0f}), PI2 | S, S,
+                        "atan(-inf-1i)");
+    expect_complex_bits(ulpgrad::atan(complex{ninf, pinf}), PI2 | S, 0u,
+                        "atan(-inf+i inf)");
+    expect_complex_bits(ulpgrad::atan(complex{-2.0f, pinf}), PI2 | S, 0u,
+                        "atan(-2+i inf)");
+    expect_complex_bits(ulpgrad::atan(complex{2.0f, ninf}), PI2, S, "atan(2-i inf)");
+
+    expect_complex_bits(ulpgrad::asinh(complex{ninf, nz}), INF | S, S,
+                        "asinh(-inf-0)");
+    expect_complex_bits(ulpgrad::asinh(complex{nz, 2.0f}), A2 | S, PI2,
+                        "asinh(-0+2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{pz, 2.0f}), A2, PI2,
+                        "asinh(+0+2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{nz, -2.0f}), A2 | S, PI2 | S,
+                        "asinh(-0-2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{pz, -2.0f}), A2, PI2 | S,
+                        "asinh(+0-2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{nz, 0.5f}), S,
+                        bits_of(ulpgrad::asin(0.5f)), "asinh(-0+0.5i)");
+    expect_complex_bits(ulpgrad::asinh(complex{2.0f, pinf}), INF, PI2,
+                        "asinh(2+i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{-2.0f, pinf}), INF | S, PI2,
+                        "asinh(-2+i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{2.0f, ninf}), INF, PI2 | S,
+                        "asinh(2-i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{nz, pinf}), INF | S, PI2,
+                        "asinh(-0+i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{pinf, 2.0f}), INF, 0u,
+                        "asinh(+inf+2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{ninf, -2.0f}), INF | S, S,
+                        "asinh(-inf-2i)");
+    expect_complex_bits(ulpgrad::asinh(complex{pinf, pinf}), INF, PI4,
+                        "asinh(+inf+i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{ninf, pinf}), INF | S, PI4,
+                        "asinh(-inf+i inf)");
+    expect_complex_bits(ulpgrad::asinh(complex{ninf, ninf}), INF | S, PI4 | S,
+                        "asinh(-inf-i inf)");
+
+    expect_complex_bits(ulpgrad::acosh(complex{2.0f, pz}), A2, 0u, "acosh(2+0)");
+    expect_complex_bits(ulpgrad::acosh(complex{pinf, nz}), INF, S, "acosh(+inf-0)");
+    expect_complex_bits(ulpgrad::acosh(complex{nz, pz}), 0u, PI2, "acosh(-0+0)");
+    expect_complex_bits(ulpgrad::acosh(complex{-1.0f, nz}), 0u, PI | S,
+                        "acosh(-1-0)");
+    expect_complex_bits(ulpgrad::acosh(complex{-2.0f, pz}), A2, PI, "acosh(-2+0)");
+    expect_complex_bits(ulpgrad::acosh(complex{-2.0f, nz}), A2, PI | S,
+                        "acosh(-2-0)");
+    expect_complex_bits(ulpgrad::acosh(complex{ninf, pz}), INF, PI, "acosh(-inf+0)");
+    expect_complex_bits(ulpgrad::acosh(complex{pz, 2.0f}),
+                        bits_of(ulpgrad::asinh(2.0f)), PI2, "acosh(+0+2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{nz, -2.0f}),
+                        bits_of(ulpgrad::asinh(2.0f)), PI2 | S, "acosh(-0-2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{2.0f, pinf}), INF, PI2,
+                        "acosh(2+i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{-1.0f, pinf}), INF, PI2,
+                        "acosh(-1+i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{nz, pinf}), INF, PI2,
+                        "acosh(-0+i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{pinf, 2.0f}), INF, 0u,
+                        "acosh(+inf+2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{pinf, -2.0f}), INF, S,
+                        "acosh(+inf-2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{ninf, 2.0f}), INF, PI,
+                        "acosh(-inf+2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{ninf, -2.0f}), INF, PI | S,
+                        "acosh(-inf-2i)");
+    expect_complex_bits(ulpgrad::acosh(complex{pinf, pinf}), INF, PI4,
+                        "acosh(+inf+i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{pinf, ninf}), INF, PI4 | S,
+                        "acosh(+inf-i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{ninf, pinf}), INF, THREE_PI4,
+                        "acosh(-inf+i inf)");
+    expect_complex_bits(ulpgrad::acosh(complex{ninf, ninf}), INF, THREE_PI4 | S,
+                        "acosh(-inf-i inf)");
+}
+
+TEST(ComplexSpecialRows, PowContractTableAndDirectPath) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const std::uint32_t Q = 0x7FC00000u;
+    const std::uint32_t ONE = 0x3F800000u;
+    const std::uint32_t NAN1 = 0x7FC00001u;
+    const std::uint32_t NAN2 = 0xFFC12345u;
+    const float pinf = from_bits(INF);
+    const float ninf = from_bits(INF | S);
+    // P1 precedes NaN and P4.
+    expect_complex_bits(ulpgrad::pow(complex{from_bits(NAN1), 1.0f}, complex{0.0f, 0.0f}),
+                        ONE, 0u, "pow NaN^0");
+    expect_complex_bits(ulpgrad::pow(complex{0.0f, 0.0f}, complex{from_bits(S), from_bits(S)}),
+                        ONE, 0u, "pow 0^(-0-i0)");
+    // P2 precedes NaN and P7.
+    expect_complex_bits(ulpgrad::pow(complex{1.0f, from_bits(S)}, complex{from_bits(NAN1), 1.0f}),
+                        ONE, 0u, "pow (1-i0)^NaN");
+    expect_complex_bits(ulpgrad::pow(complex{1.0f, 0.0f}, complex{pinf, 0.0f}),
+                        ONE, 0u, "pow 1^(+inf)");
+    // P3: first NaN in (z.re, z.im, w.re, w.im) order.
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, from_bits(NAN1)},
+                                     complex{from_bits(NAN2), 0.0f}),
+                        NAN1, NAN1, "pow first NaN z.im");
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, 0.0f},
+                                     complex{1.0f, from_bits(NAN2)}),
+                        NAN2, NAN2, "pow NaN w.im");
+    // P4 zero base.
+    for (const float zr : {0.0f, from_bits(S)}) {
+        for (const float zi : {0.0f, from_bits(S)}) {
+            expect_complex_bits(ulpgrad::pow(complex{zr, zi}, complex{2.0f, 0.0f}),
+                                0u, 0u, "pow zero^positive");
+            expect_complex_bits(ulpgrad::pow(complex{zr, zi}, complex{pinf, from_bits(S)}),
+                                0u, 0u, "pow zero^(+inf)");
+            expect_complex_bits(ulpgrad::pow(complex{zr, zi}, complex{-2.0f, 0.0f}),
+                                INF, 0u, "pow zero^negative");
+            expect_complex_bits(ulpgrad::pow(complex{zr, zi}, complex{ninf, 0.0f}),
+                                INF, 0u, "pow zero^(-inf)");
+            expect_complex_bits(ulpgrad::pow(complex{zr, zi}, complex{2.0f, 1.0f}),
+                                Q, Q, "pow zero^non-real");
+        }
+    }
+    // P7 extended to +inf base.
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, 0.0f}, complex{pinf, 0.0f}), INF, 0u,
+                        "pow 2^(+inf)");
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, from_bits(S)}, complex{pinf, 0.0f}),
+                        INF, S, "pow (2-i0)^(+inf)");
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, 0.0f}, complex{ninf, 0.0f}), 0u, S,
+                        "pow 2^(-inf)");
+    expect_complex_bits(ulpgrad::pow(complex{0.5f, 0.0f}, complex{pinf, 0.0f}), 0u, 0u,
+                        "pow 0.5^(+inf)");
+    expect_complex_bits(ulpgrad::pow(complex{0.5f, from_bits(S)}, complex{ninf, 0.0f}),
+                        INF, 0u, "pow (0.5-i0)^(-inf)");
+    expect_complex_bits(ulpgrad::pow(complex{pinf, 0.0f}, complex{pinf, 0.0f}), INF, 0u,
+                        "pow (+inf)^(+inf)");
+    expect_complex_bits(ulpgrad::pow(complex{pinf, from_bits(S)}, complex{ninf, 0.0f}),
+                        0u, 0u, "pow (+inf-i0)^(-inf)");
+    // P8 direct with |w| >= 2^119 and a non-real exponent.
+    expect_complex_bits(ulpgrad::pow(complex{2.0f, 0.0f},
+                                     complex{from_bits(0x7B000000u), 1.0f}),
+                        INF, INF, "pow P8 direct large complex exponent");
+}
+
+TEST(ComplexSpecialRows, NaNExceptionsPoisonAllComponents) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const std::uint32_t payloads[] = {0x7FC00000u, 0x7FC00001u, 0xFFA12345u};
+    const float specials[] = {0.0f, from_bits(S), 1.5f, from_bits(INF), from_bits(INF | S)};
+    using Unary = complex (*)(complex);
+    struct Entry {
+        const char* name;
+        Unary fn;
+    };
+    const Entry functions[] = {
+        {"exp", static_cast<Unary>(ulpgrad::exp)},
+        {"log", static_cast<Unary>(ulpgrad::log)},
+        {"log2", static_cast<Unary>(ulpgrad::log2)},
+        {"log10", static_cast<Unary>(ulpgrad::log10)},
+        {"sqrt", static_cast<Unary>(ulpgrad::sqrt)},
+        {"rsqrt", static_cast<Unary>(ulpgrad::rsqrt)},
+        {"sin", static_cast<Unary>(ulpgrad::sin)},
+        {"cos", static_cast<Unary>(ulpgrad::cos)},
+        {"tan", static_cast<Unary>(ulpgrad::tan)},
+        {"asin", static_cast<Unary>(ulpgrad::asin)},
+        {"acos", static_cast<Unary>(ulpgrad::acos)},
+        {"atan", static_cast<Unary>(ulpgrad::atan)},
+        {"sinh", static_cast<Unary>(ulpgrad::sinh)},
+        {"cosh", static_cast<Unary>(ulpgrad::cosh)},
+        {"tanh", static_cast<Unary>(ulpgrad::tanh)},
+        {"asinh", static_cast<Unary>(ulpgrad::asinh)},
+        {"acosh", static_cast<Unary>(ulpgrad::acosh)},
+        {"atanh", static_cast<Unary>(ulpgrad::atanh)},
+    };
+    for (const std::uint32_t payload : payloads) {
+        const float nan = from_bits(payload);
+        for (const Entry& entry : functions) {
+            SCOPED_TRACE(std::string(entry.name) + " payload 0x" + std::to_string(payload));
+            for (const float other : specials) {
+                const complex r1 = entry.fn(complex{nan, other});
+                EXPECT_EQ(bits_of(r1.re), payload);
+                EXPECT_EQ(bits_of(r1.im), payload);
+                const complex r2 = entry.fn(complex{other, nan});
+                EXPECT_EQ(bits_of(r2.re), payload);
+                EXPECT_EQ(bits_of(r2.im), payload);
+            }
+            complex s{0.0f, 0.0f};
+            complex c{0.0f, 0.0f};
+            for (const float other : specials) {
+                ulpgrad::sincos(complex{nan, other}, &s, &c);
+                EXPECT_EQ(bits_of(s.re), payload);
+                EXPECT_EQ(bits_of(s.im), payload);
+                EXPECT_EQ(bits_of(c.re), payload);
+                EXPECT_EQ(bits_of(c.im), payload);
+            }
+        }
+    }
+    const complex p1 = ulpgrad::pow(complex{from_bits(payloads[1]), 2.0f},
+                                    complex{2.0f, 1.0f});
+    EXPECT_EQ(bits_of(p1.re), payloads[1]);
+    EXPECT_EQ(bits_of(p1.im), payloads[1]);
+    const complex p2 = ulpgrad::pow(complex{2.0f, 1.0f},
+                                    complex{from_bits(payloads[2]), 2.0f});
+    EXPECT_EQ(bits_of(p2.re), payloads[2]);
+    EXPECT_EQ(bits_of(p2.im), payloads[2]);
+}
+
+TEST(ComplexSpecialRows, NoNegativeCanonicalNaNFromNonNaNAndPowP5Canonical) {
+    using ulpgrad::complex;
+    const std::uint32_t S = 0x80000000u;
+    const std::uint32_t INF = 0x7F800000u;
+    const float values[] = {0.0f, from_bits(S), 1.0f, -1.0f, 2.0f,
+                            from_bits(INF), from_bits(INF | S), 1.0e30f};
+    auto check = [](complex r, const char* name) {
+        const std::uint32_t re = bits_of(r.re);
+        const std::uint32_t im = bits_of(r.im);
+        EXPECT_NE(re, 0xFFC00000u) << name << " re";
+        EXPECT_NE(im, 0xFFC00000u) << name << " im";
+        if (is_nan_pattern(re)) {
+            EXPECT_EQ(re, 0x7FC00000u) << name << " re";
+        }
+        if (is_nan_pattern(im)) {
+            EXPECT_EQ(im, 0x7FC00000u) << name << " im";
+        }
+    };
+    for (const float x : values) {
+        for (const float y : values) {
+            const complex z{x, y};
+            check(ulpgrad::exp(z), "exp");
+            check(ulpgrad::log(z), "log");
+            check(ulpgrad::log2(z), "log2");
+            check(ulpgrad::log10(z), "log10");
+            check(ulpgrad::sqrt(z), "sqrt");
+            check(ulpgrad::rsqrt(z), "rsqrt");
+            check(ulpgrad::sin(z), "sin");
+            check(ulpgrad::cos(z), "cos");
+            check(ulpgrad::tan(z), "tan");
+            check(ulpgrad::asin(z), "asin");
+            check(ulpgrad::acos(z), "acos");
+            check(ulpgrad::atan(z), "atan");
+            check(ulpgrad::sinh(z), "sinh");
+            check(ulpgrad::cosh(z), "cosh");
+            check(ulpgrad::tanh(z), "tanh");
+            check(ulpgrad::asinh(z), "asinh");
+            check(ulpgrad::acosh(z), "acosh");
+            check(ulpgrad::atanh(z), "atanh");
+            complex s{0.0f, 0.0f};
+            complex c{0.0f, 0.0f};
+            ulpgrad::sincos(z, &s, &c);
+            check(s, "sincos sin");
+            check(c, "sincos cos");
+        }
+    }
+    // P5 overflow/inverse path: computed NaNs stay canonical positive.
+    check(ulpgrad::pow(complex{from_bits(1u), from_bits(1u)}, complex{-1.0f, 0.0f}),
+          "pow tiny^-1");
+    check(ulpgrad::pow(complex{from_bits(INF), 0.0f}, complex{from_bits(0x7B000000u), 0.0f}),
+          "pow inf large");
+    const complex p = ulpgrad::pow(complex{from_bits(1u), 0.0f}, complex{-3.0f, 0.0f});
+    EXPECT_NE(bits_of(p.re), 0xFFC00000u);
+    EXPECT_NE(bits_of(p.im), 0xFFC00000u);
 }

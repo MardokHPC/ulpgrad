@@ -4634,6 +4634,7 @@ def minmax_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 # --------------------------------------------------------------------------- #
 
 COMPLEX_DPS = 70
+COMPLEX_FN_DPS = 140
 
 
 def _c_is_nan(bits):
@@ -5236,6 +5237,1429 @@ def complex_binary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# complex C2-C4: exp, log family, roots, trigonometric, hyperbolic, pow
+#
+# Special rows are decided on the binary32 patterns (signed zeros, infinities,
+# cuts, axes, half-integers); finite interior points go to mpmath 140 digits.
+# The pow integer path pins the squaring algorithm on the bits, as the C1
+# operators do: its phase cannot be compared with 140 digits at |n| up to 3e38.
+# --------------------------------------------------------------------------- #
+
+F32_SIGN = 0x80000000
+C_LN2_BITS = 0x3F317218
+C_PI_BITS = 0x40490FDB
+C_PI_MID_BITS = 0xB3BBBD2E
+C_PI_LO_BITS = 0xA7772CED
+C_HALF_PI_BITS = 0x3FC90FDB
+C_HALF_PI_LO_BITS = 0xB33BBD2E
+C_QUARTER_PI_BITS = 0x3F490FDB
+C_THREE_QUARTER_PI_BITS = 0x4016CBE4
+
+
+def _c_val(bits):
+    return gr.bits_to_float(int(bits))
+
+
+def _c_bits_float(x):
+    return int(np.float32(x).view(np.uint32))
+
+
+def _c_round(value):
+    if isinstance(value, float):
+        return gr.float_to_bits(value)
+    if mpmath.isnan(value):
+        return F32_QNAN
+    if mpmath.isinf(value):
+        return F32_INF | (F32_SIGN if value < 0 else 0)
+    return gr.round_to_f32_bits(value)
+
+
+def _c_apply_sign(bits, sign_source):
+    return (int(bits) & 0x7FFFFFFF) | (int(sign_source) & F32_SIGN)
+
+
+def _c_ref_abs_bits(bits):
+    return int(bits) & 0x7FFFFFFF
+
+
+def _c_signed_zero_from(sign_bits):
+    return int(sign_bits) & F32_SIGN
+
+
+def _c_canonical_nan(value):
+    return F32_QNAN if _c_is_nan(value) else int(value)
+
+
+# --- real reference helpers on binary32 patterns --------------------------- #
+
+def _c_r_exp(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return 0x3F800000
+    if _c_is_inf(xb):
+        return 0 if (xb & F32_SIGN) else F32_INF
+    x = _c_val(xb)
+    if x > 104.0:
+        return F32_INF
+    if x < -110.0:
+        return 0
+    return gr.round_to_f32_bits(mpmath.exp(mpmath.mpf(x)))
+
+
+def _c_r_log(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return 0xFF800000
+    if xb & F32_SIGN:
+        return F32_QNAN
+    if _c_is_inf(xb):
+        return F32_INF
+    return gr.round_to_f32_bits(mpmath.log(mpmath.mpf(_c_val(xb))))
+
+
+def _c_r_sqrt(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if xb & F32_SIGN:
+        return F32_QNAN
+    if _c_is_inf(xb):
+        return F32_INF
+    return gr.round_to_f32_bits(mpmath.sqrt(mpmath.mpf(_c_val(xb))))
+
+
+def _c_r_sincos(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb, xb
+    if _c_is_inf(xb):
+        return F32_QNAN, F32_QNAN
+    if _c_is_zero(xb):
+        return xb, 0x3F800000
+    v = mpmath.mpf(_c_val(xb))
+    return gr.round_to_f32_bits(mpmath.sin(v)), gr.round_to_f32_bits(mpmath.cos(v))
+
+
+def _c_r_sinh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if _c_is_inf(xb):
+        return xb
+    x = _c_val(xb)
+    if x > 90.0:
+        return F32_INF
+    if x < -90.0:
+        return F32_INF | F32_SIGN
+    return gr.round_to_f32_bits(mpmath.sinh(mpmath.mpf(x)))
+
+
+def _c_r_cosh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return 0x3F800000
+    if _c_is_inf(xb):
+        return F32_INF
+    x = _c_val(xb)
+    if abs(x) > 90.0:
+        return F32_INF
+    return gr.round_to_f32_bits(mpmath.cosh(mpmath.mpf(x)))
+
+
+def _c_r_tanh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if _c_is_inf(xb):
+        return 0x3F800000 | (xb & F32_SIGN)
+    x = _c_val(xb)
+    if x > 30.0:
+        return 0x3F800000
+    if x < -30.0:
+        return 0xBF800000
+    return gr.round_to_f32_bits(mpmath.tanh(mpmath.mpf(x)))
+
+
+def _c_r_atan(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if _c_is_inf(xb):
+        return C_HALF_PI_BITS | (xb & F32_SIGN)
+    return gr.round_to_f32_bits(mpmath.atan(mpmath.mpf(_c_val(xb))))
+
+
+def _c_r_asin(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    x = _c_val(xb)
+    if x > 1.0 or x < -1.0:
+        return F32_QNAN
+    return gr.round_to_f32_bits(mpmath.asin(mpmath.mpf(x)))
+
+
+def _c_r_acos(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    x = _c_val(xb)
+    if x > 1.0 or x < -1.0:
+        return F32_QNAN
+    return gr.round_to_f32_bits(mpmath.acos(mpmath.mpf(x)))
+
+
+def _c_r_atanh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    x = _c_val(xb)
+    if x == 1.0:
+        return F32_INF
+    if x == -1.0:
+        return F32_INF | F32_SIGN
+    if x > 1.0 or x < -1.0:
+        return F32_QNAN
+    return gr.round_to_f32_bits(mpmath.atanh(mpmath.mpf(x)))
+
+
+def _c_r_asinh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if _c_is_inf(xb):
+        return xb
+    return gr.round_to_f32_bits(mpmath.asinh(mpmath.mpf(_c_val(xb))))
+
+
+def _c_r_acosh(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    x = _c_val(xb)
+    if x < 1.0:
+        return F32_QNAN
+    if x == 1.0:
+        return 0
+    if math.isinf(x):
+        return F32_INF
+    return gr.round_to_f32_bits(mpmath.acosh(mpmath.mpf(x)))
+
+
+def _c_r_log1p(xb):
+    xb = int(xb)
+    if _c_is_nan(xb):
+        return xb
+    if _c_is_zero(xb):
+        return xb
+    if _c_is_inf(xb):
+        return F32_QNAN if (xb & F32_SIGN) else F32_INF
+    x = _c_val(xb)
+    if x == -1.0:
+        return 0xFF800000
+    if x < -1.0:
+        return F32_QNAN
+    return gr.round_to_f32_bits(mpmath.log1p(mpmath.mpf(x)))
+
+
+def _c_atan2_mp(xb, yb):
+    x_mag = _c_mag(xb)
+    y_mag = _c_mag(yb)
+    x_neg = (int(xb) & F32_SIGN) != 0
+    y_neg = (int(yb) & F32_SIGN) != 0
+    if y_mag == 0:
+        if x_mag == 0:
+            if x_neg:
+                return ('value', -mpmath.pi if y_neg else mpmath.pi)
+            return ('zero', 1 if y_neg else 0)
+        if x_neg:
+            return ('value', -mpmath.pi if y_neg else mpmath.pi)
+        return ('zero', 1 if y_neg else 0)
+    if x_mag == 0:
+        return ('value', -mpmath.pi / 2 if y_neg else mpmath.pi / 2)
+    if y_mag == F32_INF and x_mag == F32_INF:
+        if not x_neg:
+            return ('value', -mpmath.pi / 4 if y_neg else mpmath.pi / 4)
+        return ('value', -3 * mpmath.pi / 4 if y_neg else 3 * mpmath.pi / 4)
+    if y_mag == F32_INF:
+        return ('value', -mpmath.pi / 2 if y_neg else mpmath.pi / 2)
+    if x_mag == F32_INF:
+        if not x_neg:
+            return ('zero', 1 if y_neg else 0)
+        return ('value', -mpmath.pi if y_neg else mpmath.pi)
+    return ('value', mpmath.atan2(mpmath.mpf(_c_val(yb)), mpmath.mpf(_c_val(xb))))
+
+
+def _c_r_atan2_bits(yb, xb):
+    yb = int(yb)
+    xb = int(xb)
+    if _c_is_nan(yb):
+        return yb
+    if _c_is_nan(xb):
+        return xb
+    kind, value = _c_atan2_mp(xb, yb)
+    if kind == 'zero':
+        return F32_SIGN if value else 0
+    return _c_round(value)
+
+
+# --- bit-level complex primitives ------------------------------------------ #
+
+def _c_mul_complex_c1(ar, ai, br, bi):
+    nan = _c_first_nan((ar, ai, br, bi))
+    if nan is not None:
+        return [nan, nan]
+    p1 = _c_mul_bits(ar, br)
+    p2 = _c_mul_bits(ai, bi)
+    real = _c_add_bits(p1, _c_neg(p2))
+    p3 = _c_mul_bits(ar, bi)
+    p4 = _c_mul_bits(ai, br)
+    imag = _c_add_bits(p3, p4)
+    return [real, imag]
+
+
+def _c_product_bits(a, b):
+    a = int(a)
+    b = int(b)
+    if _c_is_nan(a):
+        return a
+    if _c_is_nan(b):
+        return b
+    am = _c_mag(a)
+    bm = _c_mag(b)
+    sign = (a ^ b) & F32_SIGN
+    if (am == 0 and bm == F32_INF) or (am == F32_INF and bm == 0):
+        return sign
+    return _c_mul_bits(a, b, 0)
+
+
+def _c_guard_zero_bits(e, t):
+    t = int(t)
+    if _c_is_zero(t):
+        return t
+    return _c_mul_bits(e, t, 0)
+
+
+def _c_negate_unless_nan(t):
+    return int(t) if _c_is_nan(t) else _c_neg(t)
+
+
+def _c_sqrt_ref_bits(xb, yb):
+    xb = int(xb)
+    yb = int(yb)
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == F32_INF:
+        return [F32_INF, F32_INF | (yb & F32_SIGN)]
+    if xm == F32_INF:
+        if (xb & F32_SIGN) == 0:
+            return [F32_INF, yb & F32_SIGN]
+        return [0, F32_INF | (yb & F32_SIGN)]
+    if xm == 0 and ym == 0:
+        return [0, yb]
+    if ym == 0:
+        root = _c_r_sqrt(xm)
+        if (xb & F32_SIGN) == 0:
+            return [root, yb]
+        return [0, root | (yb & F32_SIGN)]
+    r = mpmath.sqrt(mpmath.mpc(_c_val(xb), _c_val(yb)))
+    return [_c_round(r.real), _c_round(r.imag)]
+
+
+def _c_log_impl_special_bits(xb, yb):
+    xb = int(xb)
+    yb = int(yb)
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if xm == 0 and ym == 0:
+        L = 0xFF800000
+    elif xm == F32_INF or ym == F32_INF:
+        L = F32_INF
+    elif xm == 0:
+        L = _c_r_log(ym)
+    elif ym == 0:
+        L = _c_r_log(xm)
+    else:
+        x = mpmath.mpf(_c_val(xb))
+        y = mpmath.mpf(_c_val(yb))
+        L = _c_round(0.5 * mpmath.log(x * x + y * y))
+    theta = _c_r_atan2_bits(yb, xb)
+    return [L, theta]
+
+
+def _c_log_family_special_bits(bits_list, rounding, scale):
+    xb, yb = [int(v) for v in bits_list]
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if not (xm == 0 or ym == 0 or xm == F32_INF or ym == F32_INF):
+        return None
+    if xm == 0 and ym == 0:
+        L_bits = 0xFF800000
+        real_value = None
+    elif xm == F32_INF or ym == F32_INF:
+        L_bits = F32_INF
+        real_value = None
+    elif ym == 0:
+        real_value = mpmath.log(mpmath.mpf(abs(_c_val(xb))))
+        L_bits = _c_round(real_value)
+    elif xm == 0:
+        real_value = mpmath.log(mpmath.mpf(abs(_c_val(yb))))
+        L_bits = _c_round(real_value)
+    else:
+        x = mpmath.mpf(_c_val(xb))
+        y = mpmath.mpf(_c_val(yb))
+        real_value = 0.5 * mpmath.log(x * x + y * y)
+        L_bits = _c_round(real_value)
+    if real_value is None:
+        real_bits = L_bits
+    else:
+        real_bits = _c_round(real_value * scale)
+    kind, theta = _c_atan2_mp(xb, yb)
+    if kind == 'zero':
+        imag_bits = F32_SIGN if theta else 0
+    else:
+        imag_bits = _c_round(theta * scale)
+    return [real_bits, imag_bits]
+
+
+# --- C2 hooks --------------------------------------------------------------- #
+
+def _c_exp_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == F32_INF:
+        if xm == F32_INF:
+            if (xb & F32_SIGN) == 0:
+                return [F32_INF, F32_QNAN]
+            return [0, yb & F32_SIGN]
+        return [F32_QNAN, F32_QNAN]
+    e_bits = _c_r_exp(xb)
+    if ym == 0:
+        return [e_bits, yb]
+    em = _c_mag(e_bits)
+    special_e = em == 0 or em == F32_INF or em < 0x00800000
+    if not special_e:
+        return None
+    s_bits, c_bits = _c_r_sincos(yb)
+    return [_c_guard_zero_bits(e_bits, c_bits), _c_guard_zero_bits(e_bits, s_bits)]
+
+
+def _c_log_reference(bits_list, rounding):
+    return _c_log_family_special_bits(bits_list, rounding, mpmath.mpf(1))
+
+
+def _c_log2_reference(bits_list, rounding):
+    return _c_log_family_special_bits(bits_list, rounding,
+                                      mpmath.mpf(1) / mpmath.log(2))
+
+
+def _c_log10_reference(bits_list, rounding):
+    return _c_log_family_special_bits(bits_list, rounding,
+                                      mpmath.mpf(1) / mpmath.log(10))
+
+
+def _c_sqrt_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == F32_INF:
+        return [F32_INF, F32_INF | (yb & F32_SIGN)]
+    if xm == F32_INF:
+        if (xb & F32_SIGN) == 0:
+            return [F32_INF, yb & F32_SIGN]
+        return [0, F32_INF | (yb & F32_SIGN)]
+    if xm == 0 and ym == 0:
+        return [0, yb]
+    if ym == 0:
+        root = _c_r_sqrt(xm)
+        if (xb & F32_SIGN) == 0:
+            return [root, yb]
+        return [0, root | (yb & F32_SIGN)]
+    r = mpmath.sqrt(mpmath.mpc(_c_val(xb), _c_val(yb)))
+    return [_c_round(r.real), _c_round(r.imag)]
+
+
+def _c_rsqrt_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    if _c_is_nan(xb):
+        return [xb, xb]
+    if _c_is_nan(yb):
+        return [yb, yb]
+    if _c_is_zero(xb) and _c_is_zero(yb):
+        return [F32_INF, 0]
+    s = _c_sqrt_ref_bits(xb, yb)
+    return _c_div_reference([0x3F800000, 0, s[0], s[1]], rounding)
+
+
+# --- C3 hooks --------------------------------------------------------------- #
+
+def _c_sincos_special(bits_list):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan, nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if xm == F32_INF:
+        if ym == 0:
+            return [F32_QNAN, yb, F32_QNAN,
+                    _c_signed_zero_from((xb ^ yb ^ F32_SIGN) & F32_SIGN)]
+        if ym == F32_INF:
+            return [F32_QNAN, F32_INF | (yb & F32_SIGN), F32_INF, F32_QNAN]
+        return [F32_QNAN, F32_QNAN, F32_QNAN, F32_QNAN]
+    special = xm == 0 or ym == 0 or ym == F32_INF
+    if not special and ym > 0x42AA0000:
+        if _c_is_inf(_c_r_sinh(yb)) or _c_is_inf(_c_r_cosh(yb)):
+            special = True
+    if not special:
+        return None
+    sx, cx = _c_r_sincos(xb)
+    sh = _c_r_sinh(yb)
+    ch = _c_r_cosh(yb)
+    sin_re = _c_product_bits(sx, ch)
+    sin_im = _c_product_bits(cx, sh)
+    cos_re = _c_product_bits(cx, ch)
+    cos_im = _c_negate_unless_nan(_c_product_bits(sx, sh))
+    return [sin_re, sin_im, cos_re, cos_im]
+
+
+def _c_sin_reference(bits_list, rounding):
+    result = _c_sincos_special(bits_list)
+    return None if result is None else result[0:2]
+
+
+def _c_cos_reference(bits_list, rounding):
+    result = _c_sincos_special(bits_list)
+    return None if result is None else result[2:4]
+
+
+def _c_sincos_reference(bits_list, rounding):
+    return _c_sincos_special(bits_list)
+
+
+def _c_tan_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if xm == F32_INF:
+        if ym == F32_INF:
+            return [xb & F32_SIGN, 0x3F800000 | (yb & F32_SIGN)]
+        return [F32_QNAN, F32_QNAN]
+    sx, cx = _c_r_sincos(xb)
+    if ym == F32_INF:
+        return [_c_signed_zero_from((sx ^ cx) & F32_SIGN),
+                0x3F800000 | (yb & F32_SIGN)]
+    if ym == 0:
+        if xm == 0:
+            return [xb, yb]
+        tone = gr.round_to_f32_bits(mpmath.tan(mpmath.mpf(_c_val(xb))))
+        return [tone, yb]
+    sh = _c_r_sinh(yb)
+    ch = _c_r_cosh(yb)
+    if _c_is_inf(sh) or _c_is_inf(ch):
+        return [_c_signed_zero_from((sx ^ cx) & F32_SIGN),
+                0x3F800000 | (yb & F32_SIGN)]
+    if xm == 0:
+        ty = gr.round_to_f32_bits(mpmath.tanh(mpmath.mpf(_c_val(yb))))
+        return [xb, ty]
+    return None
+
+
+def _c_sincos_sinh_cosh_pair_special(xb, yb, hyperbolic):
+    xb = int(xb)
+    yb = int(yb)
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    special = xm == 0 or ym == 0 or xm == F32_INF or ym == F32_INF
+    if not special and xm > 0x42AA0000:
+        if _c_is_inf(_c_r_sinh(xb)) or _c_is_inf(_c_r_cosh(xb)):
+            special = True
+    if not special:
+        return None
+    sign = F32_SIGN
+    def s_inf(s):
+        return F32_INF | (s & sign)
+    def s_zero(s):
+        return s & sign
+    if xm == 0 and ym == F32_INF:
+        if hyperbolic == 'sinh':
+            return [xb, F32_QNAN]
+        return [F32_QNAN, s_zero(xb ^ yb)]
+    if xm == F32_INF:
+        if ym == F32_INF:
+            if hyperbolic == 'sinh':
+                return [s_inf(xb), F32_QNAN]
+            return [F32_INF, F32_QNAN]
+        if ym == 0:
+            if hyperbolic == 'sinh':
+                return [s_inf(xb), s_zero(yb)]
+            return [F32_INF, s_zero(xb ^ yb)]
+        sy, cy = _c_r_sincos(yb)
+        if hyperbolic == 'sinh':
+            return [s_inf(xb ^ cy), s_inf(sy)]
+        return [s_inf(cy), s_inf(xb ^ sy)]
+    if xm != 0 and ym == F32_INF:
+        return [F32_QNAN, F32_QNAN]
+    sh = _c_r_sinh(xb)
+    ch = _c_r_cosh(xb)
+    sy, cy = _c_r_sincos(yb)
+    overflow = _c_is_inf(sh) or _c_is_inf(ch)
+    if xm == 0:
+        if hyperbolic == 'cosh':
+            return [cy, s_zero(xb ^ sy)]
+        return [_c_product_bits(sh, cy), _c_product_bits(ch, sy)]
+    if hyperbolic == 'sinh' and overflow and ym != 0:
+        return [s_inf(xb ^ cy), s_inf(sy)]
+    if hyperbolic == 'cosh' and overflow and ym != 0:
+        return [s_inf(cy), s_inf(xb ^ sy)]
+    if hyperbolic == 'sinh':
+        return [_c_product_bits(sh, cy), _c_product_bits(ch, sy)]
+    return [_c_product_bits(ch, cy), _c_product_bits(sh, sy)]
+
+
+def _c_asin_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == 0:
+        if xm <= 0x3F800000:
+            return [_c_r_asin(xb), yb]
+        ac = _c_r_acosh(xm)
+        return [C_HALF_PI_BITS | (xb & F32_SIGN), ac | (yb & F32_SIGN)]
+    if xm == 0:
+        return [xb, _c_r_asinh(yb)]
+    if ym == F32_INF:
+        if xm == F32_INF:
+            return [C_QUARTER_PI_BITS | (xb & F32_SIGN),
+                    F32_INF | (yb & F32_SIGN)]
+        return [xb & F32_SIGN, F32_INF | (yb & F32_SIGN)]
+    if xm == F32_INF:
+        return [C_HALF_PI_BITS | (xb & F32_SIGN), F32_INF | (yb & F32_SIGN)]
+    return None
+
+
+def _c_acos_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == F32_INF:
+        if xm == F32_INF:
+            re_bits = C_THREE_QUARTER_PI_BITS if (xb & F32_SIGN) else C_QUARTER_PI_BITS
+        else:
+            re_bits = C_HALF_PI_BITS
+        return [re_bits, F32_INF | ((yb ^ F32_SIGN) & F32_SIGN)]
+    if ym == 0:
+        if xm <= 0x3F800000:
+            return [_c_r_acos(xb), _c_neg(yb)]
+        neg_x = (xb & F32_SIGN) != 0
+        ac = _c_r_acosh(xm)
+        signed = ac | (yb & F32_SIGN)
+        return [C_PI_BITS if neg_x else 0, _c_neg(signed)]
+    if xm == F32_INF:
+        re_bits = C_PI_BITS if (xb & F32_SIGN) else 0
+        return [re_bits, F32_INF | ((yb ^ F32_SIGN) & F32_SIGN)]
+    if xm == 0:
+        return [C_HALF_PI_BITS, _c_neg(_c_r_asinh(yb))]
+    return None
+
+
+def _c_atan_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == 0:
+        return [_c_r_atan(xb), yb]
+    if xm == 0:
+        if ym < 0x3F800000:
+            return [xb, _c_r_atanh(yb)]
+        if ym == 0x3F800000:
+            return [xb, F32_INF | (yb & F32_SIGN)]
+        real_bits = C_HALF_PI_BITS | (xb & F32_SIGN)
+        if ym == F32_INF:
+            return [real_bits, yb & F32_SIGN]
+        ay = mpmath.mpf(abs(_c_val(yb)))
+        value = mpmath.mpf('0.5') * mpmath.log1p(mpmath.mpf(2) / (ay - 1))
+        return [real_bits, _c_round(value) | (yb & F32_SIGN)]
+    if xm == F32_INF or ym == F32_INF:
+        return [C_HALF_PI_BITS | (xb & F32_SIGN), yb & F32_SIGN]
+    return None
+
+
+def _c_sinh_reference(bits_list, rounding):
+    return _c_sincos_sinh_cosh_pair_special(bits_list[0], bits_list[1], 'sinh')
+
+
+def _c_cosh_reference(bits_list, rounding):
+    return _c_sincos_sinh_cosh_pair_special(bits_list[0], bits_list[1], 'cosh')
+
+
+def _c_tanh_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if xm == F32_INF:
+        if ym == F32_INF:
+            return [0x3F800000 | (xb & F32_SIGN), yb & F32_SIGN]
+        sx, cx = _c_r_sincos(yb)
+        return [0x3F800000 | (xb & F32_SIGN),
+                _c_signed_zero_from((sx ^ cx) & F32_SIGN)]
+    if ym == F32_INF:
+        return [F32_QNAN, F32_QNAN]
+    sh = _c_r_sinh(xb)
+    ch = _c_r_cosh(xb)
+    if _c_is_inf(sh) or _c_is_inf(ch):
+        sx, cx = _c_r_sincos(yb)
+        return [0x3F800000 | (xb & F32_SIGN),
+                _c_signed_zero_from((sx ^ cx) & F32_SIGN)]
+    if ym == 0:
+        if xm == 0:
+            return [xb, yb]
+        tx = gr.round_to_f32_bits(mpmath.tanh(mpmath.mpf(_c_val(xb))))
+        return [tx, yb]
+    if xm == 0:
+        ty = gr.round_to_f32_bits(mpmath.tan(mpmath.mpf(_c_val(yb))))
+        return [xb, ty]
+    return None
+
+
+# --- C4 hooks --------------------------------------------------------------- #
+
+def _c_asinh_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == 0:
+        return [_c_r_asinh(xb), yb]
+    if xm == 0:
+        if ym <= 0x3F800000:
+            return [xb, _c_r_asin(yb)]
+        ac = _c_r_acosh(ym)
+        return [ac | (xb & F32_SIGN), C_HALF_PI_BITS | (yb & F32_SIGN)]
+    if ym == F32_INF:
+        re_bits = F32_INF | (xb & F32_SIGN)
+        im_base = C_QUARTER_PI_BITS if xm == F32_INF else C_HALF_PI_BITS
+        return [re_bits, im_base | (yb & F32_SIGN)]
+    if xm == F32_INF:
+        return [F32_INF | (xb & F32_SIGN), yb & F32_SIGN]
+    return None
+
+
+def _c_acosh_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == 0:
+        if (xb & F32_SIGN) == 0 and xm >= 0x3F800000:
+            return [_c_r_acosh(xb), yb]
+        if xm <= 0x3F800000:
+            return [0, _c_r_acos(xb) | (yb & F32_SIGN)]
+        return [_c_r_acosh(xm), C_PI_BITS | (yb & F32_SIGN)]
+    if ym == F32_INF:
+        if xm == F32_INF:
+            im_base = (C_THREE_QUARTER_PI_BITS if (xb & F32_SIGN)
+                       else C_QUARTER_PI_BITS)
+        else:
+            im_base = C_HALF_PI_BITS
+        return [F32_INF, im_base | (yb & F32_SIGN)]
+    if xm == 0:
+        return [_c_r_asinh(ym), C_HALF_PI_BITS | (yb & F32_SIGN)]
+    if xm == F32_INF:
+        if (xb & F32_SIGN) == 0:
+            return [F32_INF, yb & F32_SIGN]
+        return [F32_INF, C_PI_BITS | (yb & F32_SIGN)]
+    return None
+
+
+def _c_atanh_reference(bits_list, rounding):
+    xb, yb = [int(v) for v in bits_list]
+    nan = _c_first_nan((xb, yb))
+    if nan is not None:
+        return [nan, nan]
+    xm = _c_mag(xb)
+    ym = _c_mag(yb)
+    if ym == 0:
+        if xm < 0x3F800000:
+            return [_c_r_atanh(xb), yb]
+        if xm == 0x3F800000:
+            return [F32_INF | (xb & F32_SIGN), yb]
+        if xm == F32_INF:
+            half = 0
+        else:
+            ax = mpmath.mpf(abs(_c_val(xb)))
+            half = _c_round(0.5 * mpmath.log((ax + 1) / (ax - 1)))
+        re = half | (xb & F32_SIGN)
+        sign_im = yb & F32_SIGN
+        return [re, C_HALF_PI_BITS | sign_im]
+    if xm == 0:
+        return [xb, _c_r_atan(yb)]
+    if xm == F32_INF or ym == F32_INF:
+        return [xb & F32_SIGN, C_HALF_PI_BITS | (yb & F32_SIGN)]
+    return None
+
+
+# --- pow -------------------------------------------------------------------- #
+
+def _c_cdiv_bits(ar, ai, br, bi):
+    return _c_div_reference([ar, ai, br, bi], None)
+
+
+_POW_EXP_CAP = 100000
+
+
+def _c_clamp_exp(e):
+    if e > _POW_EXP_CAP:
+        return _POW_EXP_CAP
+    if e < -_POW_EXP_CAP:
+        return -_POW_EXP_CAP
+    return e
+
+
+def _c_pow_normalize(re, im, e):
+    while True:
+        mx = max(_c_mag(re), _c_mag(im))
+        if mx == 0 or mx >= F32_INF:
+            return re, im, e
+        if mx >= 0x5D800000:
+            re = _c_scale_value_bits(re, -64)
+            im = _c_scale_value_bits(im, -64)
+            e = _c_clamp_exp(e + 64)
+            continue
+        if mx <= 0x21800000:
+            re = _c_scale_value_bits(re, 64)
+            im = _c_scale_value_bits(im, 64)
+            e = _c_clamp_exp(e - 64)
+            continue
+        return re, im, e
+
+
+def _c_pow_block_mul(a, b):
+    ar, ai, ae = a
+    br, bi, be = b
+    rr, ri = _c_mul_complex_c1(ar, ai, br, bi)
+    rr = _c_canonical_nan(rr)
+    ri = _c_canonical_nan(ri)
+    return _c_pow_normalize(rr, ri, _c_clamp_exp(ae + be))
+
+
+def _c_pow_is_integer_bits(bits):
+    m = _c_mag(bits)
+    if m < 0x3F800000 or m >= F32_INF:
+        return False
+    ef = (m >> 23) - 127
+    if ef >= 23:
+        return True
+    shift = 23 - ef
+    return ((m & 0x7FFFFF) & ((1 << shift) - 1)) == 0
+
+
+def _c_pow_int_formula_bits(xb, yb, ab):
+    if int(ab) & F32_SIGN:
+        br, bi = _c_cdiv_bits(0x3F800000, 0, xb, yb)
+        br = _c_canonical_nan(br)
+        bi = _c_canonical_nan(bi)
+    else:
+        br, bi = xb, yb
+    am = _c_mag(ab)
+    ef = (am >> 23) - 127
+    sig = (am & 0x7FFFFF) | 0x800000
+    if ef >= 23:
+        shift = ef - 23
+        mant = sig
+    else:
+        mant = sig >> (23 - ef)
+        shift = 0
+    bit_length = mant.bit_length()
+    acc = (0x3F800000, 0, 0)
+    base = _c_pow_normalize(br, bi, 0)
+    total = shift + bit_length
+    for pos in range(total):
+        set_bit = pos >= shift and ((mant >> (pos - shift)) & 1) != 0
+        if set_bit:
+            acc = _c_pow_block_mul(acc, base)
+        if pos + 1 < total:
+            base = _c_pow_block_mul(base, base)
+    return [_c_scale_value_bits(acc[0], acc[2]),
+            _c_scale_value_bits(acc[1], acc[2])]
+
+
+def _c_pow_half_integer_bits(ab):
+    b = int(ab)
+    m = _c_mag(b)
+    if m == 0:
+        return None
+    if m >= 0x00800000:
+        ef = ((m >> 23) & 0xFF) - 127
+        sig = 0x800000 | (m & 0x7FFFFF)
+    else:
+        width = m.bit_length()
+        ef = width - 150
+        sig = m << (24 - width)
+    if ef <= 22:
+        shift = 22 - ef
+        if 0 <= shift <= 23:
+            mask = (1 << shift) - 1
+            if (sig & mask) == 0 and ((sig >> shift) & 1):
+                odd = sig >> shift
+                k = (odd - 1) >> 1
+                flip = ((k & 1) != 0) ^ ((b & F32_SIGN) != 0)
+                return (0xBF800000 if flip else 0x3F800000, 0)
+    return None
+
+
+def _c_pow_power_bits(xm, ab):
+    if xm == F32_INF:
+        a = _c_val(ab)
+        return 0 if a < 0 else F32_INF
+    x = abs(_c_val(xm))
+    a = mpmath.mpf(_c_val(ab))
+    exponent = a * mpmath.log(mpmath.mpf(x))
+    if exponent > 200:
+        return F32_INF
+    if exponent < -200:
+        return 0
+    return _c_round(mpmath.exp(exponent))
+
+
+def _c_pow_p6_bits(xb, yb, ab):
+    xm = _c_mag(xb)
+    r_bits = _c_pow_power_bits(xm, ab)
+    if (xb & F32_SIGN) == 0:
+        return [r_bits, _c_signed_zero_from((yb ^ ab) & F32_SIGN)]
+    half = _c_pow_half_integer_bits(ab)
+    if half is not None:
+        s_bits, c_bits = half
+    else:
+        av = mpmath.mpf(_c_val(ab))
+        s_bits = _c_round(mpmath.sin(mpmath.pi * av))
+        c_bits = _c_round(mpmath.cos(mpmath.pi * av))
+    if yb & F32_SIGN:
+        s_bits = _c_neg(s_bits)
+    return [_c_guard_zero_bits(r_bits, c_bits), _c_guard_zero_bits(r_bits, s_bits)]
+
+
+def _c_pow_reference(bits_list, rounding):
+    xb, yb, ab, bb = [int(v) for v in bits_list]
+    xm, ym = _c_mag(xb), _c_mag(yb)
+    am, bm = _c_mag(ab), _c_mag(bb)
+    if am == 0 and bm == 0:
+        return [0x3F800000, 0]
+    if xb == 0x3F800000 and ym == 0:
+        return [0x3F800000, 0]
+    nan = _c_first_nan((xb, yb, ab, bb))
+    if nan is not None:
+        return [nan, nan]
+    if xm == 0 and ym == 0:
+        if bm == 0:
+            if (ab & F32_SIGN) == 0:
+                return [0, 0]
+            return [F32_INF, 0]
+        return [F32_QNAN, F32_QNAN]
+    if bm == 0 and _c_pow_is_integer_bits(ab):
+        return _c_pow_int_formula_bits(xb, yb, ab)
+    if ym == 0 and bm == 0 and am < F32_INF:
+        return _c_pow_p6_bits(xb, yb, ab)
+    if ym == 0 and bm == 0 and am == F32_INF and (xb & F32_SIGN) == 0 and xm != 0:
+        re = _c_pow_power_bits(xm, ab)
+        return [re, _c_signed_zero_from((yb ^ ab) & F32_SIGN)]
+    direct = (xm == F32_INF or ym == F32_INF or am == F32_INF or bm == F32_INF or
+              max(am, bm) >= 0x7B000000)
+    if not direct:
+        return None
+    if xm == F32_INF or ym == F32_INF:
+        L_bits = F32_INF
+    else:
+        x = mpmath.mpf(_c_val(xb))
+        y = mpmath.mpf(_c_val(yb))
+        L_bits = _c_round(0.5 * mpmath.log(x * x + y * y))
+    if (xb & F32_SIGN) != 0 and ym == 0:
+        theta_bits = C_PI_BITS ^ (yb & F32_SIGN)
+    else:
+        theta_bits = _c_r_atan2_bits(yb, xb)
+    A = _c_add_bits(_c_mul_bits(ab, L_bits),
+                    _c_negate_unless_nan(_c_mul_bits(bb, theta_bits)))
+    B = _c_add_bits(_c_mul_bits(ab, theta_bits),
+                    _c_mul_bits(bb, L_bits))
+    e = _c_r_exp(A)
+    s_bits, c_bits = _c_r_sincos(B)
+    return [_c_guard_zero_bits(e, c_bits), _c_guard_zero_bits(e, s_bits)]
+
+
+def _c_ref_complex_pow(x, y, a, b):
+    yb = gr.float_to_bits(y)
+    ad = mpmath.mpf(a)
+    bd = mpmath.mpf(b)
+    xd = mpmath.mpf(x)
+    yd = mpmath.mpf(y)
+    L = 0.5 * mpmath.log(xd * xd + yd * yd)
+    if y == 0.0:
+        if x > 0.0:
+            theta = mpmath.mpf(0)
+        elif (yb & F32_SIGN) != 0:
+            theta = -mpmath.pi
+        else:
+            theta = mpmath.pi
+    elif x == 0.0:
+        theta = -mpmath.pi / 2 if (yb & F32_SIGN) != 0 else mpmath.pi / 2
+    else:
+        theta = mpmath.atan2(yd, xd)
+    A = ad * L - bd * theta
+    B = ad * theta + bd * L
+    if A > 200:
+        c = mpmath.cos(B)
+        s = mpmath.sin(B)
+        re = float('inf') if c > 0 else (-float('inf') if c < 0 else 0.0)
+        im = float('inf') if s > 0 else (-float('inf') if s < 0 else 0.0)
+        return (re, im)
+    if A < -200:
+        c = mpmath.cos(B)
+        s = mpmath.sin(B)
+        re = -0.0 if c < 0 else 0.0
+        im = -0.0 if s < 0 else 0.0
+        return (re, im)
+    e = mpmath.exp(A)
+    return (e * mpmath.cos(B), e * mpmath.sin(B))
+
+
+# --- finite-interior numeric references ------------------------------------ #
+
+def _c_ref_unary_name(name):
+    def fn(re, im):
+        z = mpmath.mpc(re, im)
+        if name == 'exp':
+            r = mpmath.exp(z)
+        elif name == 'log':
+            r = mpmath.log(z)
+        elif name == 'log2':
+            r = mpmath.log(z) / mpmath.log(2)
+        elif name == 'log10':
+            r = mpmath.log(z) / mpmath.log(10)
+        elif name == 'sqrt':
+            r = mpmath.sqrt(z)
+        elif name == 'rsqrt':
+            r = 1 / mpmath.sqrt(z)
+        elif name == 'sin':
+            r = mpmath.sin(z)
+        elif name == 'cos':
+            r = mpmath.cos(z)
+        elif name == 'tan':
+            r = mpmath.tan(z)
+        elif name == 'asin':
+            r = mpmath.asin(z)
+        elif name == 'acos':
+            r = mpmath.acos(z)
+        elif name == 'atan':
+            r = mpmath.atan(z)
+        elif name == 'sinh':
+            r = mpmath.sinh(z)
+        elif name == 'cosh':
+            r = mpmath.cosh(z)
+        elif name == 'tanh':
+            r = mpmath.tanh(z)
+        elif name == 'asinh':
+            r = mpmath.asinh(z)
+        elif name == 'acosh':
+            r = mpmath.acosh(z)
+        elif name == 'atanh':
+            r = mpmath.atanh(z)
+        else:
+            raise ValueError(name)
+        return (r.real, r.imag)
+    return fn
+
+
+def _c_ref_sincos_components(re, im):
+    z = mpmath.mpc(re, im)
+    s = mpmath.sin(z)
+    c = mpmath.cos(z)
+    return (s.real, s.imag, c.real, c.imag)
+
+
+def _c_ref_pow_components(x, y, a, b):
+    return _c_ref_complex_pow(x, y, a, b)
+
+
+# --- samples ---------------------------------------------------------------- #
+
+def _c_band_columns(rng, bucket, orient, per_bucket):
+    if bucket == 0:
+        return [_field_bits(rng, per_bucket, 0, 126) for _ in range(4)]
+    if bucket == 7:
+        cols = [_field_bits(rng, per_bucket, 0, 254) for _ in range(4)]
+        cols[orient] = _field_bits(rng, per_bucket, 133, 254)
+        return cols
+    top = 126 + bucket
+    cols = [_field_bits(rng, per_bucket, 0, top) for _ in range(4)]
+    cols[orient] = _field_bits(rng, per_bucket, top, top)
+    return cols
+
+
+def _c_band_pair(rng, bucket, orient, per_bucket):
+    if bucket == 0:
+        return np.stack([_field_bits(rng, per_bucket, 0, 126),
+                         _field_bits(rng, per_bucket, 0, 126)], axis=1)
+    if bucket == 7:
+        xf = _field_bits(rng, per_bucket, 133, 254)
+        yf = _field_bits(rng, per_bucket, 0, 254)
+        return np.stack([xf, yf] if orient == 0 else [yf, xf], axis=1)
+    top = 126 + bucket
+    xf = _field_bits(rng, per_bucket, top, top)
+    yf = _field_bits(rng, per_bucket, 0, top)
+    return np.stack([xf, yf] if orient == 0 else [yf, xf], axis=1)
+
+
+def complex_transcendental_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+    uniform = _complex_radius_direction(rng, uniform_dense, -30, 30)
+    wide = _complex_radius_direction(rng, uniform_wide, -149, 127)
+
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        for orient in range(2):
+            chunks.append(_c_band_pair(rng, bucket, orient, per_bucket))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint32)
+
+    axes_rows = []
+    for exponent in range(-149, 128, 3):
+        bits = int(np.float32(np.ldexp(1.0, exponent)).view(np.uint32))
+        for sign in (0, F32_SIGN):
+            value = bits | sign
+            axes_rows.append((value, 0))
+            axes_rows.append((0, value))
+            axes_rows.append((value, value))
+            axes_rows.append((value, value ^ F32_SIGN))
+    axes = np.array(axes_rows, dtype=np.uint32)
+
+    cut_rows = []
+    for exponent in range(-149, 128, 5):
+        xb = int(np.float32(np.ldexp(1.0, exponent)).view(np.uint32)) | F32_SIGN
+        for yb in (0, F32_SIGN, 0x00000001, 0x80000001,
+                   _c_bits_float(2.0 ** -30), _c_bits_float(-(2.0 ** -30)),
+                   _c_bits_float(2.0 ** -10), _c_bits_float(-(2.0 ** -10))):
+            cut_rows.append((xb, yb))
+    for base in (0x3F800000, 0xBF800000, 0x3F7FFFFF, 0xBF7FFFFF,
+                 0x3F800001, 0xBF800001, 0x40000000, 0xC0000000,
+                 0x40400000, 0xC0400000, 0x41200000, 0xC1200000):
+        for delta in (-2, -1, 0, 1, 2):
+            xb = (base + delta) & 0xFFFFFFFF
+            for yb in (0, F32_SIGN, 0x00000001, 0x80000001,
+                       _c_bits_float(2.0 ** -24), _c_bits_float(-(2.0 ** -24)),
+                       _c_bits_float(2.0 ** -30), _c_bits_float(-(2.0 ** -30))):
+                cut_rows.append((xb, yb))
+    y_near_one = [0x3F800000, 0x3F7FFFFF, 0x3F800001, 0x3F7FFFFE, 0x3F800002,
+                  0xBF800000, 0xBF7FFFFF, 0xBF800001]
+    for yb in y_near_one:
+        for xb in (0, F32_SIGN, 0x00000001, 0x80000001,
+                   _c_bits_float(2.0 ** -30), _c_bits_float(-(2.0 ** -30)),
+                   0x3F000000, 0xBF000000, 0x3F800000, 0xBF800000,
+                   0x40000000, 0xC0000000):
+            cut_rows.append((xb, yb))
+    cut = np.array(cut_rows, dtype=np.uint32)
+
+    unit_rows = []
+    for _ in range(600):
+        theta = rng.uniform(-math.pi, math.pi)
+        rb = _c_bits_float(math.cos(theta))
+        ib = _c_bits_float(math.sin(theta))
+        dr = int(rng.integers(-4, 5))
+        di = int(rng.integers(-4, 5))
+        rb = (rb + dr) & 0x7FFFFFFF
+        ib = (ib + di) & 0x7FFFFFFF
+        if (rb & 0x7FFFFFFF) == 0:
+            rb = 0x3F800000
+        if (ib & 0x7FFFFFFF) == 0:
+            ib = 0x3F800000
+        unit_rows.append((rb, ib))
+    unit = np.array(unit_rows, dtype=np.uint32)
+
+    threshold_rows = []
+    exp_edges = [0x42B18FC8, 0x42B2E78B, 0x42B40000, 0x42B50000,
+                 0xC2B18FC8, 0xC2B2E78B, 0xC2B40000, 0xC2B50000,
+                 0x42CF0000, 0xC2CF0000, 0x42D00000, 0xC2D00000]
+    trig_edges = [0x3FC90FDB, 0x3FC90FDA, 0x3FC90FDC, 0x40490FDB,
+                  0x40490FDA, 0x40490FDC, 0xBFC90FDB, 0xC0490FDB,
+                  0x3F490FDB, 0x3EAAAAAB, 0x3F000000, 0x3F800000]
+    y_choices = [0, F32_SIGN, 0x00000001, 0x80000001,
+                 _c_bits_float(1.0), _c_bits_float(-1.0),
+                 _c_bits_float(math.pi / 2), _c_bits_float(-math.pi / 2),
+                 _c_bits_float(math.pi), _c_bits_float(-math.pi),
+                 _c_bits_float(math.pi / 4), _c_bits_float(-math.pi / 4)]
+    for xb in exp_edges + trig_edges:
+        for delta in (-2, -1, 0, 1, 2):
+            xbits = (xb + delta) & 0xFFFFFFFF
+            for yb in y_choices:
+                threshold_rows.append((xbits, yb))
+                threshold_rows.append((yb, xbits))
+    for xb in (0x7F7FFFFF, 0xFF7FFFFF, 0x00800000, 0x80800000,
+               0x00000001, 0x80000001, 0x3F800000, 0xBF800000):
+        for delta in (-1, 0, 1):
+            xbits = (xb + delta) & 0xFFFFFFFF
+            for yb in (0x3F000000, 0x3F800000, 0x00000001):
+                threshold_rows.append((xbits, yb))
+    thresholds = np.array(threshold_rows, dtype=np.uint32)
+
+    count = subnormal_points
+    sub_a = subnormal_bits(count, seed ^ 0x51ED270B)
+    sub_b = subnormal_bits(count, seed ^ 0x7A5B3C1D)
+    normal = _field_bits(rng, count, 1, 254)
+    subnormal = np.concatenate([
+        np.stack([sub_a, normal], axis=1),
+        np.stack([normal, sub_a], axis=1),
+        np.stack([sub_a, sub_b], axis=1),
+        np.stack([sub_a, sub_a], axis=1),
+    ], axis=0).astype(np.uint32)
+
+    edge = np.array([
+        0x00000000, F32_SIGN, F32_INF, 0xFF800000, 0x7F7FFFFF, 0xFF7FFFFF,
+        0x00000001, 0x80000001, 0x00800000, 0x80800000, 0x3F800000, 0xBF800000,
+        0x3F000000, 0xBF000000, 0x40000000, 0xC0000000, 0x40400000, 0xC0400000,
+    ], dtype=np.uint32)
+    borders = np.stack([np.repeat(edge, edge.size), np.tile(edge, edge.size)],
+                       axis=1).astype(np.uint32)
+
+    special = special_bits()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('axes', axes),
+        ('cut', cut),
+        ('unit', unit),
+        ('thresholds', thresholds),
+        ('subnormal', subnormal),
+        ('borders', borders),
+        ('specials', special_pairs),
+    ]
+
+
+def complex_pow_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    rng = np.random.default_rng(seed)
+
+    def zw_pair(count, z_lo, z_hi, w_bound):
+        z_r = np.exp(rng.uniform(np.log(2.0 ** z_lo), np.log(2.0 ** z_hi), count))
+        z_a = rng.uniform(-math.pi, math.pi, count)
+        zr = (z_r * np.cos(z_a)).astype(np.float32).view(np.uint32)
+        zi = (z_r * np.sin(z_a)).astype(np.float32).view(np.uint32)
+        radius = np.sqrt(rng.uniform(0.0, 1.0, count)) * w_bound
+        angle = rng.uniform(-math.pi, math.pi, count)
+        wr = (radius * np.cos(angle)).astype(np.float32).view(np.uint32)
+        wi = (radius * np.sin(angle)).astype(np.float32).view(np.uint32)
+        return np.stack([zr, zi, wr, wi], axis=1).astype(np.uint32)
+
+    uniform = zw_pair(uniform_dense, -30, 30, 8.0)
+    wide = zw_pair(uniform_wide, -149, 127, 8.0)
+
+    chunks = []
+    per_bucket = 80
+    for bucket in range(8):
+        for orient in range(4):
+            cols = _c_band_columns(rng, bucket, orient, per_bucket)
+            if bucket == 7:
+                cols[2] = _field_bits(rng, per_bucket, 0, 130)
+                cols[3] = _field_bits(rng, per_bucket, 0, 130)
+            else:
+                top = 126 + bucket
+                cols[2] = _field_bits(rng, per_bucket, 0, min(top, 130))
+                cols[3] = _field_bits(rng, per_bucket, 0, min(top, 130))
+            chunks.append(np.stack(cols, axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint32)
+
+    int_values = [1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0, 8.0, -8.0,
+                  16.0, -16.0, 100.0, -100.0, 2.0 ** 20, -(2.0 ** 20),
+                  3.0e38, -3.0e38]
+    int_bits = [_c_bits_float(v) for v in int_values]
+    z_special = [(0x00000000, 0x00000000), (0x80000000, 0x00000000),
+                 (0x3F800000, 0x00000000), (0xBF800000, 0x00000000),
+                 (0x00000000, 0x3F800000), (0x00000000, 0xBF800000),
+                 (0x3F800000, 0x3F800000), (0xBF800000, 0x3F800000),
+                 (0x3F800000, 0xBF800000), (0xBF800000, 0xBF800000),
+                 (0x3F000000, 0x00000000), (0xBF000000, 0x00000000),
+                 (0x40000000, 0x00000000), (0xC0000000, 0x00000000),
+                 (0x3F800001, 0x00000000), (0x3F7FFFFF, 0x00000000),
+                 (0x7F7FFFFF, 0x00000000), (0xFF7FFFFF, 0x00000000),
+                 (0x00000001, 0x00000000), (0x80000001, 0x00000000),
+                 (0x3F800000, 0x3F800000), (0x3F800000, 0x00000001),
+                 (0x3F000000, 0x3F000000), (0x00000001, 0x00000001)]
+    integer_rows = []
+    for zr, zi in z_special:
+        for w in int_bits:
+            integer_rows.append((zr, zi, w, 0))
+            integer_rows.append((zr, zi, w, F32_SIGN))
+    unit_rows = []
+    for _ in range(600):
+        theta = rng.uniform(-math.pi, math.pi)
+        zr = _c_bits_float(math.cos(theta))
+        zi = _c_bits_float(math.sin(theta))
+        w = int_bits[int(rng.integers(0, len(int_bits)))]
+        unit_rows.append((zr, zi, w, 0 if rng.integers(0, 2) else F32_SIGN))
+    random_int = []
+    for _ in range(400):
+        radius = 2.0 ** rng.uniform(-30, 30)
+        angle = rng.uniform(-math.pi, math.pi)
+        zr = _c_bits_float(radius * math.cos(angle))
+        zi = _c_bits_float(radius * math.sin(angle))
+        w = int_bits[int(rng.integers(0, len(int_bits)))]
+        random_int.append((zr, zi, w, 0))
+    integer = np.array(integer_rows + unit_rows + random_int, dtype=np.uint32)
+
+    w_half = [0.5, 1.5, -0.5, 2.5, 0.3, -2.75]
+    half_bits = []
+    for value in w_half:
+        base = _c_bits_float(value)
+        for delta in (-1, 0, 1):
+            half_bits.append((base + delta) & 0x7FFFFFFF)
+    half_rows = []
+    for xb in [0xBF800000, 0xC0000000, 0xC0400000, 0xC0800000, 0xC1200000,
+               0xBF000000, 0xBF7FFFFF, 0xBF800001, 0xC0A00000, 0xCE000000,
+               0xFF7FFFFF, 0x80800000]:
+        for wb in half_bits:
+            for yb in (0, F32_SIGN):
+                for sw in (0, F32_SIGN):
+                    half_rows.append((xb, yb, wb | sw, 0 if yb == 0 else 0))
+    for _ in range(260):
+        radius = 2.0 ** rng.uniform(-20, 20)
+        angle = rng.uniform(-math.pi, math.pi)
+        zr = _c_bits_float(radius * math.cos(angle))
+        zi = _c_bits_float(radius * math.sin(angle))
+        wb = half_bits[int(rng.integers(0, len(half_bits)))]
+        half_rows.append((zr, zi, wb, 0 if rng.integers(0, 2) else F32_SIGN))
+    half = np.array(half_rows, dtype=np.uint32)
+
+    complexw = zw_pair(2000, -30, 30, 8.0)
+
+    threshold_rows = []
+    for zbase in [0x40000000, 0x3F000000, 0x40400000, 0x41200000,
+                  0x3F800001, 0x3F7FFFFF, 0x3FC00000]:
+        x = mpmath.mpf(abs(_c_val(zbase)))
+        logx = mpmath.log(x)
+        for target in (mpmath.mpf(88.7), mpmath.mpf(103.0), mpmath.mpf(-89.0),
+                       mpmath.mpf(-103.0)):
+            center = gr.round_to_f32_bits(target / logx) & 0x7FFFFFFF
+            for delta in (-2, -1, 0, 1, 2):
+                wb = (center + delta) & 0x7FFFFFFF
+                if wb > 0x7F7FFFFF:
+                    continue
+                if _c_pow_is_integer_bits(wb):
+                    wb = (wb + 1) & 0x7F7FFFFF
+                for signw in (0, F32_SIGN):
+                    for yb in (_c_bits_float(2.0 ** -30), _c_bits_float(-(2.0 ** -30)),
+                               _c_bits_float(2.0 ** -60), 0x00000001):
+                        for signz in (0, F32_SIGN):
+                            threshold_rows.append((zbase | signz, yb, wb | signw, 0))
+    for zbase in [0xC0000000, 0xC0400000, 0xC1200000]:
+        logx = mpmath.log(mpmath.mpf(abs(_c_val(zbase))))
+        for target in (mpmath.mpf(88.7), mpmath.mpf(-103.0)):
+            center = gr.round_to_f32_bits(target / logx) & 0x7FFFFFFF
+            for delta in (-1, 0, 1):
+                wb = (center + delta) & 0x7FFFFFFF
+                if _c_pow_is_integer_bits(wb) or wb > 0x7F7FFFFF:
+                    continue
+                for signw in (0, F32_SIGN):
+                    threshold_rows.append((zbase, 0, wb | signw, 0))
+                    threshold_rows.append((zbase, F32_SIGN, wb | signw, 0))
+    thresholds = np.array(threshold_rows, dtype=np.uint32)
+
+    count = 200
+    sub_z = subnormal_bits(count, seed ^ 0x11ED270B)
+    sub_w = subnormal_bits(count, seed ^ 0x22ED270B)
+    normal_z = _field_bits(rng, count, 80, 170)
+    normal_w = _field_bits(rng, count, 1, 130)
+    sub_rows = []
+    for position in range(4):
+        cols = [normal_z, normal_z, normal_w, normal_w]
+        cols[position] = sub_z if position < 2 else sub_w
+        sub_rows.append(np.stack(cols, axis=1))
+    combined = [
+        np.stack([sub_z, normal_z, sub_w, normal_w], axis=1),
+        np.stack([normal_z, sub_z, normal_w, sub_w], axis=1),
+    ]
+    subnormal = np.concatenate(sub_rows + combined, axis=0).astype(np.uint32)
+
+    special = special_bits()
+    special_quad = np.array([(int(a), int(b), int(c), int(d))
+                             for a in special for b in special
+                             for c in special for d in special], dtype=np.uint32)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('integer', integer),
+        ('half', half),
+        ('complexw', complexw),
+        ('thresholds', thresholds),
+        ('subnormal', subnormal),
+        ('specials', special_quad),
+    ]
+
+
 FUNCTIONS = {
     'acosh': (ref_acosh, acosh_sample, 1, 1, HYPERBOLIC_DPS),
     'acos': (ref_acos, inverse_trig_sample, 1, 1, INVERSE_TRIG_DPS),
@@ -5298,6 +6722,46 @@ FUNCTIONS = {
     'complex_div': (_ref_unused, complex_binary_sample, 4, 2, 40, _c_div_reference),
     'complex_eq': (_ref_unused, complex_binary_sample, 4, 1, 40, _c_eq_reference),
     'complex_ne': (_ref_unused, complex_binary_sample, 4, 1, 40, _c_ne_reference),
+    'complex_exp': (_c_ref_unary_name('exp'), complex_transcendental_sample, 2, 2,
+                    COMPLEX_FN_DPS, _c_exp_reference),
+    'complex_log': (_c_ref_unary_name('log'), complex_transcendental_sample, 2, 2,
+                    COMPLEX_FN_DPS, _c_log_reference),
+    'complex_log2': (_c_ref_unary_name('log2'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_log2_reference),
+    'complex_log10': (_c_ref_unary_name('log10'), complex_transcendental_sample, 2, 2,
+                      COMPLEX_FN_DPS, _c_log10_reference),
+    'complex_sqrt': (_c_ref_unary_name('sqrt'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_sqrt_reference),
+    'complex_rsqrt': (_c_ref_unary_name('rsqrt'), complex_transcendental_sample, 2, 2,
+                      COMPLEX_FN_DPS, _c_rsqrt_reference),
+    'complex_pow': (_c_ref_pow_components, complex_pow_sample, 4, 2, COMPLEX_FN_DPS,
+                    _c_pow_reference),
+    'complex_sin': (_c_ref_unary_name('sin'), complex_transcendental_sample, 2, 2,
+                    COMPLEX_FN_DPS, _c_sin_reference),
+    'complex_cos': (_c_ref_unary_name('cos'), complex_transcendental_sample, 2, 2,
+                    COMPLEX_FN_DPS, _c_cos_reference),
+    'complex_sincos': (_c_ref_sincos_components, complex_transcendental_sample, 2, 4,
+                       COMPLEX_FN_DPS, _c_sincos_reference),
+    'complex_tan': (_c_ref_unary_name('tan'), complex_transcendental_sample, 2, 2,
+                    COMPLEX_FN_DPS, _c_tan_reference),
+    'complex_asin': (_c_ref_unary_name('asin'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_asin_reference),
+    'complex_acos': (_c_ref_unary_name('acos'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_acos_reference),
+    'complex_atan': (_c_ref_unary_name('atan'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_atan_reference),
+    'complex_sinh': (_c_ref_unary_name('sinh'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_sinh_reference),
+    'complex_cosh': (_c_ref_unary_name('cosh'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_cosh_reference),
+    'complex_tanh': (_c_ref_unary_name('tanh'), complex_transcendental_sample, 2, 2,
+                     COMPLEX_FN_DPS, _c_tanh_reference),
+    'complex_asinh': (_c_ref_unary_name('asinh'), complex_transcendental_sample, 2, 2,
+                      COMPLEX_FN_DPS, _c_asinh_reference),
+    'complex_acosh': (_c_ref_unary_name('acosh'), complex_transcendental_sample, 2, 2,
+                      COMPLEX_FN_DPS, _c_acosh_reference),
+    'complex_atanh': (_c_ref_unary_name('atanh'), complex_transcendental_sample, 2, 2,
+                      COMPLEX_FN_DPS, _c_atanh_reference),
 }
 
 # The result type of each output, per function; a missing entry is all binary32
@@ -5411,6 +6875,59 @@ EXACT_REFERENCE_NOTES = {
     'complex_eq': 'exact bit-level IEEE equality per component: NaN is false, both signed zeros '
                   'are equal, otherwise equal bits',
     'complex_ne': 'exact bit-level IEEE inequality: negation of the per-component equality',
+    'complex_exp': 'mpmath 140 digits exp(re)*cis(im), direct RNE to float32, for normal exp(re); '
+                   'overflow/underflow/subnormal rows use the rounded real exp and the exact '
+                   'binary32 product table, signed zeros and infinities kept',
+    'complex_log': 'mpmath 140 digits log|z| and atan2, direct RNE; the special rows (zeros, '
+                   'infinities, axes, cuts) are resolved on the binary32 patterns with signed '
+                   'zeros kept',
+    'complex_log2': 'mpmath 140 digits log(z)/ln 2, direct RNE; special rows on the binary32 '
+                    'patterns with signed zeros kept',
+    'complex_log10': 'mpmath 140 digits log(z)/ln 10, direct RNE; special rows on the binary32 '
+                     'patterns with signed zeros kept',
+    'complex_sqrt': 'mpmath 140 digits principal sqrt, direct RNE; the cut and infinity rows are '
+                    'bit-level decisions with signed zeros',
+    'complex_rsqrt': 'binary32 reference composition: correctly rounded principal sqrt on the '
+                     'bits, then the C1 complex division table of (1, 0) by that root',
+    'complex_pow': 'P1/P2 contract rows before the NaN rule (P3, first payload poisons both '
+                   'components), P4 zero base; P5 (real integer exponent) pins the squaring '
+                   'algorithm on the exact fractions with RNE per operation; P6 real base '
+                   'mpmath 140 digits cos(pi a), sin(pi a) with exact half-integers; P7 exact '
+                   'table (real infinite exponent, including +inf base); P8 mpmath 140 digits '
+                   'exp(w log z) with direct RNE, and the non-finite/very large direct formula '
+                   'on the binary32 pattern tables',
+    'complex_sin': 'mpmath 140 digits sin(x + iy), direct RNE, for finite interior points; axes, '
+                   'overflow and infinities use the binary32 product table with signed zeros',
+    'complex_cos': 'mpmath 140 digits cos(x + iy), direct RNE, for finite interior points; axes, '
+                   'overflow and infinities use the binary32 product table with signed zeros',
+    'complex_sincos': 'mpmath 140 digits sin(x + iy) and cos(x + iy), direct RNE; the same '
+                      'binary32 special table as complex_sin and complex_cos',
+    'complex_tan': 'mpmath 140 digits tan(z), direct RNE, for finite interior points; the y = 0 '
+                   'axis, overflow and infinite rows are bit-level decisions with signed zeros',
+    'complex_asin': 'mpmath 140 digits principal asin, direct RNE, for finite interior points; the '
+                    'axis, cut and off-axis infinity rows are pinned on the binary32 sqrt/log '
+                    'tables',
+    'complex_acos': 'mpmath 140 digits principal acos, direct RNE, for finite interior points; the '
+                    'axis rows and the off-axis infinity composition are pinned on the binary32 '
+                    'sqrt/asin tables',
+    'complex_atan': 'mpmath 140 digits principal atan, direct RNE, for finite interior points; the '
+                    'axis rows and the off-axis infinity log composition are pinned on the '
+                    'binary32 log table',
+    'complex_sinh': 'mpmath 140 digits sinh(z), direct RNE, for finite interior points; axes, '
+                    'overflow and infinities use the binary32 product table with signed zeros',
+    'complex_cosh': 'mpmath 140 digits cosh(z), direct RNE, for finite interior points; axes, '
+                    'overflow and infinities use the binary32 product table with signed zeros',
+    'complex_tanh': 'mpmath 140 digits tanh(z), direct RNE, for finite interior points; the '
+                    'overflow branch, y = 0 and infinite rows are bit-level decisions with '
+                    'signed zeros',
+    'complex_asinh': 'mpmath 140 digits principal asinh, direct RNE, for finite interior points; '
+                     'axis rows and the off-axis infinity log(2z) composition are pinned on the '
+                     'binary32 log table',
+    'complex_acosh': 'mpmath 140 digits principal acosh, direct RNE, for finite interior points; '
+                     'cut rows and the off-axis infinity log(2z)/pi-shift composition are pinned '
+                     'on the binary32 log table',
+    'complex_atanh': 'mpmath 140 digits principal atanh, direct RNE, for finite interior points; '
+                     'the cut, axis and infinity rows are bit-level decisions with signed zeros',
 }
 
 

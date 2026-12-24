@@ -10,8 +10,8 @@ number of whichever one ran last.
 
 | step | file |
 |---|---|
-| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/fma.csv`, `data/reference/fmod.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/remainder.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv`, `data/reference/abs.csv`, `data/reference/copysign.csv`, `data/reference/isnan.csv`, `data/reference/isinf.csv`, `data/reference/isfinite.csv`, `data/reference/ceil.csv`, `data/reference/floor.csv`, `data/reference/trunc.csv`, `data/reference/round.csv`, `data/reference/lround.csv`, `data/reference/llround.csv`, `data/reference/min.csv`, `data/reference/max.csv`, `data/reference/complex_abs.csv`, `data/reference/complex_arg.csv`, `data/reference/complex_conj.csv`, `data/reference/complex_norm.csv`, `data/reference/complex_proj.csv`, `data/reference/complex_polar.csv`, `data/reference/complex_add.csv`, `data/reference/complex_sub.csv`, `data/reference/complex_neg.csv`, `data/reference/complex_mul.csv`, `data/reference/complex_div.csv`, `data/reference/complex_eq.csv`, `data/reference/complex_ne.csv` |
-| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot, pow and complex polar files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40), direct RNE; `fmod`, `remainder`, `fma`, `lround` and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding on the float32 pattern, signed zero kept; `min` and `max` use exact bit-level `std::fmin`/`std::fmax` selection on the float32 pair (one NaN yields the other operand, both NaN the first argument bits, signed zeros pick -0 for min and +0 for max); `abs`, `copysign` and the three predicates use bit-level references on the float32 pattern (sign clear, magnitude of the first argument with the sign of the second, IEEE-754 exponent/fraction classification), no arithmetic; the complex files use binary32 IEEE operations on exact `fractions.Fraction` values with direct RNE and hand-coded signed-zero/NaN rules, `hypot`/`atan2` at 70 digits for abs/arg, mpmath 70 digits for polar and the exact bit-level Smith formula (power-of-two prescaling) for division |
+| golden reference | `data/reference/acos.csv`, `data/reference/acosh.csv`, `data/reference/asin.csv`, `data/reference/asinh.csv`, `data/reference/atan.csv`, `data/reference/atan2.csv`, `data/reference/atanh.csv`, `data/reference/cbrt.csv`, `data/reference/cos.csv`, `data/reference/cosh.csv`, `data/reference/erf.csv`, `data/reference/erfc.csv`, `data/reference/exp.csv`, `data/reference/exp2.csv`, `data/reference/expm1.csv`, `data/reference/fma.csv`, `data/reference/fmod.csv`, `data/reference/gelu_tanh.csv`, `data/reference/hypot.csv`, `data/reference/log.csv`, `data/reference/log10.csv`, `data/reference/log1p.csv`, `data/reference/log2.csv`, `data/reference/pow.csv`, `data/reference/remainder.csv`, `data/reference/rsqrt.csv`, `data/reference/sigmoid.csv`, `data/reference/silu.csv`, `data/reference/sin.csv`, `data/reference/sincos.csv`, `data/reference/sinh.csv`, `data/reference/sqrt.csv`, `data/reference/tan.csv`, `data/reference/tanh.csv`, `data/reference/abs.csv`, `data/reference/copysign.csv`, `data/reference/isnan.csv`, `data/reference/isinf.csv`, `data/reference/isfinite.csv`, `data/reference/ceil.csv`, `data/reference/floor.csv`, `data/reference/trunc.csv`, `data/reference/round.csv`, `data/reference/lround.csv`, `data/reference/llround.csv`, `data/reference/min.csv`, `data/reference/max.csv`, `data/reference/complex_abs.csv`, `data/reference/complex_arg.csv`, `data/reference/complex_conj.csv`, `data/reference/complex_norm.csv`, `data/reference/complex_proj.csv`, `data/reference/complex_polar.csv`, `data/reference/complex_add.csv`, `data/reference/complex_sub.csv`, `data/reference/complex_neg.csv`, `data/reference/complex_mul.csv`, `data/reference/complex_div.csv`, `data/reference/complex_eq.csv`, `data/reference/complex_ne.csv`, `data/reference/complex_exp.csv`, `data/reference/complex_log.csv`, `data/reference/complex_log2.csv`, `data/reference/complex_log10.csv`, `data/reference/complex_sqrt.csv`, `data/reference/complex_rsqrt.csv`, `data/reference/complex_pow.csv`, `data/reference/complex_sin.csv`, `data/reference/complex_cos.csv`, `data/reference/complex_sincos.csv`, `data/reference/complex_tan.csv`, `data/reference/complex_asin.csv`, `data/reference/complex_acos.csv`, `data/reference/complex_atan.csv`, `data/reference/complex_sinh.csv`, `data/reference/complex_cosh.csv`, `data/reference/complex_tanh.csv`, `data/reference/complex_asinh.csv`, `data/reference/complex_acosh.csv`, `data/reference/complex_atanh.csv` |
+| reference arithmetic | `experiments/m3_fit/gen_golden.py`, mpmath at 40 digits (70 for the trig, inverse-trig, hypot, pow and complex polar files: an angle near an axis, a reduction at 2^128, a sum of two squares or a logarithm multiplied by a huge exponent does not fit in 40; 140 for the complex analytic files, where a component can sit far below the ULP of the other), direct RNE; `fmod`, `remainder`, `fma`, `lround` and `llround` use exact `fractions.Fraction` arithmetic from the float32 bits, direct RNE (the rounding pair halfway away from zero); `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding on the float32 pattern, signed zero kept; `min` and `max` use exact bit-level `std::fmin`/`std::fmax` selection on the float32 pair (one NaN yields the other operand, both NaN the first argument bits, signed zeros pick -0 for min and +0 for max); `abs`, `copysign` and the three predicates use bit-level references on the float32 pattern (sign clear, magnitude of the first argument with the sign of the second, IEEE-754 exponent/fraction classification), no arithmetic; the complex files use binary32 IEEE operations on exact `fractions.Fraction` values with direct RNE and hand-coded signed-zero/NaN rules, `hypot`/`atan2` at 70 digits for abs/arg, mpmath 70 digits for polar and the exact bit-level Smith formula (power-of-two prescaling) for division; the complex analytic files use mpmath 140 digits for finite interior points and the deterministic C11 G.6 bit-level tables (zeros, infinities, axes, cuts, signed zeros and the documented first-NaN exceptions) for special rows, `rsqrt` composes the binary32 sqrt and division tables, and `pow` checks its contract P1/P2 before the NaN rule (P3), pins P5 (real integer exponent) on exact fractions, uses mpmath 140 digits for P6/P8 interior and keeps the non-finite/very large P8 direct formula on binary32 bits; the P5/P8 bound is a sample maximum, not a global |w| guarantee: the random P8 blocks have |w| <= 8 and the threshold blocks reach |w| = 254 (finite results within the 3 / 2 ULP sample maximum); |w| >= 2^119 uses the direct binary32 path, outside the bound in |w| |
 | the runs being measured | `tools/measure_bounds.cpp`, this build |
 | measured numbers | `data/error-bounds.json`, `data/error-bounds-gcc.json` |
 | declared numbers | `include/ulpgrad/tables.h`, this file |
@@ -21,8 +21,8 @@ number of whichever one ran last.
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec 23 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec 23 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 24 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 24 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 Flags of each run, because a bound is only reproducible with them:
 
@@ -2340,6 +2340,1434 @@ declared bound is a mismatch count (0 for a shipped exact function), not a ULP f
 
 An exact comparison: every result matches the reference bit for bit; the
 declared bound is a mismatch count (0 for a shipped exact function), not a ULP figure.
+
+## `complex_exp`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,571 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 42 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 88.47 % |
+| reference | mpmath 140 digits exp(re)*cis(im), direct RNE to float32, for normal exp(re); overflow/underflow/subnormal rows use the rounded real exp and the exact binary32 product table, signed zeros and infinities kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x40E41CAB 0x40A134D0` |
+| GCC 15.2.0 | 2 | `0x40E41CAB 0x40A134D0` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 91.37 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 74.27 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 77.44 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 79.15 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 78.01 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 82.59 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 81.97 % |
+| [64, inf) | 5,309 | 2 | 2 | 2 | 92.69 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_exp`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,567 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 46 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.28 % |
+| reference | mpmath 140 digits exp(re)*cis(im), direct RNE to float32, for normal exp(re); overflow/underflow/subnormal rows use the rounded real exp and the exact binary32 product table, signed zeros and infinities kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3FE9E702 0x4111D1EF` |
+| GCC 15.2.0 | 2 | `0x3FE9E702 0x4111D1EF` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 87.97 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 81.12 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 72.81 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 73.94 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 81.59 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 75.00 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 76.53 % |
+| [64, inf) | 5,305 | 2 | 2 | 2 | 93.70 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 82.52 % |
+| reference | mpmath 140 digits log|z| and atan2, direct RNE; the special rows (zeros, infinities, axes, cuts) are resolved on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3103EE0A 0x30953BCB` |
+| GCC 15.2.0 | 1 | `0x3103EE0A 0x30953BCB` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 79.85 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 90.06 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 74.35 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 89.25 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 86.96 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 91.77 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 91.16 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 84.25 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 91.96 % |
+| reference | mpmath 140 digits log|z| and atan2, direct RNE; the special rows (zeros, infinities, axes, cuts) are resolved on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3414DE13 0x33921983` |
+| GCC 15.2.0 | 2 | `0x3414DE13 0x33921983` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.79 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 93.40 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 91.15 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 96.09 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 97.95 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 97.15 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 96.94 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 93.20 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log2`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 65.32 % |
+| reference | mpmath 140 digits log(z)/ln 2, direct RNE; special rows on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xB829F090 0xB9044FF9` |
+| GCC 15.2.0 | 2 | `0xB829F090 0xB9044FF9` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 65.26 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 71.93 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 53.33 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 73.62 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 54.48 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 78.16 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 69.73 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 66.01 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log2`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 78.65 % |
+| reference | mpmath 140 digits log(z)/ln 2, direct RNE; special rows on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3A625B17 0xB88DEC24` |
+| GCC 15.2.0 | 2 | `0x3A625B17 0xB88DEC24` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 75.49 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 80.37 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 79.71 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 85.02 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 88.75 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 85.76 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 86.05 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 79.93 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log10`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 62.74 % |
+| reference | mpmath 140 digits log(z)/ln 10, direct RNE; special rows on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xCB4B30BC 0xCA894D9C` |
+| GCC 15.2.0 | 2 | `0xCB4B30BC 0xCA894D9C` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 61.26 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 70.01 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 72.65 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 60.59 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 68.54 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 69.94 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 58.50 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 60.14 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_log10`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 49.67 % |
+| reference | mpmath 140 digits log(z)/ln 10, direct RNE; special rows on the binary32 patterns with signed zeros kept |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3103EE0A 0x30953BCB` |
+| GCC 15.2.0 | 2 | `0x3103EE0A 0x30953BCB` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 52.77 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 49.79 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 50.16 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 35.50 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 34.78 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 32.28 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 37.41 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 49.36 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sqrt`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 79.18 % |
+| reference | mpmath 140 digits principal sqrt, direct RNE; the cut and infinity rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xCC538671 0xCC5CD127` |
+| GCC 15.2.0 | 2 | `0xCC538671 0xCC5CD127` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 78.28 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 81.95 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 78.08 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 80.46 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 80.05 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 74.37 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 80.27 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 80.00 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sqrt`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 77.07 % |
+| reference | mpmath 140 digits principal sqrt, direct RNE; the cut and infinity rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x438B4C42 0x4308410B` |
+| GCC 15.2.0 | 2 | `0x438B4C42 0x4308410B` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 77.47 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 78.11 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 75.57 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 80.46 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 84.40 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 75.32 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 76.87 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 76.08 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_rsqrt`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,563 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 50 |
+| **max ULP declared** | **5** |
+| exactly rounded, worst compiler | 81.39 % |
+| reference | binary32 reference composition: correctly rounded principal sqrt on the bits, then the C1 complex division table of (1, 0) by that root |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 5 | `0xBF969283 0xBF17A448` |
+| GCC 15.2.0 | 5 | `0xBF969283 0xBF17A448` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 5 | 5 | 5 | 81.95 % |
+| [1, 2) | 1,197 | 5 | 5 | 5 | 86.22 % |
+| [2, 4) | 1,232 | 4 | 4 | 4 | 80.44 % |
+| [4, 8) | 307 | 5 | 5 | 5 | 85.99 % |
+| [8, 16) | 391 | 4 | 4 | 4 | 82.10 % |
+| [16, 32) | 316 | 5 | 5 | 5 | 81.65 % |
+| [32, 64) | 294 | 5 | 5 | 5 | 78.57 % |
+| [64, inf) | 5,301 | 5 | 5 | 5 | 79.65 % |
+
+The maximum is 5 ULP in the worst bucket and 5 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_rsqrt`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,563 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 50 |
+| **max ULP declared** | **6** |
+| exactly rounded, worst compiler | 80.84 % |
+| reference | binary32 reference composition: correctly rounded principal sqrt on the bits, then the C1 complex division table of (1, 0) by that root |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 6 | `0x37FB5FD7 0x373EDEE3` |
+| GCC 15.2.0 | 6 | `0x37FB5FD7 0x373EDEE3` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 6 | 6 | 6 | 78.91 % |
+| [1, 2) | 1,197 | 4 | 4 | 4 | 82.71 % |
+| [2, 4) | 1,232 | 4 | 4 | 4 | 77.60 % |
+| [4, 8) | 307 | 4 | 4 | 4 | 85.02 % |
+| [8, 16) | 391 | 5 | 5 | 5 | 82.35 % |
+| [16, 32) | 316 | 3 | 3 | 3 | 83.54 % |
+| [32, 64) | 294 | 3 | 3 | 3 | 80.61 % |
+| [64, inf) | 5,301 | 6 | 6 | 6 | 83.04 % |
+
+The maximum is 6 ULP in the worst bucket and 6 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_pow`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 27,060 |
+| points carrying a ULP distance | 17,598 |
+| NaN inputs, checked bit for bit | 7,599 (0 mismatches) |
+| NaN results for a real argument | 1,863 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 83.96 % |
+| reference | P1/P2 contract rows before the NaN rule (P3, first payload poisons both components), P4 zero base; P5 (real integer exponent) pins the squaring algorithm on the exact fractions with RNE per operation; P6 real base mpmath 140 digits cos(pi a), sin(pi a) with exact half-integers; P7 exact table (real infinite exponent, including +inf base); P8 mpmath 140 digits exp(w log z) with direct RNE, and the non-finite/very large direct formula on the binary32 pattern tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x38C81B0B 0xB85C2CA9 0xC00AB8F5 0x3EA4BFB4` |
+| GCC 15.2.0 | 3 | `0x38C81B0B 0xB85C2CA9 0xC00AB8F5 0x3EA4BFB4` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 2,285 | 2 | 2 | 2 | 93.09 % |
+| [1, 2) | 785 | 2 | 2 | 2 | 76.94 % |
+| [2, 4) | 1,899 | 3 | 3 | 3 | 77.15 % |
+| [4, 8) | 3,611 | 2 | 2 | 2 | 76.18 % |
+| [8, 16) | 540 | 2 | 2 | 2 | 84.81 % |
+| [16, 32) | 471 | 2 | 2 | 2 | 88.96 % |
+| [32, 64) | 636 | 2 | 2 | 2 | 91.51 % |
+| [64, inf) | 7,371 | 2 | 2 | 2 | 86.42 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_pow`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 27,060 |
+| points carrying a ULP distance | 17,594 |
+| NaN inputs, checked bit for bit | 7,599 (0 mismatches) |
+| NaN results for a real argument | 1,867 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 85.77 % |
+| reference | P1/P2 contract rows before the NaN rule (P3, first payload poisons both components), P4 zero base; P5 (real integer exponent) pins the squaring algorithm on the exact fractions with RNE per operation; P6 real base mpmath 140 digits cos(pi a), sin(pi a) with exact half-integers; P7 exact table (real infinite exponent, including +inf base); P8 mpmath 140 digits exp(w log z) with direct RNE, and the non-finite/very large direct formula on the binary32 pattern tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3105CDF4 0xB14ABB0B 0x3FDD9D24 0xC09EE3D6` |
+| GCC 15.2.0 | 2 | `0x3105CDF4 0xB14ABB0B 0x3FDD9D24 0xC09EE3D6` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 2,285 | 2 | 2 | 2 | 93.22 % |
+| [1, 2) | 781 | 2 | 2 | 2 | 85.66 % |
+| [2, 4) | 1,899 | 2 | 2 | 2 | 81.99 % |
+| [4, 8) | 3,611 | 2 | 2 | 2 | 78.95 % |
+| [8, 16) | 540 | 1 | 1 | 1 | 90.19 % |
+| [16, 32) | 471 | 2 | 2 | 2 | 91.08 % |
+| [32, 64) | 636 | 1 | 1 | 1 | 89.94 % |
+| [64, inf) | 7,371 | 2 | 2 | 2 | 86.76 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sin`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,557 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 56 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 86.23 % |
+| reference | mpmath 140 digits sin(x + iy), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3DBAE8E2 0x3E63C3B2` |
+| GCC 15.2.0 | 2 | `0x3DBAE8E2 0x3E63C3B2` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.50 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 74.85 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 71.59 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 73.29 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 61.89 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 75.00 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 75.17 % |
+| [64, inf) | 5,295 | 2 | 2 | 2 | 92.01 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sin`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,573 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 40 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 86.65 % |
+| reference | mpmath 140 digits sin(x + iy), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xC13B27FA 0x428A0621` |
+| GCC 15.2.0 | 2 | `0xC13B27FA 0x428A0621` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.55 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 72.60 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 66.31 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 74.27 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 80.05 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 80.38 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 74.83 % |
+| [64, inf) | 5,311 | 2 | 2 | 2 | 93.20 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_cos`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.59 % |
+| reference | mpmath 140 digits cos(x + iy), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBE893876 0x3B05F712` |
+| GCC 15.2.0 | 2 | `0xBE893876 0x3B05F712` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 90.91 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 71.85 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 74.51 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 70.36 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 84.14 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 85.76 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 77.21 % |
+| [64, inf) | 5,303 | 2 | 2 | 2 | 92.04 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_cos`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 85.60 % |
+| reference | mpmath 140 digits cos(x + iy), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x42B4FFFF 0x40490FDB` |
+| GCC 15.2.0 | 3 | `0x42B4FFFF 0x40490FDB` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 88.84 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 78.61 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 61.69 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 69.71 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 68.54 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 69.62 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 72.79 % |
+| [64, inf) | 5,303 | 3 | 3 | 3 | 92.57 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sincos`, sin_re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,557 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 56 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 86.23 % |
+| reference | mpmath 140 digits sin(x + iy) and cos(x + iy), direct RNE; the same binary32 special table as complex_sin and complex_cos |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3DBAE8E2 0x3E63C3B2` |
+| GCC 15.2.0 | 2 | `0x3DBAE8E2 0x3E63C3B2` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.50 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 74.85 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 71.59 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 73.29 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 61.89 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 75.00 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 75.17 % |
+| [64, inf) | 5,295 | 2 | 2 | 2 | 92.01 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sincos`, sin_im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,573 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 40 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 86.65 % |
+| reference | mpmath 140 digits sin(x + iy) and cos(x + iy), direct RNE; the same binary32 special table as complex_sin and complex_cos |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xC13B27FA 0x428A0621` |
+| GCC 15.2.0 | 2 | `0xC13B27FA 0x428A0621` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.55 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 72.60 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 66.31 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 74.27 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 80.05 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 80.38 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 74.83 % |
+| [64, inf) | 5,311 | 2 | 2 | 2 | 93.20 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sincos`, cos_re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.59 % |
+| reference | mpmath 140 digits sin(x + iy) and cos(x + iy), direct RNE; the same binary32 special table as complex_sin and complex_cos |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBE893876 0x3B05F712` |
+| GCC 15.2.0 | 2 | `0xBE893876 0x3B05F712` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 90.91 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 71.85 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 74.51 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 70.36 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 84.14 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 85.76 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 77.21 % |
+| [64, inf) | 5,303 | 2 | 2 | 2 | 92.04 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sincos`, cos_im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 85.60 % |
+| reference | mpmath 140 digits sin(x + iy) and cos(x + iy), direct RNE; the same binary32 special table as complex_sin and complex_cos |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x42B4FFFF 0x40490FDB` |
+| GCC 15.2.0 | 3 | `0x42B4FFFF 0x40490FDB` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 88.84 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 78.61 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 61.69 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 69.71 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 68.54 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 69.62 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 72.79 % |
+| [64, inf) | 5,303 | 3 | 3 | 3 | 92.57 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_tan`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **4** |
+| exactly rounded, worst compiler | 80.53 % |
+| reference | mpmath 140 digits tan(z), direct RNE, for finite interior points; the y = 0 axis, overflow and infinite rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 4 | `0x3F490FDA 0x40490FDB` |
+| GCC 15.2.0 | 4 | `0x3F490FDA 0x40490FDB` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.33 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 54.55 % |
+| [2, 4) | 1,232 | 4 | 4 | 4 | 53.49 % |
+| [4, 8) | 307 | 3 | 3 | 3 | 51.47 % |
+| [8, 16) | 391 | 3 | 3 | 3 | 52.69 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 60.76 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 69.73 % |
+| [64, inf) | 5,303 | 3 | 3 | 3 | 87.37 % |
+
+The maximum is 4 ULP in the worst bucket and 4 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_tan`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,565 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 48 |
+| **max ULP declared** | **4** |
+| exactly rounded, worst compiler | 81.53 % |
+| reference | mpmath 140 digits tan(z), direct RNE, for finite interior points; the y = 0 axis, overflow and infinite rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 4 | `0x3F7CCDFA 0x3E214953` |
+| GCC 15.2.0 | 4 | `0x3F7CCDFA 0x3E214953` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 4 | 4 | 4 | 85.10 % |
+| [1, 2) | 1,197 | 3 | 3 | 3 | 59.82 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 50.89 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 49.84 % |
+| [8, 16) | 391 | 3 | 3 | 3 | 72.89 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 76.90 % |
+| [32, 64) | 294 | 3 | 3 | 3 | 78.23 % |
+| [64, inf) | 5,303 | 3 | 3 | 3 | 92.08 % |
+
+The maximum is 4 ULP in the worst bucket and 4 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_asin`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.96 % |
+| reference | mpmath 140 digits principal asin, direct RNE, for finite interior points; the axis, cut and off-axis infinity rows are pinned on the binary32 sqrt/log tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3F490FD9 0x00000000` |
+| GCC 15.2.0 | 1 | `0x3F490FD9 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.91 % |
+| [1, 2) | 1,197 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 1,232 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_asin`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.05 % |
+| reference | mpmath 140 digits principal asin, direct RNE, for finite interior points; the axis, cut and off-axis infinity rows are pinned on the binary32 sqrt/log tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x52000000 0x00000000` |
+| GCC 15.2.0 | 1 | `0x52000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.66 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 97.83 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 95.94 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 99.07 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_acos`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.97 % |
+| reference | mpmath 140 digits principal acos, direct RNE, for finite interior points; the axis rows and the off-axis infinity composition are pinned on the binary32 sqrt/asin tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3F490FDA 0x00000000` |
+| GCC 15.2.0 | 1 | `0x3F490FDA 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.94 % |
+| [1, 2) | 1,197 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 1,232 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_acos`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.05 % |
+| reference | mpmath 140 digits principal acos, direct RNE, for finite interior points; the axis rows and the off-axis infinity composition are pinned on the binary32 sqrt/asin tables |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x52000000 0x00000000` |
+| GCC 15.2.0 | 1 | `0x52000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.66 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 97.83 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 95.94 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 99.07 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_atan`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 96.60 % |
+| reference | mpmath 140 digits principal atan, direct RNE, for finite interior points; the axis rows and the off-axis infinity log composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x3C237602 0x3CBDEC01` |
+| GCC 15.2.0 | 1 | `0x3C237602 0x3CBDEC01` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 94.53 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 93.98 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 95.21 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 93.81 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 95.65 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 99.68 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 99.89 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_atan`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 88.06 % |
+| reference | mpmath 140 digits principal atan, direct RNE, for finite interior points; the axis rows and the off-axis infinity log composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xC8C642CA 0xCA843AE9` |
+| GCC 15.2.0 | 1 | `0xC8C642CA 0xCA843AE9` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 92.08 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 97.66 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 89.61 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 89.25 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 83.38 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 80.38 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 79.25 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 81.87 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sinh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,579 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 34 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 86.33 % |
+| reference | mpmath 140 digits sinh(z), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBDD92357 0xBEA58D8F` |
+| GCC 15.2.0 | 2 | `0xBDD92357 0xBEA58D8F` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.50 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 71.68 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 65.26 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 63.84 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 73.40 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 79.43 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 74.83 % |
+| [64, inf) | 5,317 | 2 | 2 | 2 | 93.93 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_sinh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,563 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 50 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.40 % |
+| reference | mpmath 140 digits sinh(z), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xC13DD297 0xC2E7B1C8` |
+| GCC 15.2.0 | 2 | `0xC13DD297 0xC2E7B1C8` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 90.38 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 77.86 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 70.86 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 74.59 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 80.56 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 69.30 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 75.51 % |
+| [64, inf) | 5,301 | 2 | 2 | 2 | 92.72 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_cosh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,571 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 42 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.26 % |
+| reference | mpmath 140 digits cosh(z), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x3C34BC55 0xBD5FDD7C` |
+| GCC 15.2.0 | 2 | `0x3C34BC55 0xBD5FDD7C` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 90.19 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 71.68 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 71.51 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 70.36 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 83.63 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 82.59 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 80.61 % |
+| [64, inf) | 5,309 | 1 | 1 | 1 | 92.71 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_cosh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,571 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 42 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 85.84 % |
+| reference | mpmath 140 digits cosh(z), direct RNE, for finite interior points; axes, overflow and infinities use the binary32 product table with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x40490FDB 0x42B4FFFF` |
+| GCC 15.2.0 | 3 | `0x40490FDB 0x42B4FFFF` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 88.87 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 80.62 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 60.80 % |
+| [4, 8) | 307 | 2 | 2 | 2 | 64.17 % |
+| [8, 16) | 391 | 2 | 2 | 2 | 71.87 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 66.46 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 70.41 % |
+| [64, inf) | 5,309 | 3 | 3 | 3 | 93.39 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_tanh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,571 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 42 |
+| **max ULP declared** | **3** |
+| exactly rounded, worst compiler | 81.55 % |
+| reference | mpmath 140 digits tanh(z), direct RNE, for finite interior points; the overflow branch, y = 0 and infinite rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 3 | `0x3C7B4243 0xBBFB9655` |
+| GCC 15.2.0 | 3 | `0x3C7B4243 0xBBFB9655` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 3 | 3 | 3 | 85.46 % |
+| [1, 2) | 1,197 | 3 | 3 | 3 | 57.64 % |
+| [2, 4) | 1,232 | 2 | 2 | 2 | 46.92 % |
+| [4, 8) | 307 | 3 | 3 | 3 | 45.28 % |
+| [8, 16) | 391 | 3 | 3 | 3 | 75.45 % |
+| [16, 32) | 316 | 2 | 2 | 2 | 80.70 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 79.59 % |
+| [64, inf) | 5,309 | 3 | 3 | 3 | 92.88 % |
+
+The maximum is 3 ULP in the worst bucket and 3 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_tanh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,571 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 42 |
+| **max ULP declared** | **4** |
+| exactly rounded, worst compiler | 81.88 % |
+| reference | mpmath 140 digits tanh(z), direct RNE, for finite interior points; the overflow branch, y = 0 and infinite rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 4 | `0xC00AB257 0x3F47388C` |
+| GCC 15.2.0 | 4 | `0xC00AB257 0x3F47388C` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 89.82 % |
+| [1, 2) | 1,197 | 2 | 2 | 2 | 54.80 % |
+| [2, 4) | 1,232 | 4 | 4 | 4 | 55.19 % |
+| [4, 8) | 307 | 3 | 3 | 3 | 47.56 % |
+| [8, 16) | 391 | 3 | 3 | 3 | 62.15 % |
+| [16, 32) | 316 | 3 | 3 | 3 | 64.87 % |
+| [32, 64) | 294 | 2 | 2 | 2 | 76.53 % |
+| [64, inf) | 5,309 | 3 | 3 | 3 | 89.15 % |
+
+The maximum is 4 ULP in the worst bucket and 4 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_asinh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.14 % |
+| reference | mpmath 140 digits principal asinh, direct RNE, for finite interior points; axis rows and the off-axis infinity log(2z) composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x52000000 0x00000000` |
+| GCC 15.2.0 | 1 | `0x52000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.69 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 98.83 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 96.27 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 98.98 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 99.07 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_asinh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.96 % |
+| reference | mpmath 140 digits principal asinh, direct RNE, for finite interior points; axis rows and the off-axis infinity log(2z) composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x00000000 0x3F490FD9` |
+| GCC 15.2.0 | 1 | `0x00000000 0x3F490FD9` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.91 % |
+| [1, 2) | 1,197 | 0 | 0 | 0 | 100.00 % |
+| [2, 4) | 1,232 | 0 | 0 | 0 | 100.00 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 0 | 0 | 0 | 100.00 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_acosh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 99.05 % |
+| reference | mpmath 140 digits principal acosh, direct RNE, for finite interior points; cut rows and the off-axis infinity log(2z)/pi-shift composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0x52000000 0x00000000` |
+| GCC 15.2.0 | 1 | `0x52000000 0x00000000` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 99.66 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 97.83 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 95.94 % |
+| [4, 8) | 307 | 0 | 0 | 0 | 100.00 % |
+| [8, 16) | 391 | 0 | 0 | 0 | 100.00 % |
+| [16, 32) | 316 | 0 | 0 | 0 | 100.00 % |
+| [32, 64) | 294 | 0 | 0 | 0 | 100.00 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 99.07 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_acosh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **1** |
+| exactly rounded, worst compiler | 77.87 % |
+| reference | mpmath 140 digits principal acosh, direct RNE, for finite interior points; cut rows and the off-axis infinity log(2z)/pi-shift composition are pinned on the binary32 log table |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 1 | `0xB111D4CD 0xB0EC94F9` |
+| GCC 15.2.0 | 1 | `0xB111D4CD 0xB0EC94F9` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 1 | 1 | 1 | 69.23 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 84.71 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 84.42 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 80.13 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 81.59 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 79.43 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 81.97 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 84.66 % |
+
+The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_atanh`, re
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 87.63 % |
+| reference | mpmath 140 digits principal atanh, direct RNE, for finite interior points; the cut, axis and infinity rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0x439DDA38 0x43EC89AD` |
+| GCC 15.2.0 | 2 | `0x439DDA38 0x43EC89AD` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 91.88 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 97.99 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 89.85 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 89.25 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 77.49 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 76.27 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 75.51 % |
+| [64, inf) | 5,351 | 2 | 2 | 2 | 81.61 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
+
+## `complex_atanh`, im
+
+| metric | value |
+|---|---|
+| points in the golden file | 15,664 |
+| points carrying a ULP distance | 15,613 |
+| NaN inputs, checked bit for bit | 51 (0 mismatches) |
+| NaN results for a real argument | 0 |
+| **max ULP declared** | **2** |
+| exactly rounded, worst compiler | 83.52 % |
+| reference | mpmath 140 digits principal atanh, direct RNE, for finite interior points; the cut, axis and infinity rows are bit-level decisions with signed zeros |
+| sample seed | `0x5EED0003` |
+
+| compiler | max ULP | worst input |
+|---|---:|---|
+| MSVC 35229 | 2 | `0xBD37BC70 0x3B438C97` |
+| GCC 15.2.0 | 2 | `0xBD37BC70 0x3B438C97` |
+
+| `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [0, 1) | 6,525 | 2 | 2 | 2 | 86.96 % |
+| [1, 2) | 1,197 | 1 | 1 | 1 | 83.54 % |
+| [2, 4) | 1,232 | 1 | 1 | 1 | 85.15 % |
+| [4, 8) | 307 | 1 | 1 | 1 | 88.27 % |
+| [8, 16) | 391 | 1 | 1 | 1 | 92.58 % |
+| [16, 32) | 316 | 1 | 1 | 1 | 91.46 % |
+| [32, 64) | 294 | 1 | 1 | 1 | 89.80 % |
+| [64, inf) | 5,351 | 1 | 1 | 1 | 77.20 % |
+
+The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
+does not grow with the argument.
+The rounding of the reference is done on the significand, never through
+`double`, which would round twice and disagree on exact ties.
 
 ## FP64 line (`ulpgrad::fp64`, opt-in)
 

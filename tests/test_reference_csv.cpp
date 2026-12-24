@@ -8,7 +8,7 @@
 //
 // What is checked:
 //
-//   * every committed golden file (60) parses, with the arity, output count and
+//   * every committed golden file (80) parses, with the arity, output count and
 //     output types it says it has, and its declared point count matches its
 //     records;
 //   * the reader refuses the ways a file would lie: no schema line, an old schema
@@ -45,10 +45,10 @@ constexpr const char* kFunctions[] = {
     "log1p", "log2", "rsqrt", "sigmoid", "silu", "tanh",
 };
 
-// Every committed golden file, with the shape it must declare: 60 functions,
+// Every committed golden file, with the shape it must declare: 80 functions,
 // including the two- and three-argument files, the two-output sincos, the three
-// bool predicates, the two int64 rounding functions and the thirteen complex
-// files (four-argument binary operators, bool equality).
+// bool predicates, the two int64 rounding functions and the thirty-three complex
+// files (four-argument binary operators, bool equality, four-output complex sincos).
 struct GoldenShape {
     const char* name;
     int arity;
@@ -74,21 +74,41 @@ constexpr GoldenShape kCommittedFiles[] = {
     {"sin", 1, 1},       {"sincos", 1, 2},   {"sinh", 1, 1},      {"sqrt", 1, 1},
     {"tan", 1, 1},       {"tanh", 1, 1},     {"trunc", 1, 1},
     {"complex_abs", 2, 1},
+    {"complex_acos", 2, 2},
+    {"complex_acosh", 2, 2},
     {"complex_add", 4, 2},
     {"complex_arg", 2, 1},
+    {"complex_asin", 2, 2},
+    {"complex_asinh", 2, 2},
+    {"complex_atan", 2, 2},
+    {"complex_atanh", 2, 2},
     {"complex_conj", 2, 2},
+    {"complex_cos", 2, 2},
+    {"complex_cosh", 2, 2},
     {"complex_div", 4, 2},
     {"complex_eq", 4, 1, ulpgrad_reference::OutputType::kBool},
+    {"complex_exp", 2, 2},
+    {"complex_log", 2, 2},
+    {"complex_log10", 2, 2},
+    {"complex_log2", 2, 2},
     {"complex_mul", 4, 2},
     {"complex_ne", 4, 1, ulpgrad_reference::OutputType::kBool},
     {"complex_neg", 2, 2},
     {"complex_norm", 2, 1},
     {"complex_polar", 2, 2},
+    {"complex_pow", 4, 2},
     {"complex_proj", 2, 2},
+    {"complex_rsqrt", 2, 2},
+    {"complex_sin", 2, 2},
+    {"complex_sincos", 2, 4},
+    {"complex_sinh", 2, 2},
+    {"complex_sqrt", 2, 2},
     {"complex_sub", 4, 2},
+    {"complex_tan", 2, 2},
+    {"complex_tanh", 2, 2},
 };
 
-static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 60,
+static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 80,
               "every committed golden file has a shape entry");
 
 // Every committed fp64 golden file: 39 functions, schema 4 with 16 hex digits
