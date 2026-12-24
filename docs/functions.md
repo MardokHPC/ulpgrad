@@ -552,6 +552,115 @@ claims only the `(complex, complex)` pair (the mixed forms are not claimed). It 
 — the measured bounds above are the ones it dispatches to — and it does not specialize
 `alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
 
+## `fp64::complex` (operators and functions)
+
+`include/ulpgrad/fp64/complex.h` adds the C1 complex layer of the opt-in `float64` line:
+`ulpgrad::fp64::complex` is a plain aggregate `{double re; double im;}` (no `std::complex`,
+no `<complex>` in `include/`), and the seven operators `+`, binary `-`, unary `-`, `*`,
+`/`, `==`, `!=` plus `abs`, `arg`, `conj`, `norm`, `proj`, `polar` live in namespace
+`ulpgrad::fp64` so ADL finds them. Every public function is `ULPGRAD_HD`, `[[nodiscard]]`
+and `noexcept`; the helpers live in `include/ulpgrad/fp64/detail/complex_ops.h`, whose only
+includes are `ulpgrad/config.h`, `ulpgrad/fp64/` headers and `<cstdint>` (no float32 header
+reaches the fp64 line).
+
+**NaN policy.** Any computed qNaN is the positive canonical `0x7FF8000000000000`; payloads
+from the arguments propagate bit for bit, sign included. Result negations go through
+`complex_negate_result` (a NaN sign is never flipped) and negated terms negate the operand
+before the product, so `complex_mul` uses `prod(negate(a.im), b.im)`. This is a deliberate
+difference from the float32 C1 layer, which can return a negative computed qNaN on some
+rows; the float32 headers are untouched.
+
+**Golden format and measurement.** Schema 4 as in `data/reference/` but with 16 hex digits
+per field and `# output_types: binary64` (or `bool` for `eq`/`ne`), in `data/reference64/`.
+A complex argument is two columns `(re, im)`, two complex operands four columns
+`(a.re, a.im, b.re, b.im)`, `polar` is `(rho, theta)`, a complex result is two columns. Each
+component is one record in `data/error-bounds-fp64.json` and one constant in `tables64.h`
+(`complex_div_re_max_ulp`, `complex_div_im_max_ulp`, ...), with the bucket being the maximum
+magnitude over all argument columns. The thirteen files add 21 records to the 61-record
+fp64 table; the sample is 11,400 points for the six unary files, 14,264 for `complex_polar`
+and 21,596 for the six binary files, every file populating all eight buckets.
+
+**Semantics and measured bounds.**
+
+- `+`, binary `-` and unary `-` are exact (0 ULP): componentwise IEEE adds on the bits,
+  `-` negating the second operand on the bit pattern (`a` NaN wins first, a NaN in `b`
+  arrives with the sign flipped), signed zeros per IEEE (`-0 + -0 = -0`, exact
+  cancellation `+0`, `inf + -inf` canonical qNaN). `conj` flips the imaginary sign bit and
+  `proj` follows `std::proj` (`(+inf, copysign(+0, im))` when a component is infinite,
+  input bits otherwise): 0 ULP each, payloads kept.
+- `==` and `!=` compare each component on the bits: a NaN is never equal, `+0` equals
+  `-0`, otherwise the bit patterns must match; 0 mismatches over 21,596 points each.
+- `*` applies the paired NaN rule first: the first NaN in `(a.re, a.im, b.re, b.im)` sets
+  both components, payload and sign kept. Otherwise `re = sum(prod(a.re,b.re),
+  prod(negate(a.im),b.im))`, `im = sum(prod(a.re,b.im), prod(a.im,b.re))`, where `prod` is
+  `ULPGRAD_FMA64(a, b, -0.0)` (the `-0` keeps the sign of a zero product) after a bit
+  guard for `0*inf` -> canonical qNaN and `sum` is `complex_sum_ieee`; `(inf,1)*(0,1) =
+  (qNaN, +inf)`. Measured 0 ULP per component (bit exact on the sample).
+- `/` applies, in this order: paired NaN rule; a zero divisor gives `(qNaN, qNaN)`
+  canonical; an axis divisor divides componentwise (`d == 0`: `(div(a.re,b.re),
+  div(a.im,b.re))`; `c == 0`: `(div(a.im,b.im), negate_result(div(a.re,b.im)))`); otherwise
+  Baudin-Smith on the bits with prescaling constants `OverflowMag = 0x7FDFFFFFFFFFFFFF`
+  (`DBL_MAX/2`), `UnderflowMag = 0x0360000000000000` (`2^-969`), `PrescaleUp = 105`
+  (`2^105`), `OneMag = 0x3FF0000000000000` and `ScaledOverflowMag = 0x794FFFFFFFFFFFFF`
+  (`(DBL_MAX/2)/2^105`), components scaled by `complex_scale_value` (subnormals
+  normalised before `scale_by_pow2`, which rounds once on the subnormal grid), `r = small
+  / big`, `den = big + small * r`, and `complex_smith_part` with the underflow-safe
+  fallbacks (`r != 0` and `y*r` nonzero: `(x + y*r)/den`; `y*r == 0`: `x/den + (y/den)*r`;
+  `r == 0`: `(x + small*(y/big))/den`). Non-finite operands pass through the same IEEE
+  formula (no separate Annex G table). Measured 0 ULP per component (bit exact on the
+  sample).
+- `abs(z)` lets an infinite component win over a NaN, then takes a NaN payload in `re`
+  then `im` order; otherwise it scales by `2^-e` with `e` the floor log2 of the larger
+  magnitude (`complex_exponent_of`), forms two pinned squares with `ULPGRAD_FMA64(x, x,
+  -0.0)` and `fp64::sqrt` (0 ULP), and scales back once on the subnormal grid:
+  `abs(+-0, +-0) = +0`. Measured 1 ULP (90.33 % correctly rounded).
+- `arg(z)` guards NaN on the bits in `(re, im)` order before calling `fp64::atan2(im, re)`
+  (the guard is before `atan2` because `atan2` would return `im` first); signed zero and
+  axis rows come from `fp64::atan2`: `arg(+0,+0) = +0`, `arg(-0,-0) = -pi`,
+  `arg(1,+-0) = +-0`, `arg(0,1) = pi/2`, `arg(+-0,-1) = +-pi`. Measured 2 ULP (93.51 %
+  correctly rounded).
+- `norm(z)` is `sum(prod(re,re), prod(im,im))` stepwise IEEE: `norm(-0,-0) = +0`,
+  overflow to `+inf` is the honest answer, a NaN payload is `re` then `im` (so
+  `norm(inf,NaN)` and `norm(NaN,inf)` both return the NaN payload). Measured 0 ULP.
+- `polar(rho, theta)` guards NaN `rho` then `theta` and returns both components with that
+  payload; an infinite `theta` gives `(qNaN, qNaN)` canonical from `fp64::sincos`; theta
+  `+-0` gives `(rho * 1, rho * (+-0))` with IEEE signs (`polar(-0,+0) = (-0,-0)`,
+  `polar(+0,-0) = (+0,-0)`); otherwise `(prod(rho, cos), prod(rho, sin))` with
+  `ULPGRAD_FMA64(rho, c, -0.0)`-style product rules, `rho` infinite giving `+-inf` with
+  the sign of `cos`/`sin` and `rho = +-0` signed zeros. Measured 2 / 2 ULP.
+
+**PR #2788 cases in binary64.** `tests/test_fp64_complex.cpp` repeats the float categories
+on double subnormals and pins them bit for bit from the golden file: `(u,u)/(u,u) =
+(1,+0)` with `u = 2^-1074`, `(4u,0)/(2,2) = (u,-u)`, the partial-underflow rows
+`(-2u, 0x1.8p-1060)/(2^-1000, 2^-1001)` and `(0x1.8p-1060, -2u)/(2^-1001, 2^-1000)` where
+`y*r` is a nonzero subnormal, the exact subnormal-product pair with `c = 0x1.8p-975`,
+`d = 0x1.8p-1023` and `a = 0x800fffffffffffff`, the axis-aligned triples with `u` and
+`2^1023`, self-division of `min_normal`, `0.75 * DBL_MAX` and `-DBL_MAX` within 4 eps, and
+the 5x5 range grid `{+-3e300, +-4e300, +-3e-300, +-4e-300, (1.5,-2.5)}` plus `2/z` within
+`8 eps * |q|` (the result magnitude, as in the test; the test scales by independent powers of
+two so the reference squares never overflow or underflow). Those points are rows of
+`complex_div.csv`.
+
+**Sample and measurements.** The six unary files (`complex_abs`, `complex_arg`,
+`complex_conj`, `complex_norm`, `complex_proj`, `complex_neg`) have 11,400 points each and
+`complex_polar` 14,264; the six binary files (`complex_add`, `complex_sub`, `complex_mul`,
+`complex_div`, `complex_eq`, `complex_ne`) have 21,596 points each, including the 10x10x10x10
+special matrix. Every file populates all eight buckets: unary files measure 11,349 points
+per component, `complex_polar` 14,199 (re) and 14,191 (im), binary files 13,899
+(`add`/`sub`), 12,974 / 12,997 (`mul`), 13,097 (`div`) and 21,596 exact comparisons for
+`eq`/`ne`; the 51 unary and 7,599 binary NaN points are compared bit for bit with zero
+mismatches. Worst inputs: `complex_abs` `(0xBE731CCE4A00A6A1, 0xBE771E153CCA0F4F)`,
+`complex_arg` `(0x3EDA9128023D2A5F, 0x3EC8086F41C5333F)`, `complex_polar` re
+`(0xBE18042A6B7226BC, 0x4000C29C7E1158DE)` and im
+`(0xC0776C4DA95FB46E, 0x4007D2F862B47092)`. The thirteen files total 212,240 golden points
+(841,433 with the rest of the line); the fp64 measurement has 61 records (40 -> 61).
+The bounds are measured, not proven; the layer uses `complex_sum_ieee` and
+`complex_div_ieee` (correctly rounded binary64 arithmetic on the host and device) and
+`complex_product_ieee` as `ULPGRAD_FMA64(a, b, -0.0)`: every primitive operation is correctly
+rounded once and `complex_scale_value` rounds once on the subnormal grid; the composed results
+are bounded by the measured table, not correctly rounded.
+The opt-in complex binary64 adapter for alpaka arrives in d3.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at

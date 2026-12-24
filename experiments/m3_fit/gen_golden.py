@@ -5238,6 +5238,651 @@ def complex_binary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
 
 
 # --------------------------------------------------------------------------- #
+# complex C1 on binary64: type, operators, abs/arg/conj/norm/proj/polar
+#
+# Same contract as the float32 C1 block, one word size up: 64-bit masks, exact
+# Fraction arithmetic rounded once to binary64, computed NaNs canonical positive,
+# and mpmath at 70 digits (400 for polar, whose angle reaches 2^1023).
+# --------------------------------------------------------------------------- #
+
+F64_SIGN = 0x8000000000000000
+COMPLEX64_DPS = 70
+COMPLEX64_TRIG_DPS = 400
+
+
+def _d_is_nan(bits):
+    bits = int(bits)
+    return ((bits & 0x7FF0000000000000) == 0x7FF0000000000000 and
+            (bits & 0x000FFFFFFFFFFFFF) != 0)
+
+
+def _d_is_inf(bits):
+    bits = int(bits)
+    return (bits & 0x7FFFFFFFFFFFFFFF) == F64_INF
+
+
+def _d_is_zero(bits):
+    return (int(bits) & 0x7FFFFFFFFFFFFFFF) == 0
+
+
+def _d_mag(bits):
+    return int(bits) & 0x7FFFFFFFFFFFFFFF
+
+
+def _d_sign(bits):
+    return F64_SIGN if (int(bits) & F64_SIGN) != 0 else 0
+
+
+def _d_neg(bits):
+    return int(bits) ^ F64_SIGN
+
+
+def _d_neg_result(bits):
+    bits = int(bits)
+    if _d_is_nan(bits):
+        return bits
+    return bits ^ F64_SIGN
+
+
+def _d_fraction(bits):
+    return Fraction(gr.bits_to_float64(int(bits)))
+
+
+def _d_scale_fraction(value, k):
+    if k >= 0:
+        return value * Fraction(1 << k)
+    return value / Fraction(1 << (-k))
+
+
+def _d_add_bits(a, b):
+    a = int(a)
+    b = int(b)
+    if _d_is_nan(a):
+        return a
+    if _d_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFFFFFFFFFF
+    bm = b & 0x7FFFFFFFFFFFFFFF
+    if am == F64_INF or bm == F64_INF:
+        if am == F64_INF and bm == F64_INF and ((a ^ b) & F64_SIGN) != 0:
+            return F64_QNAN
+        return a if am == F64_INF else b
+    if am == 0 and bm == 0:
+        return (a & b) & F64_SIGN
+    if am == 0:
+        return b
+    if bm == 0:
+        return a
+    value = _d_fraction(a) + _d_fraction(b)
+    if value == 0:
+        return 0
+    return _f64_bits_from_fraction(value)
+
+
+def _d_mul_bits(a, b, k=0):
+    a = int(a)
+    b = int(b)
+    if _d_is_nan(a):
+        return a
+    if _d_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFFFFFFFFFF
+    bm = b & 0x7FFFFFFFFFFFFFFF
+    sign = (a ^ b) & F64_SIGN
+    if am == F64_INF or bm == F64_INF:
+        if am == 0 or bm == 0:
+            return F64_QNAN
+        return sign | F64_INF
+    if am == 0 or bm == 0:
+        return sign
+    return _f64_bits_from_fraction(_d_scale_fraction(_d_fraction(a) * _d_fraction(b), k))
+
+
+def _d_div_bits(a, b, k=0):
+    a = int(a)
+    b = int(b)
+    if _d_is_nan(a):
+        return a
+    if _d_is_nan(b):
+        return b
+    am = a & 0x7FFFFFFFFFFFFFFF
+    bm = b & 0x7FFFFFFFFFFFFFFF
+    if am == 0 and bm == 0:
+        return F64_QNAN
+    if am == F64_INF and bm == F64_INF:
+        return F64_QNAN
+    sign = (a ^ b) & F64_SIGN
+    if am == 0:
+        return sign
+    if bm == 0:
+        return sign | F64_INF
+    if am == F64_INF:
+        return sign | F64_INF
+    if bm == F64_INF:
+        return sign
+    return _f64_bits_from_fraction(_d_scale_fraction(_d_fraction(a) / _d_fraction(b), k))
+
+
+def _d_scale_value_bits(x, k):
+    x = int(x)
+    magic = x & 0x7FFFFFFFFFFFFFFF
+    if magic == 0 or magic >= F64_INF:
+        return x
+    return _f64_bits_from_fraction(_d_scale_fraction(_d_fraction(x), k))
+
+
+def _d_first_nan(values):
+    for value in values:
+        if _d_is_nan(value):
+            return value
+    return None
+
+
+def _d_mul_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    nan = _d_first_nan((ar, ai, br, bi))
+    if nan is not None:
+        return [nan, nan]
+    p1 = _d_mul_bits(ar, br)
+    p2 = _d_mul_bits(_d_neg(ai), bi)
+    real = _d_add_bits(p1, p2)
+    p3 = _d_mul_bits(ar, bi)
+    p4 = _d_mul_bits(ai, br)
+    imag = _d_add_bits(p3, p4)
+    return [real, imag]
+
+
+def _d_div_smith_bits(ar, ai, br, bi):
+    """The header's IEEE Smith formula with power-of-two prescaling, on binary64 bits."""
+    a, b, c, d = ar, ai, br, bi
+    scale_exp = 0
+
+    def max_mag(x, y):
+        return max(_d_mag(x), _d_mag(y))
+
+    if max_mag(a, b) >= 0x7FDFFFFFFFFFFFFF:
+        a = _d_scale_value_bits(a, -1)
+        b = _d_scale_value_bits(b, -1)
+        scale_exp += 1
+    if max_mag(c, d) >= 0x7FDFFFFFFFFFFFFF:
+        c = _d_scale_value_bits(c, -1)
+        d = _d_scale_value_bits(d, -1)
+        scale_exp -= 1
+    if max_mag(a, b) <= 0x0360000000000000:
+        a = _d_scale_value_bits(a, 105)
+        b = _d_scale_value_bits(b, 105)
+        scale_exp -= 105
+    if max_mag(c, d) <= 0x0360000000000000:
+        c = _d_scale_value_bits(c, 105)
+        d = _d_scale_value_bits(d, 105)
+        scale_exp += 105
+    if max_mag(c, d) < 0x3FF0000000000000 and max_mag(a, b) < 0x794FFFFFFFFFFFFF:
+        a = _d_scale_value_bits(a, 105)
+        b = _d_scale_value_bits(b, 105)
+        c = _d_scale_value_bits(c, 105)
+        d = _d_scale_value_bits(d, 105)
+    branch_c = _d_mag(d) <= _d_mag(c)
+    big, small = (c, d) if branch_c else (d, c)
+    r = _d_div_bits(small, big)
+    den = _d_add_bits(big, _d_mul_bits(small, r))
+
+    def part(x, y):
+        if not _d_is_zero(r):
+            yr = _d_mul_bits(y, r)
+            if not _d_is_zero(yr):
+                return _d_div_bits(_d_add_bits(x, yr), den)
+            return _d_add_bits(_d_div_bits(x, den),
+                               _d_mul_bits(_d_div_bits(y, den), r))
+        t = _d_mul_bits(small, _d_div_bits(y, big))
+        return _d_div_bits(_d_add_bits(x, t), den)
+
+    if branch_c:
+        real = part(a, b)
+        imag = part(b, _d_neg(a))
+    else:
+        real = part(b, a)
+        imag = _d_neg_result(part(a, _d_neg(b)))
+    return [_d_scale_value_bits(real, scale_exp), _d_scale_value_bits(imag, scale_exp)]
+
+
+def _d_div_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    nan = _d_first_nan((ar, ai, br, bi))
+    if nan is not None:
+        return [nan, nan]
+    if _d_is_zero(br) and _d_is_zero(bi):
+        return [F64_QNAN, F64_QNAN]
+    if _d_is_zero(bi):
+        return [_d_div_bits(ar, br), _d_div_bits(ai, br)]
+    if _d_is_zero(br):
+        return [_d_div_bits(ai, bi), _d_neg_result(_d_div_bits(ar, bi))]
+    return _d_div_smith_bits(ar, ai, br, bi)
+
+
+def _d_add_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [_d_add_bits(ar, br), _d_add_bits(ai, bi)]
+
+
+def _d_sub_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [_d_add_bits(ar, _d_neg(br)), _d_add_bits(ai, _d_neg(bi))]
+
+
+def _d_neg_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [_d_neg(re), _d_neg(im)]
+
+
+def _d_conj_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [re, _d_neg(im)]
+
+
+def _d_proj_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _d_is_inf(re) or _d_is_inf(im):
+        return [F64_INF, im & F64_SIGN]
+    return [re, im]
+
+
+def _d_norm_reference(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    return [_d_add_bits(_d_mul_bits(re, re), _d_mul_bits(im, im))]
+
+
+def _d_component_eq(a, b):
+    a = int(a)
+    b = int(b)
+    if _d_is_nan(a) or _d_is_nan(b):
+        return 0
+    if _d_is_zero(a) and _d_is_zero(b):
+        return 1
+    return 1 if a == b else 0
+
+
+def _d_eq_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [1 if (_d_component_eq(ar, br) and _d_component_eq(ai, bi)) else 0]
+
+
+def _d_ne_reference(bits_list, rounding):
+    ar, ai, br, bi = [int(v) for v in bits_list]
+    return [0 if (_d_component_eq(ar, br) and _d_component_eq(ai, bi)) else 1]
+
+
+def _d_abs_special_bits(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _d_is_inf(re) or _d_is_inf(im):
+        return [F64_INF]
+    if _d_is_nan(re):
+        return [re]
+    if _d_is_nan(im):
+        return [im]
+    return None
+
+
+def _d_arg_special_bits(bits_list, rounding):
+    re, im = [int(v) for v in bits_list]
+    if _d_is_nan(re):
+        return [re]
+    if _d_is_nan(im):
+        return [im]
+    return None
+
+
+def _d_polar_bits(bits_list, rounding):
+    rb, tb = [int(v) for v in bits_list]
+    if _d_is_nan(rb):
+        return [rb, rb]
+    if _d_is_nan(tb):
+        return [tb, tb]
+    if _d_is_inf(tb):
+        return [F64_QNAN, F64_QNAN]
+    if _d_is_zero(tb):
+        return [_d_mul_bits(rb, 0x3FF0000000000000), _d_mul_bits(rb, tb)]
+    theta = mpmath.mpf(gr.bits_to_float64(tb))
+    c = mpmath.cos(theta)
+    s = mpmath.sin(theta)
+    if _d_is_inf(rb):
+        rsign = _d_sign(rb)
+        return [F64_INF | (rsign ^ (F64_SIGN if c < 0 else 0)),
+                F64_INF | (rsign ^ (F64_SIGN if s < 0 else 0))]
+    if _d_is_zero(rb):
+        rsign = _d_sign(rb)
+        return [rsign ^ (F64_SIGN if c < 0 else 0),
+                rsign ^ (F64_SIGN if s < 0 else 0)]
+    rho = mpmath.mpf(gr.bits_to_float64(rb))
+    return [gr.round_to_f64_bits(rho * c), gr.round_to_f64_bits(rho * s)]
+
+
+def ref_arg64(re, im):
+    """arg(re + i im) = atan2(im, re) on binary64 with the signed-zero and infinity table."""
+    return ref_atan2_64(im, re)
+
+
+def ref_hypot64(re, im):
+    """sqrt(re^2 + im^2) at 70 digits, direct RNE to binary64; a pair of zeros is +0."""
+    if re == 0.0 and im == 0.0:
+        return 0.0
+    re_value = mpmath.mpf(re)
+    im_value = mpmath.mpf(im)
+    return mpmath.sqrt(re_value * re_value + im_value * im_value)
+
+
+def _field_bits64(rng, count, lo_field, hi_field):
+    fields = rng.integers(lo_field, hi_field + 1, size=count, dtype=np.uint64)
+    fractions = rng.integers(0, 1 << 52, size=count, dtype=np.uint64)
+    signs = rng.integers(0, 2, size=count, dtype=np.uint64) << np.uint64(63)
+    return ((fields << np.uint64(52)) | fractions | signs).astype(np.uint64)
+
+
+def _complex_radius_direction64(rng, count, exp_lo, exp_hi):
+    angles = rng.uniform(-math.pi, math.pi, count)
+    radii = np.exp(rng.uniform(np.log(2.0 ** exp_lo), np.log(2.0 ** exp_hi), count))
+    return np.stack([(radii * np.cos(angles)).astype(np.float64).view(np.uint64),
+                     (radii * np.sin(angles)).astype(np.float64).view(np.uint64)], axis=1)
+
+
+def complex64_unary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two-column sample (re, im): every bucket, axes, subnormals, borders, specials."""
+    rng = np.random.default_rng(seed)
+    uniform = _complex_radius_direction64(rng, uniform_dense, -30, 30)
+    wide = _complex_radius_direction64(rng, uniform_wide, -1074, 1023)
+
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        for orient in range(2):
+            if bucket == 0:
+                xf = _field_bits64(rng, per_bucket, 0, 1022)
+                yf = _field_bits64(rng, per_bucket, 0, 1022)
+            elif bucket == 7:
+                xf = _field_bits64(rng, per_bucket, 1029, 2046)
+                yf = _field_bits64(rng, per_bucket, 0, 2046)
+            else:
+                top = 1022 + bucket
+                xf = _field_bits64(rng, per_bucket, top, top)
+                yf = _field_bits64(rng, per_bucket, 0, top)
+            chunks.append(np.stack([xf, yf] if orient == 0 else [yf, xf], axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint64)
+
+    axes_rows = []
+    for exponent in range(-1074, 1024, 16):
+        bits = int(np.float64(math.ldexp(1.0, exponent)).view(np.uint64))
+        for sign in (0, F64_SIGN):
+            value = bits | sign
+            axes_rows.append((value, 0))
+            axes_rows.append((0, value))
+            axes_rows.append((value, value))
+            axes_rows.append((value, value ^ F64_SIGN))
+    axes = np.array(axes_rows, dtype=np.uint64)
+
+    count = subnormal_points
+    sub_a = subnormal_bits64(count, seed ^ 0x51ED270B)
+    sub_b = subnormal_bits64(count, seed ^ 0x7A5B3C1D)
+    normal = _field_bits64(rng, count, 1, 2046)
+    subnormal = np.concatenate([
+        np.stack([sub_a, normal], axis=1),
+        np.stack([normal, sub_a], axis=1),
+        np.stack([sub_a, sub_b], axis=1),
+        np.stack([sub_a, sub_a], axis=1),
+    ], axis=0).astype(np.uint64)
+
+    edge = np.array([
+        0x0000000000000000, 0x8000000000000000, 0x7FF0000000000000, 0xFFF0000000000000,
+        0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x0000000000000001, 0x8000000000000001,
+        0x0010000000000000, 0x8010000000000000, 0x3FF0000000000000, 0xBFF0000000000000,
+        0x3FE0000000000000, 0xBFE0000000000000, 0x4000000000000000, 0xC000000000000000,
+        0x4008000000000000, 0xC008000000000000,
+    ], dtype=np.uint64)
+    borders = np.stack([np.repeat(edge, edge.size), np.tile(edge, edge.size)],
+                       axis=1).astype(np.uint64)
+
+    special = special_bits64()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint64)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('axes', axes),
+        ('subnormal', subnormal),
+        ('borders', borders),
+        ('specials', special_pairs),
+    ]
+
+
+def complex64_polar_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Two-column sample (rho, theta): angles across the range, axes, subnormals, specials."""
+    rng = np.random.default_rng(seed)
+    rho_u = np.exp(rng.uniform(np.log(2.0 ** -30), np.log(2.0 ** 30), uniform_dense))
+    rsign_u = rng.choice(np.array([-1.0, 1.0], dtype=np.float64), uniform_dense)
+    theta_u = rng.uniform(-math.pi, math.pi, uniform_dense)
+    uniform = np.stack([(rho_u * rsign_u).astype(np.float64).view(np.uint64),
+                        theta_u.astype(np.float64).view(np.uint64)],
+                       axis=1).astype(np.uint64)
+
+    rho_w = np.exp(rng.uniform(np.log(2.0 ** -1074), np.log(2.0 ** 1023), uniform_wide))
+    rsign_w = rng.choice(np.array([-1.0, 1.0], dtype=np.float64), uniform_wide)
+    theta_mag = np.exp(rng.uniform(np.log(2.0 ** -60), np.log(2.0 ** 1023), uniform_wide))
+    tsign_w = rng.choice(np.array([-1.0, 1.0], dtype=np.float64), uniform_wide)
+    wide = np.stack([(rho_w * rsign_w).astype(np.float64).view(np.uint64),
+                     (theta_mag * tsign_w).astype(np.float64).view(np.uint64)],
+                    axis=1).astype(np.uint64)
+
+    chunks = []
+    per_bucket = 120
+    for bucket in range(8):
+        for orient in range(2):
+            if bucket == 0:
+                tf = _field_bits64(rng, per_bucket, 0, 1022)
+                rf = _field_bits64(rng, per_bucket, 0, 1022)
+            elif bucket == 7:
+                tf = _field_bits64(rng, per_bucket, 1029, 2046)
+                rf = _field_bits64(rng, per_bucket, 0, 2046)
+            else:
+                top = 1022 + bucket
+                tf = _field_bits64(rng, per_bucket, top, top)
+                rf = _field_bits64(rng, per_bucket, 0, top)
+            chunks.append(np.stack([rf, tf] if orient == 0 else [tf, rf], axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint64)
+
+    angles = [0.0, -0.0, math.pi / 2, -math.pi / 2, math.pi, -math.pi, 3 * math.pi / 2,
+              2 * math.pi, 1.0, -1.0, 0.5, -0.5]
+    theta_bits = [gr.float64_to_bits(float(a)) for a in angles]
+    for k in range(-1074, 1024, 16):
+        value = int(np.float64(math.ldexp(1.0, k)).view(np.uint64))
+        theta_bits.append(value)
+        theta_bits.append(value | F64_SIGN)
+    for n in range(-4, 5):
+        base = gr.float64_to_bits(n * math.pi / 2)
+        for delta in (-2, -1, 0, 1, 2):
+            point = base + delta
+            if 0 <= point <= 0xFFFFFFFFFFFFFFFF and (point & 0x7FFFFFFFFFFFFFFF) <= F64_MAX:
+                theta_bits.append(point)
+                theta_bits.append(point | F64_SIGN)
+    theta_list = dedupe64(theta_bits)
+    rho_patterns = np.array([
+        0x0000000000000000, 0x8000000000000000, 0x3FF0000000000000, 0xBFF0000000000000,
+        0x4000000000000000, 0x0000000000000001, 0x8000000000000001, 0x0010000000000000,
+        0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000,
+    ], dtype=np.uint64)
+    angle_grid = np.array([[int(r), int(t)] for r in rho_patterns for t in theta_list],
+                          dtype=np.uint64)
+
+    count = subnormal_points
+    sub_a = subnormal_bits64(count, seed ^ 0x51ED270B)
+    normal = _field_bits64(rng, count, 1, 2046)
+    zero = np.zeros(count, dtype=np.uint64)
+    subnormal = np.concatenate([
+        np.stack([sub_a, normal], axis=1),
+        np.stack([normal, sub_a], axis=1),
+        np.stack([sub_a, sub_a], axis=1),
+        np.stack([zero, sub_a], axis=1),
+        np.stack([sub_a, zero], axis=1),
+    ], axis=0).astype(np.uint64)
+
+    special = special_bits64()
+    special_pairs = np.stack([np.repeat(special, special.size),
+                              np.tile(special, special.size)], axis=1).astype(np.uint64)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('bands', bands),
+        ('angles', angle_grid),
+        ('subnormal', subnormal),
+        ('specials', special_pairs),
+    ]
+
+
+def _d_bits(value):
+    return gr.float64_to_bits(float(value))
+
+
+def complex_pr_cases64():
+    """The PR #2788 cases in binary64, as rows of (a.re, a.im, b.re, b.im)."""
+    u = 0x0000000000000001
+    one = 0x3FF0000000000000
+    zero = 0
+    big = 0x7FE0000000000000  # 2^1023
+    max_neg = F64_MAX | F64_SIGN
+    max_value = gr.bits_to_float64(F64_MAX)
+    three_quarter = _d_bits(0.75 * max_value)
+    half = _d_bits(0.5 * max_value)
+    mn = 0x0010000000000000
+    mn_neg = 0x8010000000000000
+    y = gr.float64_to_bits(float.fromhex('0x1.8p-1060'))
+    big_den = gr.float64_to_bits(float.fromhex('0x1p-1000'))
+    small_den = gr.float64_to_bits(float.fromhex('0x1p-1001'))
+    a_exact = 0x800FFFFFFFFFFFFF
+    b_exact = gr.float64_to_bits(float.fromhex('0x1.8p-976'))
+    c_exact = gr.float64_to_bits(float.fromhex('0x1.8p-975'))
+    d_exact = gr.float64_to_bits(float.fromhex('0x1.8p-1023'))
+    rows = [
+        (u, u, u, u),
+        (4 * u, 0, _d_bits(2.0), _d_bits(2.0)),
+        (0x8000000000000002, y, big_den, small_den),
+        (y, 0x8000000000000002, small_den, big_den),
+        (a_exact, b_exact, c_exact, d_exact),
+        (b_exact, a_exact, d_exact, c_exact),
+        (u, big, one, zero),
+        (big, u, one, zero),
+        (u, big, zero, one),
+        (mn, mn_neg, mn, mn_neg),
+        (three_quarter, three_quarter, three_quarter, three_quarter),
+        (max_neg, half, max_neg, half),
+    ]
+    values = [
+        (3e300, 4e300), (-4e300, 3e300), (3e-300, -4e-300), (4e-300, 3e-300), (1.5, -2.5),
+    ]
+    for ar, ai in values:
+        for br, bi in values:
+            rows.append((_d_bits(ar), _d_bits(ai), _d_bits(br), _d_bits(bi)))
+        rows.append((_d_bits(2.0), 0, _d_bits(ar), _d_bits(ai)))
+    return np.array(rows, dtype=np.uint64)
+
+
+def complex64_binary_sample(seed, uniform_dense, uniform_wide, subnormal_points):
+    """Four-column sample (a.re, a.im, b.re, b.im): every bucket, axes, PR cases, specials."""
+    rng = np.random.default_rng(seed)
+
+    def pair(count, exp_lo, exp_hi):
+        columns = []
+        for _ in range(2):
+            angle = rng.uniform(-math.pi, math.pi, count)
+            radius = np.exp(rng.uniform(np.log(2.0 ** exp_lo), np.log(2.0 ** exp_hi), count))
+            columns.append((radius * np.cos(angle)).astype(np.float64).view(np.uint64))
+            columns.append((radius * np.sin(angle)).astype(np.float64).view(np.uint64))
+        return np.stack(columns, axis=1).astype(np.uint64)
+
+    uniform = pair(uniform_dense, -30, 30)
+    wide = pair(uniform_wide, -1074, 1023)
+
+    count = 300
+    radius = np.exp(rng.uniform(np.log(2.0 ** -30), np.log(2.0 ** 30), count))
+    angle = rng.uniform(-math.pi, math.pi, count)
+    ar = (radius * np.cos(angle)).astype(np.float64).view(np.uint64)
+    ai = (radius * np.sin(angle)).astype(np.float64).view(np.uint64)
+    ai_pert = (ai.astype(np.int64) + rng.integers(-2, 3, count, dtype=np.int64)).astype(np.uint64)
+    ar_pert = (ar.astype(np.int64) + rng.integers(-2, 3, count, dtype=np.int64)).astype(np.uint64)
+    close = np.concatenate([
+        np.stack([ar, ai, ai, ar], axis=1),
+        np.stack([ar, ai, ai_pert, ar], axis=1),
+        np.stack([ar, ai, ar_pert, ai], axis=1),
+    ], axis=0).astype(np.uint64)
+
+    chunks = []
+    per_bucket = 80
+    for bucket in range(8):
+        for orient in range(4):
+            if bucket == 0:
+                cols = [_field_bits64(rng, per_bucket, 0, 1022) for _ in range(4)]
+            elif bucket == 7:
+                cols = [_field_bits64(rng, per_bucket, 0, 2046) for _ in range(4)]
+                cols[orient] = _field_bits64(rng, per_bucket, 1029, 2046)
+            else:
+                top = 1022 + bucket
+                cols = [_field_bits64(rng, per_bucket, 0, top) for _ in range(4)]
+                cols[orient] = _field_bits64(rng, per_bucket, top, top)
+            chunks.append(np.stack(cols, axis=1))
+    bands = np.concatenate(chunks, axis=0).astype(np.uint64)
+
+    sub_count = max(100, subnormal_points // 4)
+    sub = subnormal_bits64(sub_count, seed ^ 0x51ED270B)
+    sub2 = subnormal_bits64(sub_count, seed ^ 0x7A5B3C1D)
+    rows = []
+    for position in range(4):
+        cols = [_field_bits64(rng, sub_count, 1, 2046) for _ in range(4)]
+        cols[position] = sub
+        rows.append(np.stack(cols, axis=1))
+    rows.append(np.stack([sub, sub2, _field_bits64(rng, sub_count, 1, 2046),
+                          _field_bits64(rng, sub_count, 1, 2046)], axis=1))
+    rows.append(np.stack([sub, sub2, sub, sub2], axis=1))
+    subnormal = np.concatenate(rows, axis=0).astype(np.uint64)
+
+    small4 = np.array([0x0000000000000000, 0x3FF0000000000000, 0xBFF0000000000000,
+                       0x0010000000000000, 0x7FEFFFFFFFFFFFFF, 0x0000000000000001],
+                      dtype=np.uint64)
+    grid = np.array([(int(a), int(b), int(c), int(d)) for a in small4 for b in small4
+                     for c in small4 for d in small4], dtype=np.uint64)
+
+    edge = np.array([0x0000000000000000, 0x8000000000000000, 0x3FF0000000000000,
+                     0xBFF0000000000000, 0x7FF0000000000000, 0xFFF0000000000000,
+                     0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x0000000000000001,
+                     0x8000000000000001, 0x0010000000000000, 0x8010000000000000],
+                    dtype=np.uint64)
+    one = 0x3FF0000000000000
+    two = 0x4000000000000000
+    three = 0x4008000000000000
+    axis_rows = []
+    for value in edge:
+        axis_rows.append((one, two, int(value), 0))
+        axis_rows.append((one, two, 0, int(value)))
+        axis_rows.append((int(value), one, two, three))
+        axis_rows.append((one, int(value), two, three))
+    borders = np.concatenate([
+        np.array(axis_rows, dtype=np.uint64),
+        complex_pr_cases64(),
+    ], axis=0).astype(np.uint64)
+
+    special = special_bits64()
+    special_quad = np.array([(int(a), int(b), int(c), int(d))
+                             for a in special for b in special
+                             for c in special for d in special], dtype=np.uint64)
+    return [
+        ('uniform', uniform),
+        ('wide', wide),
+        ('close', close),
+        ('bands', bands),
+        ('subnormal', subnormal),
+        ('grid', grid),
+        ('borders', borders),
+        ('specials', special_quad),
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # complex C2-C4: exp, log family, roots, trigonometric, hyperbolic, pow
 #
 # Special rows are decided on the binary32 patterns (signed zeros, infinities,
@@ -6822,6 +7467,32 @@ FP64_FUNCTIONS = {
     'atanh': (ref_atanh64, atanh64_sample, 1, 1, F64_DPS),
     'erf': (ref_erf64, erf64_sample, 1, 1, F64_DPS),
     'pow': (ref_pow64, pow64_sample, 2, 1, F64_DPS, pow_special_bits64),
+    'complex_abs': (ref_hypot64, complex64_unary_sample, 2, 1, COMPLEX64_DPS,
+                    _d_abs_special_bits),
+    'complex_arg': (ref_arg64, complex64_unary_sample, 2, 1, COMPLEX64_DPS,
+                    _d_arg_special_bits),
+    'complex_conj': (_ref_unused, complex64_unary_sample, 2, 2, COMPLEX64_DPS,
+                     _d_conj_reference),
+    'complex_norm': (_ref_unused, complex64_unary_sample, 2, 1, COMPLEX64_DPS,
+                     _d_norm_reference),
+    'complex_proj': (_ref_unused, complex64_unary_sample, 2, 2, COMPLEX64_DPS,
+                     _d_proj_reference),
+    'complex_polar': (_ref_unused, complex64_polar_sample, 2, 2, COMPLEX64_TRIG_DPS,
+                      _d_polar_bits),
+    'complex_add': (_ref_unused, complex64_binary_sample, 4, 2, COMPLEX64_DPS,
+                    _d_add_reference),
+    'complex_sub': (_ref_unused, complex64_binary_sample, 4, 2, COMPLEX64_DPS,
+                    _d_sub_reference),
+    'complex_neg': (_ref_unused, complex64_unary_sample, 2, 2, COMPLEX64_DPS,
+                    _d_neg_reference),
+    'complex_mul': (_ref_unused, complex64_binary_sample, 4, 2, COMPLEX64_DPS,
+                    _d_mul_reference),
+    'complex_div': (_ref_unused, complex64_binary_sample, 4, 2, COMPLEX64_DPS,
+                    _d_div_reference),
+    'complex_eq': (_ref_unused, complex64_binary_sample, 4, 1, COMPLEX64_DPS,
+                   _d_eq_reference),
+    'complex_ne': (_ref_unused, complex64_binary_sample, 4, 1, COMPLEX64_DPS,
+                   _d_ne_reference),
 }
 
 # Exact-arithmetic references replace the mpmath sentence without changing any
@@ -6961,6 +7632,35 @@ EXACT_REFERENCE_NOTES64 = {
             'round-to-nearest-even to binary64',
     'remainder': 'exact fractions.Fraction arithmetic from the binary64 inputs, nearest-even '
                  'integer quotient, direct round-to-nearest-even to binary64',
+    'complex_abs': 'mpmath at 70 decimal digits sqrt(re^2 + im^2), direct round-to-nearest-even '
+                   'to binary64; an infinite component wins over NaN, NaN payload re then im',
+    'complex_arg': 'mpmath at 70 decimal digits atan2(im, re), direct round-to-nearest-even to '
+                   'binary64; NaN payload re then im, signed zeros kept',
+    'complex_conj': 'bit-level reference on the binary64 patterns: imaginary sign bit flipped, '
+                    'payload and subnormals preserved',
+    'complex_norm': 'binary64 IEEE multiply and add on the exact Fractions (direct '
+                    'round-to-nearest-even per operation) for re*re + im*im; NaN payload re then im',
+    'complex_proj': 'bit-level std::proj reference on the binary64 patterns: infinite component -> '
+                    '(+inf, copysign(+0, im)), otherwise the input patterns unchanged',
+    'complex_polar': 'mpmath at 400 decimal digits cos/sin of theta and direct '
+                     'round-to-nearest-even of rho*cos and rho*sin to binary64; NaN payload rho '
+                     'then theta, signed zeros kept',
+    'complex_add': 'binary64 IEEE add per component on the exact Fractions (direct '
+                   'round-to-nearest-even); NaN payload per component, first operand first',
+    'complex_sub': 'binary64 IEEE subtract per component on the exact Fractions (direct '
+                   'round-to-nearest-even); NaN payload per component, first operand first',
+    'complex_neg': 'bit-level reference on the binary64 patterns: both sign bits flipped, payload '
+                   'and subnormals preserved',
+    'complex_mul': 'binary64 IEEE multiply then add on the exact Fractions (direct '
+                   'round-to-nearest-even per operation), negated operand before the product; any '
+                   'NaN poisons both components with the first payload',
+    'complex_div': 'binary64 IEEE Smith formula on the exact Fractions (direct '
+                   'round-to-nearest-even per operation), power-of-two prescaling, computed NaNs '
+                   'positive canonical; NaN poisons both components with the first payload, '
+                   'non-finite operands through the same IEEE formula',
+    'complex_eq': 'exact bit-level IEEE equality per component on the binary64 patterns: NaN is '
+                  'false, both signed zeros are equal, otherwise equal bits',
+    'complex_ne': 'exact bit-level IEEE inequality: negation of the per-component equality',
 }
 
 

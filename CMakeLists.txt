@@ -224,6 +224,7 @@ if(ULPGRAD_BUILD_TESTS)
     ulpgrad_add_test(test_fp64_hyperbolic tests/test_fp64_hyperbolic.cpp)
     ulpgrad_add_test(test_fp64_erf tests/test_fp64_erf.cpp)
     ulpgrad_add_test(test_fp64_pow tests/test_fp64_pow.cpp)
+    ulpgrad_add_test(test_fp64_complex tests/test_fp64_complex.cpp)
     ulpgrad_add_test(test_fp64_table_freshness tests/test_fp64_table_freshness.cpp)
 
     # Release hygiene: the version in VERSION, in what project() reads, in the

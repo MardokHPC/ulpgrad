@@ -37,7 +37,8 @@
 // Complex convention: a complex argument is two consecutive columns (re, im); two
 // complex operands are four columns (a.re, a.im, b.re, b.im); polar takes two
 // columns (rho, theta); a complex result is two columns (re, im); a real result is
-// one; a bool is one. Everything is binary32 except bool.
+// one; a bool is one. Every binary result is binary32 in data/reference and
+// binary64 in data/reference64; bool and int64 are typed in both.
 //
 // Both the host tools (tools/measure_bounds.cpp, the unit tests) and the device
 // suites (tests/device/*.cu) include this header: two parsers of one schema

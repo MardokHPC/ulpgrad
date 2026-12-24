@@ -111,9 +111,9 @@ constexpr GoldenShape kCommittedFiles[] = {
 static_assert(sizeof kCommittedFiles / sizeof kCommittedFiles[0] == 80,
               "every committed golden file has a shape entry");
 
-// Every committed fp64 golden file: 39 functions, schema 4 with 16 hex digits
+// Every committed fp64 golden file: 52 functions, schema 4 with 16 hex digits
 // per field, including the three bool predicates, the two int64 rounding
-// functions and the two-output sincos.
+// functions, the two-output sincos and the thirteen complex files.
 constexpr GoldenShape kCommittedFp64Files[] = {
     {"abs", 1, 1}, {"acos", 1, 1}, {"acosh", 1, 1}, {"asin", 1, 1}, {"asinh", 1, 1},
     {"atan", 1, 1}, {"atan2", 2, 1}, {"atanh", 1, 1}, {"cbrt", 1, 1}, {"ceil", 1, 1},
@@ -128,9 +128,22 @@ constexpr GoldenShape kCommittedFp64Files[] = {
     {"max", 2, 1}, {"min", 2, 1}, {"pow", 2, 1}, {"remainder", 2, 1}, {"round", 1, 1},
     {"rsqrt", 1, 1}, {"sin", 1, 1}, {"sincos", 1, 2}, {"sinh", 1, 1}, {"sqrt", 1, 1},
     {"tan", 1, 1}, {"tanh", 1, 1}, {"trunc", 1, 1},
+    {"complex_abs", 2, 1},
+    {"complex_arg", 2, 1},
+    {"complex_conj", 2, 2},
+    {"complex_norm", 2, 1},
+    {"complex_proj", 2, 2},
+    {"complex_polar", 2, 2},
+    {"complex_add", 4, 2},
+    {"complex_sub", 4, 2},
+    {"complex_neg", 2, 2},
+    {"complex_mul", 4, 2},
+    {"complex_div", 4, 2},
+    {"complex_eq", 4, 1, ulpgrad_reference::OutputType::kBool},
+    {"complex_ne", 4, 1, ulpgrad_reference::OutputType::kBool},
 };
 
-static_assert(sizeof kCommittedFp64Files / sizeof kCommittedFp64Files[0] == 39,
+static_assert(sizeof kCommittedFp64Files / sizeof kCommittedFp64Files[0] == 52,
               "every committed fp64 golden file has a shape entry");
 
 std::string golden_path(const char* name) {
@@ -257,7 +270,7 @@ TEST(ReferenceCsv, EveryCommittedFp64GoldenFileParses) {
     }
 }
 
-TEST(ReferenceCsv, TheThirtyNineFp64FilesHold629193Points) {
+TEST(ReferenceCsv, TheFiftyTwoFp64FilesHold841433Points) {
     long long total = 0;
     for (const GoldenShape& shape : kCommittedFp64Files) {
         ulpgrad_reference::File64 file;
@@ -265,7 +278,7 @@ TEST(ReferenceCsv, TheThirtyNineFp64FilesHold629193Points) {
         ASSERT_TRUE(ulpgrad_reference::read64(golden64_path(shape.name), &file, &error)) << error;
         total += static_cast<long long>(file.rows());
     }
-    EXPECT_EQ(total, 629193);
+    EXPECT_EQ(total, 841433);
 }
 
 // ----------------------------------------------------------------------------- //
