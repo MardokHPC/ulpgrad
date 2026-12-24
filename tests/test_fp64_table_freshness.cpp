@@ -30,6 +30,7 @@ struct UlpFunction {
     const ulpgrad::fp64::ErrorBound* bounds;
     int count;
     int max_ulp;
+    int output = 0;
 };
 
 constexpr UlpFunction kUlpFunctions[] = {
@@ -99,6 +100,46 @@ constexpr UlpFunction kUlpFunctions[] = {
      ulpgrad::fp64::erf_max_ulp},
     {"pow", ulpgrad::fp64::pow_error_bounds, ulpgrad::fp64::pow_error_bounds_count,
      ulpgrad::fp64::pow_max_ulp},
+    {"complex_abs", ulpgrad::fp64::complex_abs_error_bounds,
+     ulpgrad::fp64::complex_abs_error_bounds_count, ulpgrad::fp64::complex_abs_max_ulp},
+    {"complex_arg", ulpgrad::fp64::complex_arg_error_bounds,
+     ulpgrad::fp64::complex_arg_error_bounds_count, ulpgrad::fp64::complex_arg_max_ulp},
+    {"complex_conj", ulpgrad::fp64::complex_conj_re_error_bounds,
+     ulpgrad::fp64::complex_conj_re_error_bounds_count, ulpgrad::fp64::complex_conj_re_max_ulp, 0},
+    {"complex_conj", ulpgrad::fp64::complex_conj_im_error_bounds,
+     ulpgrad::fp64::complex_conj_im_error_bounds_count, ulpgrad::fp64::complex_conj_im_max_ulp, 1},
+    {"complex_norm", ulpgrad::fp64::complex_norm_error_bounds,
+     ulpgrad::fp64::complex_norm_error_bounds_count, ulpgrad::fp64::complex_norm_max_ulp},
+    {"complex_proj", ulpgrad::fp64::complex_proj_re_error_bounds,
+     ulpgrad::fp64::complex_proj_re_error_bounds_count, ulpgrad::fp64::complex_proj_re_max_ulp, 0},
+    {"complex_proj", ulpgrad::fp64::complex_proj_im_error_bounds,
+     ulpgrad::fp64::complex_proj_im_error_bounds_count, ulpgrad::fp64::complex_proj_im_max_ulp, 1},
+    {"complex_polar", ulpgrad::fp64::complex_polar_re_error_bounds,
+     ulpgrad::fp64::complex_polar_re_error_bounds_count, ulpgrad::fp64::complex_polar_re_max_ulp,
+     0},
+    {"complex_polar", ulpgrad::fp64::complex_polar_im_error_bounds,
+     ulpgrad::fp64::complex_polar_im_error_bounds_count, ulpgrad::fp64::complex_polar_im_max_ulp,
+     1},
+    {"complex_add", ulpgrad::fp64::complex_add_re_error_bounds,
+     ulpgrad::fp64::complex_add_re_error_bounds_count, ulpgrad::fp64::complex_add_re_max_ulp, 0},
+    {"complex_add", ulpgrad::fp64::complex_add_im_error_bounds,
+     ulpgrad::fp64::complex_add_im_error_bounds_count, ulpgrad::fp64::complex_add_im_max_ulp, 1},
+    {"complex_sub", ulpgrad::fp64::complex_sub_re_error_bounds,
+     ulpgrad::fp64::complex_sub_re_error_bounds_count, ulpgrad::fp64::complex_sub_re_max_ulp, 0},
+    {"complex_sub", ulpgrad::fp64::complex_sub_im_error_bounds,
+     ulpgrad::fp64::complex_sub_im_error_bounds_count, ulpgrad::fp64::complex_sub_im_max_ulp, 1},
+    {"complex_neg", ulpgrad::fp64::complex_neg_re_error_bounds,
+     ulpgrad::fp64::complex_neg_re_error_bounds_count, ulpgrad::fp64::complex_neg_re_max_ulp, 0},
+    {"complex_neg", ulpgrad::fp64::complex_neg_im_error_bounds,
+     ulpgrad::fp64::complex_neg_im_error_bounds_count, ulpgrad::fp64::complex_neg_im_max_ulp, 1},
+    {"complex_mul", ulpgrad::fp64::complex_mul_re_error_bounds,
+     ulpgrad::fp64::complex_mul_re_error_bounds_count, ulpgrad::fp64::complex_mul_re_max_ulp, 0},
+    {"complex_mul", ulpgrad::fp64::complex_mul_im_error_bounds,
+     ulpgrad::fp64::complex_mul_im_error_bounds_count, ulpgrad::fp64::complex_mul_im_max_ulp, 1},
+    {"complex_div", ulpgrad::fp64::complex_div_re_error_bounds,
+     ulpgrad::fp64::complex_div_re_error_bounds_count, ulpgrad::fp64::complex_div_re_max_ulp, 0},
+    {"complex_div", ulpgrad::fp64::complex_div_im_error_bounds,
+     ulpgrad::fp64::complex_div_im_error_bounds_count, ulpgrad::fp64::complex_div_im_max_ulp, 1},
 };
 
 struct ExactFunction {
@@ -119,6 +160,10 @@ constexpr ExactFunction kExactFunctions[] = {
      ulpgrad::fp64::lround_max_mismatches},
     {"llround", ulpgrad::fp64::llround_exact_bounds, ulpgrad::fp64::llround_exact_bounds_count,
      ulpgrad::fp64::llround_max_mismatches},
+    {"complex_eq", ulpgrad::fp64::complex_eq_exact_bounds,
+     ulpgrad::fp64::complex_eq_exact_bounds_count, ulpgrad::fp64::complex_eq_max_mismatches},
+    {"complex_ne", ulpgrad::fp64::complex_ne_exact_bounds,
+     ulpgrad::fp64::complex_ne_exact_bounds_count, ulpgrad::fp64::complex_ne_max_mismatches},
 };
 
 void expect_matches(const ParsedFunction& parsed, const ulpgrad::fp64::ErrorBound* bounds, int count,
@@ -190,11 +235,11 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
     std::string error;
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
-    EXPECT_EQ(functions.size(), 40u);
+    EXPECT_EQ(functions.size(), 61u);
     for (const UlpFunction& function : kUlpFunctions) {
-        const ParsedFunction* parsed = find(functions, function.name);
+        const ParsedFunction* parsed = find(functions, function.name, function.output);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
-                                   << " entry";
+                                   << " output " << function.output;
         EXPECT_EQ(parsed->output_type, "binary64") << function.name;
         EXPECT_EQ(parsed->buckets.size(), 8u) << function.name << " has no bucket table";
     }
@@ -210,10 +255,11 @@ TEST(Fp64TableFreshness, MeasuredJsonNamesEveryShippedFp64Function) {
         const ParsedFunction* parsed = find(functions, function.name);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
                                    << " entry";
-        const bool predicate = std::string(function.name) == "isnan" ||
-                               std::string(function.name) == "isinf" ||
-                               std::string(function.name) == "isfinite";
-        EXPECT_EQ(parsed->output_type, predicate ? "bool" : "int64") << function.name;
+        const std::string exact_name = function.name;
+        const bool boolean_output = exact_name == "isnan" || exact_name == "isinf" ||
+                                    exact_name == "isfinite" || exact_name == "complex_eq" ||
+                                    exact_name == "complex_ne";
+        EXPECT_EQ(parsed->output_type, boolean_output ? "bool" : "int64") << function.name;
         EXPECT_EQ(parsed->buckets.size(), 8u) << function.name << " has no bucket table";
     }
 }
@@ -223,10 +269,11 @@ TEST(Fp64TableFreshness, EveryUlpBoundMatchesTheMeasuredJson) {
     const std::vector<ParsedFunction> functions = load_merged(&error);
     ASSERT_TRUE(error.empty()) << error;
     for (const UlpFunction& function : kUlpFunctions) {
-        const ParsedFunction* parsed = find(functions, function.name);
+        const ParsedFunction* parsed = find(functions, function.name, function.output);
         ASSERT_NE(parsed, nullptr) << "data/error-bounds-fp64.json has no " << function.name
-                                   << " entry";
-        SCOPED_TRACE(std::string("fp64 ") + function.name);
+                                   << " output " << function.output;
+        SCOPED_TRACE(std::string("fp64 ") + function.name + " output " +
+                     std::to_string(function.output));
         expect_matches(*parsed, function.bounds, function.count, function.max_ulp);
     }
     const ParsedFunction* sincos_first = find(functions, "sincos", 0);
@@ -295,7 +342,8 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
                              "hypot.h", "inverse_hyperbolic.h", "minmax.h", "pow.h", "predicates.h",
                              "remainder.h", "roots.h", "rounding.h", "rsqrt.h", "sigmoid.h",
                              "sign.h", "silu.h", "tanh.h", "trig.h", "inverse_trig.h",
-                             "detail/pow_coefficients.h"};
+                             "detail/pow_coefficients.h", "complex.h", "detail/complex_ops.h",
+                             "detail/complex_math.h"};
     for (const char* header : headers) {
         std::ifstream stream(source + "/include/ulpgrad/" + header);
         ASSERT_TRUE(stream.good()) << "cannot open include/ulpgrad/" << header;
@@ -303,6 +351,34 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
         while (std::getline(stream, line)) {
             EXPECT_EQ(line.find("fp64"), std::string::npos)
                 << "include/ulpgrad/" << header << " mentions fp64: " << line;
+        }
+    }
+}
+
+TEST(Fp64TableFreshness, ComplexFp64HeadersIncludeOnlyFp64AndStandard) {
+    // The binary64 complex layer sits on config.h, the fp64 headers and cstdint
+    // only: no float32 header and no <complex> reaches the opt-in line.
+    const std::string source = ULPGRAD_SOURCE_DIR;
+    const char* headers[] = {"include/ulpgrad/fp64/complex.h",
+                             "include/ulpgrad/fp64/detail/complex_ops.h"};
+    for (const char* header : headers) {
+        std::ifstream stream(source + "/" + header);
+        ASSERT_TRUE(stream.good()) << "cannot open " << header;
+        std::string line;
+        while (std::getline(stream, line)) {
+            const std::size_t include_at = line.find("#include");
+            if (include_at == std::string::npos) {
+                continue;
+            }
+            const std::size_t open = line.find('<', include_at);
+            const std::size_t close = line.find('>', open == std::string::npos ? include_at : open);
+            ASSERT_NE(open, std::string::npos) << header << ": " << line;
+            ASSERT_NE(close, std::string::npos) << header << ": " << line;
+            const std::string target = line.substr(open + 1, close - open - 1);
+            const bool allowed = target == "ulpgrad/config.h" ||
+                                 target.rfind("ulpgrad/fp64/", 0) == 0 || target == "cstdint";
+            EXPECT_TRUE(allowed) << header << " includes " << target
+                                 << ", which is not config.h, fp64/ or cstdint";
         }
     }
 }

@@ -2,7 +2,7 @@
 // declared bound against the committed golden reference.
 //
 // A separate translation unit on purpose. The float32 smoke file compiles
-// forty-seven functions for `sm_75`; adding thirty-nine binary64 ones there would put
+// forty-seven functions for `sm_75`; adding fifty-two binary64 ones there would put
 // the slowest device code in the way of the one every run pays for, and the fp64
 // line is opt-in anyway. The driver is tests/device/harness64.h, the binary64
 // counterpart of tests/device/harness.h: same arity rules, same typed-output
@@ -22,6 +22,7 @@
 
 #include "harness64.h"
 
+#include <ulpgrad/fp64/complex.h>
 #include <ulpgrad/fp64/erf.h>
 #include <ulpgrad/fp64/exp.h>
 #include <ulpgrad/fp64/fma.h>
@@ -160,6 +161,95 @@ constexpr ulpgrad_harness64::Slot kSlots[] = {
     {"pow", 2, 1,
      [](const double* in, double* out) { out[0] = ulpgrad::fp64::pow(in[0], in[1]); },
      {ulpgrad::fp64::pow_max_ulp, 0}},
+    {"complex_abs", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::abs(ulpgrad::fp64::complex{in[0], in[1]});
+     },
+     {ulpgrad::fp64::complex_abs_max_ulp, 0}},
+    {"complex_arg", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::arg(ulpgrad::fp64::complex{in[0], in[1]});
+     },
+     {ulpgrad::fp64::complex_arg_max_ulp, 0}},
+    {"complex_conj", 2, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::conj(ulpgrad::fp64::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_conj_re_max_ulp, ulpgrad::fp64::complex_conj_im_max_ulp}},
+    {"complex_norm", 2, 1,
+     [](const double* in, double* out) {
+         out[0] = ulpgrad::fp64::norm(ulpgrad::fp64::complex{in[0], in[1]});
+     },
+     {ulpgrad::fp64::complex_norm_max_ulp, 0}},
+    {"complex_proj", 2, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::proj(ulpgrad::fp64::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_proj_re_max_ulp, ulpgrad::fp64::complex_proj_im_max_ulp}},
+    {"complex_polar", 2, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z = ulpgrad::fp64::polar(in[0], in[1]);
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_polar_re_max_ulp, ulpgrad::fp64::complex_polar_im_max_ulp}},
+    {"complex_add", 4, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::complex{in[0], in[1]} + ulpgrad::fp64::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_add_re_max_ulp, ulpgrad::fp64::complex_add_im_max_ulp}},
+    {"complex_sub", 4, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::complex{in[0], in[1]} - ulpgrad::fp64::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_sub_re_max_ulp, ulpgrad::fp64::complex_sub_im_max_ulp}},
+    {"complex_neg", 2, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z = -ulpgrad::fp64::complex{in[0], in[1]};
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_neg_re_max_ulp, ulpgrad::fp64::complex_neg_im_max_ulp}},
+    {"complex_mul", 4, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::complex{in[0], in[1]} * ulpgrad::fp64::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_mul_re_max_ulp, ulpgrad::fp64::complex_mul_im_max_ulp}},
+    {"complex_div", 4, 2,
+     [](const double* in, double* out) {
+         const ulpgrad::fp64::complex z =
+             ulpgrad::fp64::complex{in[0], in[1]} / ulpgrad::fp64::complex{in[2], in[3]};
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::fp64::complex_div_re_max_ulp, ulpgrad::fp64::complex_div_im_max_ulp}},
+    {"complex_eq", 4, 1, nullptr, {ulpgrad::fp64::complex_eq_max_mismatches, 0},
+     [](const double* in, std::uint64_t* out) {
+         out[0] = (ulpgrad::fp64::complex{in[0], in[1]} ==
+                   ulpgrad::fp64::complex{in[2], in[3]}) ? 1u : 0u;
+     },
+     {OutputType::kBool, OutputType::kBool}},
+    {"complex_ne", 4, 1, nullptr, {ulpgrad::fp64::complex_ne_max_mismatches, 0},
+     [](const double* in, std::uint64_t* out) {
+         out[0] = (ulpgrad::fp64::complex{in[0], in[1]} !=
+                   ulpgrad::fp64::complex{in[2], in[3]}) ? 1u : 0u;
+     },
+     {OutputType::kBool, OutputType::kBool}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -217,9 +307,42 @@ __global__ void apply(const double* x, double* y, std::uint64_t* raw, int n, int
                 ulpgrad::fp64::remainder(x[i], x[1 * n + i]);
             y[(28 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::atan2(x[i], x[1 * n + i]);
             y[(38 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::pow(x[i], x[1 * n + i]);
-        } else {
+            const ulpgrad::fp64::complex unary{x[i], x[1 * n + i]};
+            y[(39 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::abs(unary);
+            y[(40 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::arg(unary);
+            ulpgrad::fp64::complex c = ulpgrad::fp64::conj(unary);
+            y[(41 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(41 * kSlotOutputs + 1) * n + i] = c.im;
+            y[(42 * kSlotOutputs + 0) * n + i] = ulpgrad::fp64::norm(unary);
+            c = ulpgrad::fp64::proj(unary);
+            y[(43 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(43 * kSlotOutputs + 1) * n + i] = c.im;
+            c = ulpgrad::fp64::polar(x[i], x[1 * n + i]);
+            y[(44 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(44 * kSlotOutputs + 1) * n + i] = c.im;
+            c = -unary;
+            y[(47 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(47 * kSlotOutputs + 1) * n + i] = c.im;
+        } else if (arity == 3) {
             y[(15 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fp64::fma(x[i], x[1 * n + i], x[2 * n + i]);
+        } else {
+            const ulpgrad::fp64::complex a{x[i], x[1 * n + i]};
+            const ulpgrad::fp64::complex b{x[2 * n + i], x[3 * n + i]};
+            ulpgrad::fp64::complex c = a + b;
+            y[(45 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(45 * kSlotOutputs + 1) * n + i] = c.im;
+            c = a - b;
+            y[(46 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(46 * kSlotOutputs + 1) * n + i] = c.im;
+            c = a * b;
+            y[(48 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(48 * kSlotOutputs + 1) * n + i] = c.im;
+            c = a / b;
+            y[(49 * kSlotOutputs + 0) * n + i] = c.re;
+            y[(49 * kSlotOutputs + 1) * n + i] = c.im;
+            raw[(50 * kSlotOutputs + 0) * n + i] = (a == b) ? 1u : 0u;
+            raw[(51 * kSlotOutputs + 0) * n + i] = (a != b) ? 1u : 0u;
         }
     }
 }

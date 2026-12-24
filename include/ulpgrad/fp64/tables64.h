@@ -741,5 +741,383 @@ constexpr ErrorBound pow_error_bounds[] = {
 
 constexpr int pow_error_bounds_count = 8;
 
+// Declared bound for fp64 complex_abs, 11,349 points, 90.33% exactly rounded in the worst measurement.
+//   MSVC 35229: 1 ulp
+//   GCC 15.2.0: 1 ulp
+constexpr int complex_abs_max_ulp = 1;
+
+constexpr ErrorBound complex_abs_error_bounds[] = {
+    {"[0, 1)", 1, 5400LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 332LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 415LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 288LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 298LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 1, 294LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 282LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 1, 4040LL},  // MSVC 35229 1, GCC 15.2.0 1
+};
+
+constexpr int complex_abs_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_arg, 11,349 points, 93.51% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int complex_arg_max_ulp = 2;
+
+constexpr ErrorBound complex_arg_error_bounds[] = {
+    {"[0, 1)", 2, 5400LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 1, 332LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 415LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 288LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 298LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 2, 294LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[32, 64)", 1, 282LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 2, 4040LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int complex_arg_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_conj_re, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_conj_re_max_ulp = 0;
+
+constexpr ErrorBound complex_conj_re_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_conj_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_conj_im, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_conj_im_max_ulp = 0;
+
+constexpr ErrorBound complex_conj_im_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_conj_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_norm, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_norm_max_ulp = 0;
+
+constexpr ErrorBound complex_norm_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_norm_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_proj_re, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_proj_re_max_ulp = 0;
+
+constexpr ErrorBound complex_proj_re_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_proj_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_proj_im, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_proj_im_max_ulp = 0;
+
+constexpr ErrorBound complex_proj_im_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_proj_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_polar_re, 14,199 points, 85.92% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int complex_polar_re_max_ulp = 2;
+
+constexpr ErrorBound complex_polar_re_error_bounds[] = {
+    {"[0, 1)", 2, 3604LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 2, 1206LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[2, 4)", 2, 1168LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[4, 8)", 1, 471LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 1, 294LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[16, 32)", 2, 300LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[32, 64)", 1, 302LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 2, 6854LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int complex_polar_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_polar_im, 14,191 points, 86.10% exactly rounded in the worst measurement.
+//   MSVC 35229: 2 ulp
+//   GCC 15.2.0: 2 ulp
+constexpr int complex_polar_im_max_ulp = 2;
+
+constexpr ErrorBound complex_polar_im_error_bounds[] = {
+    {"[0, 1)", 1, 3604LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 1206LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1168LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 471LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[8, 16)", 2, 294LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[16, 32)", 1, 300LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 302LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[64, inf)", 2, 6846LL},  // MSVC 35229 2, GCC 15.2.0 2
+};
+
+constexpr int complex_polar_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_add_re, 13,899 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_add_re_max_ulp = 0;
+
+constexpr ErrorBound complex_add_re_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 8007LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_add_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_add_im, 13,899 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_add_im_max_ulp = 0;
+
+constexpr ErrorBound complex_add_im_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 8007LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_add_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_sub_re, 13,899 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_sub_re_max_ulp = 0;
+
+constexpr ErrorBound complex_sub_re_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 8007LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_sub_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_sub_im, 13,899 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_sub_im_max_ulp = 0;
+
+constexpr ErrorBound complex_sub_im_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 8007LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_sub_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_neg_re, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_neg_re_max_ulp = 0;
+
+constexpr ErrorBound complex_neg_re_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_neg_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_neg_im, 11,349 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_neg_im_max_ulp = 0;
+
+constexpr ErrorBound complex_neg_im_error_bounds[] = {
+    {"[0, 1)", 0, 5400LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 332LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 415LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 288LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 298LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 294LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 282LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 4040LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_neg_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_mul_re, 12,974 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_mul_re_max_ulp = 0;
+
+constexpr ErrorBound complex_mul_re_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7082LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_mul_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_mul_im, 12,997 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_mul_im_max_ulp = 0;
+
+constexpr ErrorBound complex_mul_im_error_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7105LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_mul_im_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_div_re, 13,097 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_div_re_max_ulp = 0;
+
+constexpr ErrorBound complex_div_re_error_bounds[] = {
+    {"[0, 1)", 0, 2826LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 928LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 456LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7298LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_div_re_error_bounds_count = 8;
+
+// Declared bound for fp64 complex_div_im, 13,097 points, 100.00% exactly rounded in the worst measurement.
+//   MSVC 35229: 0 ulp
+//   GCC 15.2.0: 0 ulp
+constexpr int complex_div_im_max_ulp = 0;
+
+constexpr ErrorBound complex_div_im_error_bounds[] = {
+    {"[0, 1)", 0, 2826LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 928LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 456LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 7298LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_div_im_error_bounds_count = 8;
+
+// Declared exact comparison for fp64 complex_eq, 21,596 points, 0 mismatches in the worst measurement.
+//   MSVC 35229: 0 mismatches
+//   GCC 15.2.0: 0 mismatches
+constexpr int complex_eq_max_mismatches = 0;
+
+constexpr ExactBound complex_eq_exact_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 15704LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_eq_exact_bounds_count = 8;
+
+// Declared exact comparison for fp64 complex_ne, 21,596 points, 0 mismatches in the worst measurement.
+//   MSVC 35229: 0 mismatches
+//   GCC 15.2.0: 0 mismatches
+constexpr int complex_ne_max_mismatches = 0;
+
+constexpr ExactBound complex_ne_exact_bounds[] = {
+    {"[0, 1)", 0, 2899LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[1, 2)", 0, 944LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[2, 4)", 0, 460LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[4, 8)", 0, 388LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[8, 16)", 0, 385LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 0, 419LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[32, 64)", 0, 397LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[64, inf)", 0, 15704LL},  // MSVC 35229 0, GCC 15.2.0 0
+};
+
+constexpr int complex_ne_exact_bounds_count = 8;
+
 }  // namespace fp64
 }  // namespace ulpgrad

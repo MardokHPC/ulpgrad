@@ -146,6 +146,7 @@ SUITES64 = [
     'tests/test_fp64_hyperbolic.cpp',
     'tests/test_fp64_erf.cpp',
     'tests/test_fp64_pow.cpp',
+    'tests/test_fp64_complex.cpp',
     'tests/test_fp64_table_freshness.cpp',
     'tests/test_reference_csv.cpp',
 ]
@@ -626,6 +627,10 @@ def fp64_section(data, docs):
                  ' direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`,'
                  ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`,'
                  ' `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `pow`;'
+                 ' the complex files use binary64 IEEE operations on exact `fractions.Fraction`'
+                 ' values with direct RNE and hand-coded signed-zero/NaN rules, mpmath 70 digits'
+                 ' for `abs`/`arg` and 400 digits for `polar`, and the exact bit-level Smith'
+                 ' formula (power-of-two prescaling) for division;'
                  ' bit-level and exact `fractions.Fraction` references on the binary64 patterns'
                  ' for the service, `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')
@@ -645,8 +650,11 @@ def fp64_section(data, docs):
     lines.append('')
     for group in groups_of(data['functions']):
         for record in group:
-            lines.extend(record_lines(record, docs, '## `%s` (fp64)' % base_name(record),
-                                      wider_type='long double'))
+            if record['outputs'] > 1 and record.get('component'):
+                heading = '## `%s` (fp64), %s' % (record['name'], record['component'])
+            else:
+                heading = '## `%s` (fp64)' % base_name(record)
+            lines.extend(record_lines(record, docs, heading, wider_type='long double'))
     return lines
 
 
@@ -1049,6 +1057,36 @@ def self_test():
         for expected in ('## `isnan` (fp64)', '## `lround` (fp64)', 'An exact comparison'):
             if expected not in exact_markdown64:
                 failures.append('fp64 error-tables.md has no %r for an exact record' % expected)
+
+        # A component-named fp64 pair: complex constants are cpx64_re/im and the
+        # fp64 markdown heading names the component after the (fp64) tag.
+        component64 = []
+        for output, component in enumerate(('re', 'im')):
+            record = dict(fake_measurement('compiler A', [3, 4], 500)['functions'][output])
+            record.update(name='cpx64', outputs=2, component=component, output_type='binary64')
+            component64.append(record)
+        fake64_component = {'schema': SCHEMA64, 'precision': 'float64', 'generated_by': 'self-test',
+                            'date': 'Jan 1 2000',
+                            'machine': {'os': 'none', 'arch': 'none', 'cpu': 'none',
+                                        'compiler': 'compiler A'},
+                            'functions': component64}
+        emit_header64(fake64_component, [fake64_component], header64)
+        emit_markdown(fake64, docs64, markdown, (fake64_component, [fake64_component]))
+        with open(header64, 'r', encoding='ascii') as handle:
+            component_header64 = handle.read()
+        with open(markdown, 'r', encoding='ascii') as handle:
+            component_markdown64 = handle.read()
+        for expected in ('constexpr int cpx64_re_max_ulp = 3;',
+                         'constexpr int cpx64_im_max_ulp = 4;',
+                         'constexpr ErrorBound cpx64_re_error_bounds[] = {',
+                         'constexpr ErrorBound cpx64_im_error_bounds[] = {'):
+            if expected not in component_header64:
+                failures.append('fp64 component tables64.h has no %r' % expected)
+        if 'cpx64_out' in component_header64 or 'cpx64_max_ulp' in component_header64:
+            failures.append('fp64 component tables64.h fell back to output numbering')
+        for expected in ('## `cpx64` (fp64), re', '## `cpx64` (fp64), im'):
+            if expected not in component_markdown64:
+                failures.append('fp64 component error-tables.md has no %r' % expected)
 
     for failure in failures:
         print('self-test: ' + failure)
