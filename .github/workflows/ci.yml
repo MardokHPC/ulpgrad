@@ -13,7 +13,8 @@
 #                    probe, and compiles a SYCL kernel against the headers. icpx enables
 #                    FTZ/DAZ, reassociation and approximate operations by default, so the
 #                    probe documents that default while the gate configures the suites
-#                    with -fp-model=precise.
+#                    with -fno-fast-math (MXCSR 0x00001f80, FTZ=0, DAZ=0, the same probe
+#                    output as -fp-model=precise).
 #
 # No caching, by choice. Toolkit caches go stale across CUDA versions often enough that a
 # slower honest job is cheaper than a fast lying one. If caching returns, it comes back with
@@ -178,20 +179,20 @@ jobs:
 
       - name: Probe icpx default denormal mode
         # Diagnostic only: prints the default fast model's MXCSR FTZ/DAZ and what it
-        # does to a subnormal; the gate below runs with -fp-model=precise.
+        # does to a subnormal; the gate below runs with -fno-fast-math.
         run: |
           icpx -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror \
             tests/oneapi/denormal_probe.cpp -o /tmp/denormal_probe
           /tmp/denormal_probe
 
-      - name: Configure (Ninja, icpx -fp-model=precise, tests ON, the README example ON)
+      - name: Configure (Ninja, icpx -fno-fast-math, tests ON, the README example ON)
         # icpx's default fast model fails 19 of 28 targets on the 0.7.0 tree (docs/ftz.md); the gate
-        # measures the library with -fp-model=precise, warnings still fatal.
+        # measures the library with -fno-fast-math, warnings still fatal.
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_COMPILER=icpx
-          -DCMAKE_CXX_FLAGS=-fp-model=precise
+          -DCMAKE_CXX_FLAGS=-fno-fast-math
           -DULPGRAD_BUILD_TESTS=ON
           -DULPGRAD_BUILD_EXAMPLES=ON
 
@@ -214,6 +215,6 @@ jobs:
             echo "no SYCL CPU device in this container: compile-only"
           fi
 
-      - name: Run ctest (icpx with -fp-model=precise)
+      - name: Run ctest (icpx with -fno-fast-math)
         run: ctest --test-dir build --output-on-failure
 
