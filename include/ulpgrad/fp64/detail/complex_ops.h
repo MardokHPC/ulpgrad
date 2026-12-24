@@ -10,9 +10,14 @@ namespace ulpgrad {
 namespace fp64 {
 namespace detail {
 
+// True when the bit pattern is a NaN.
+[[nodiscard]] ULPGRAD_HD inline bool complex_is_nan_bits(std::uint64_t bits) noexcept {
+    return (bits & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull;
+}
+
 // True when the pattern is a NaN.
 [[nodiscard]] ULPGRAD_HD inline bool complex_is_nan(double x) noexcept {
-    return (double_to_bit_pattern(x) & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull;
+    return complex_is_nan_bits(double_to_bit_pattern(x));
 }
 
 // Zero test on the bit pattern.
@@ -51,6 +56,12 @@ namespace detail {
     return false;
 }
 
+// Opaque bits: a volatile read on the NaN path stops icpx folding the select into an FP op.
+[[nodiscard]] ULPGRAD_HD inline std::uint64_t complex_opaque_bits(std::uint64_t bits) noexcept {
+    volatile std::uint64_t keep = bits;
+    return keep;
+}
+
 // Canonical positive quiet NaN for every computed invalid result.
 [[nodiscard]] ULPGRAD_HD inline double complex_positive_qnan() noexcept {
     return bit_pattern_to_double(0x7FF8000000000000ull);
@@ -68,10 +79,11 @@ namespace detail {
 
 // Sign flip of a computed result, leaving a NaN sign alone.
 [[nodiscard]] ULPGRAD_HD inline double complex_negate_result(double x) noexcept {
-    if (complex_is_nan(x)) {
-        return x;
+    const std::uint64_t bits = double_to_bit_pattern(x);
+    if (complex_is_nan_bits(bits)) {
+        return bit_pattern_to_double(complex_opaque_bits(bits));
     }
-    return bit_pattern_to_double(double_to_bit_pattern(x) ^ 0x8000000000000000ull);
+    return bit_pattern_to_double(bits ^ 0x8000000000000000ull);
 }
 
 // Floor log2 of a finite non-zero double, subnormal arguments included.
@@ -104,62 +116,67 @@ namespace detail {
 }
 
 // a + b in IEEE round-to-nearest, payload-first NaN rule and canonical invalid.
+// Sum computed unconditionally, special cases override the bits: an icpx select could quiet sNaN.
 [[nodiscard]] ULPGRAD_HD inline double complex_sum_ieee(double a, double b) noexcept {
-    if (complex_is_nan(a)) {
-        return a;
-    }
-    if (complex_is_nan(b)) {
-        return b;
-    }
     const std::uint64_t ab = double_to_bit_pattern(a);
     const std::uint64_t bb = double_to_bit_pattern(b);
     const std::uint64_t am = ab & 0x7FFFFFFFFFFFFFFFull;
     const std::uint64_t bm = bb & 0x7FFFFFFFFFFFFFFFull;
-    if (am == 0x7FF0000000000000ull || bm == 0x7FF0000000000000ull) {
+    const double sum = a + b;
+    std::uint64_t bits = double_to_bit_pattern(sum);
+    if (complex_is_nan_bits(ab)) {
+        bits = complex_opaque_bits(ab);
+    } else if (complex_is_nan_bits(bb)) {
+        bits = complex_opaque_bits(bb);
+    } else if (am == 0x7FF0000000000000ull || bm == 0x7FF0000000000000ull) {
         if (am == 0x7FF0000000000000ull && bm == 0x7FF0000000000000ull &&
             ((ab ^ bb) & 0x8000000000000000ull) != 0ull) {
-            return complex_positive_qnan();
+            bits = 0x7FF8000000000000ull;
+        } else {
+            bits = am == 0x7FF0000000000000ull ? ab : bb;
         }
-        return am == 0x7FF0000000000000ull ? a : b;
+    } else if (am == 0ull && bm == 0ull) {
+        bits = (ab & bb) & 0x8000000000000000ull;
     }
-    if (am == 0ull && bm == 0ull) {
-        return bit_pattern_to_double((ab & bb) & 0x8000000000000000ull);
-    }
-    return a + b;
+    return bit_pattern_to_double(bits);
 }
 
 // a * b in one rounded IEEE product; the -0 keeps the sign of a zero product.
 [[nodiscard]] ULPGRAD_HD inline double complex_product_ieee(double a, double b) noexcept {
-    if (complex_is_nan(a)) {
-        return a;
+    const std::uint64_t ab = double_to_bit_pattern(a);
+    const std::uint64_t bb = double_to_bit_pattern(b);
+    const std::uint64_t am = ab & 0x7FFFFFFFFFFFFFFFull;
+    const std::uint64_t bm = bb & 0x7FFFFFFFFFFFFFFFull;
+    const double product = ULPGRAD_FMA64(a, b, -0.0);
+    std::uint64_t bits = double_to_bit_pattern(product);
+    if (complex_is_nan_bits(ab)) {
+        bits = complex_opaque_bits(ab);
+    } else if (complex_is_nan_bits(bb)) {
+        bits = complex_opaque_bits(bb);
+    } else if ((am == 0ull && bm == 0x7FF0000000000000ull) ||
+               (am == 0x7FF0000000000000ull && bm == 0ull)) {
+        bits = 0x7FF8000000000000ull;
     }
-    if (complex_is_nan(b)) {
-        return b;
-    }
-    const std::uint64_t am = complex_magnitude(a);
-    const std::uint64_t bm = complex_magnitude(b);
-    if ((am == 0ull && bm == 0x7FF0000000000000ull) ||
-        (am == 0x7FF0000000000000ull && bm == 0ull)) {
-        return complex_positive_qnan();
-    }
-    return ULPGRAD_FMA64(a, b, -0.0);
+    return bit_pattern_to_double(bits);
 }
 
 // a / b in IEEE round-to-nearest, payload-first NaN rule and canonical invalid.
 [[nodiscard]] ULPGRAD_HD inline double complex_div_ieee(double a, double b) noexcept {
-    if (complex_is_nan(a)) {
-        return a;
+    const std::uint64_t ab = double_to_bit_pattern(a);
+    const std::uint64_t bb = double_to_bit_pattern(b);
+    const std::uint64_t am = ab & 0x7FFFFFFFFFFFFFFFull;
+    const std::uint64_t bm = bb & 0x7FFFFFFFFFFFFFFFull;
+    const double quotient = a / b;
+    std::uint64_t bits = double_to_bit_pattern(quotient);
+    if (complex_is_nan_bits(ab)) {
+        bits = complex_opaque_bits(ab);
+    } else if (complex_is_nan_bits(bb)) {
+        bits = complex_opaque_bits(bb);
+    } else if ((am == 0ull && bm == 0ull) ||
+               (am == 0x7FF0000000000000ull && bm == 0x7FF0000000000000ull)) {
+        bits = 0x7FF8000000000000ull;
     }
-    if (complex_is_nan(b)) {
-        return b;
-    }
-    const std::uint64_t am = complex_magnitude(a);
-    const std::uint64_t bm = complex_magnitude(b);
-    if ((am == 0ull && bm == 0ull) ||
-        (am == 0x7FF0000000000000ull && bm == 0x7FF0000000000000ull)) {
-        return complex_positive_qnan();
-    }
-    return a / b;
+    return bit_pattern_to_double(bits);
 }
 
 // (a_re + i a_im) * (b_re + i b_im): any NaN poisons both components with the first payload.
@@ -167,8 +184,10 @@ ULPGRAD_HD inline void complex_mul(double a_re, double a_im, double b_re, double
                                    double* out_re, double* out_im) noexcept {
     double nan_value = 0.0;
     if (complex_first_nan(a_re, a_im, b_re, b_im, &nan_value)) {
-        *out_re = nan_value;
-        *out_im = nan_value;
+        const double nan_bits = bit_pattern_to_double(
+            complex_opaque_bits(double_to_bit_pattern(nan_value)));
+        *out_re = nan_bits;
+        *out_im = nan_bits;
         return;
     }
     const double ac = complex_product_ieee(a_re, b_re);
@@ -214,8 +233,10 @@ ULPGRAD_HD inline void complex_div(double a_re, double a_im, double b_re, double
                                    double* out_re, double* out_im) noexcept {
     double nan_value = 0.0;
     if (complex_first_nan(a_re, a_im, b_re, b_im, &nan_value)) {
-        *out_re = nan_value;
-        *out_im = nan_value;
+        const double nan_bits = bit_pattern_to_double(
+            complex_opaque_bits(double_to_bit_pattern(nan_value)));
+        *out_re = nan_bits;
+        *out_im = nan_bits;
         return;
     }
     const std::uint64_t c_mag = complex_magnitude(b_re);
