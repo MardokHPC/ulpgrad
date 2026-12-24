@@ -388,8 +388,10 @@ committed measurement disagree.
 `intel/oneapi:2026.0.0-devel-ubuntu24.04`. The recorded run is the 0.7.0 tree (28 ctest targets).
 Its default fast model leaves MXCSR `0x00009fc0` (FTZ=1, DAZ=1) and enables reassociation,
 approximate functions and SVML; on that tree `ctest` passes 9 of 28 targets and fails 19. The CI
-`oneapi` job configures with `-DCMAKE_CXX_FLAGS=-fp-model=precise`, keeps warnings fatal and
-passes 28 of 28 targets there; `-fp-model=precise` leaves MXCSR `0x00001f80` (FTZ=0, DAZ=0). A
+`oneapi` job configures with `-DCMAKE_CXX_FLAGS=-fno-fast-math`, keeps warnings fatal and
+passes 48 of 48 targets on the current tree (28 of 28 on the recorded 0.7.0 tree);
+`-fno-fast-math` leaves MXCSR `0x00001f80` (FTZ=0, DAZ=0), the same probe output and ctest run as
+`-fp-model=precise`. A
 run with `-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign` puts back only the
 flush (MXCSR `0x00009fc0`), passes 16 of 28 targets and fails 12 subnormal-specific tests; every
 golden bound test passes, and this configuration is not the gate. `tests/oneapi/sycl_smoke.cpp`

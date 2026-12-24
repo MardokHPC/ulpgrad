@@ -529,7 +529,7 @@ remainder pair and `fma` — have no row in it.
 
 Eleven better, six equal, none worse.
 
-## icpx 2026.0: the fast model on by default, and -fp-model=precise
+## icpx 2026.0: the fast model on by default, and -fno-fast-math
 
 The other host compiler is `icpx` (Intel oneAPI DPC++/C++ 2026.0.0, build
 `2026.0.0.20260331`), in the container `intel/oneapi:2026.0.0-devel-ubuntu24.04`
@@ -538,7 +538,7 @@ The `oneapi` job in `.github/workflows/ci.yml` builds with
 `-DCMAKE_CXX_COMPILER=icpx`, adds the same fatal warnings as GCC and Clang
 (`-Wall -Wextra -Wpedantic -Werror` in `CMakeLists.txt` for `IntelLLVM`), prints
 the compiler's default denormal mode with `tests/oneapi/denormal_probe.cpp`, and
-configures the suites with `-DCMAKE_CXX_FLAGS=-fp-model=precise`: the probe
+configures the suites with `-DCMAKE_CXX_FLAGS=-fno-fast-math`: the probe
 documents the default, the gate measures the library without it.
 
 `tests/oneapi/denormal_probe.cpp`, compiled with the same compiler and default
@@ -547,6 +547,7 @@ flags, prints what the default leaves on:
 | compile flags | MXCSR | FTZ | DAZ | `min_subnormal*2` | `min_normal*0.5` | `fma(min_subnormal, 2, 0)` |
 |---|---|---:|---:|---|---|---|
 | default (`-O2`) | `0x00009fc0` | 1 | 1 | `0x00000000` | `0x00000000` | `0x00000000` |
+| `-fno-fast-math` | `0x00001f80` | 0 | 0 | `0x00000002` | `0x00400000` | `0x00000002` |
 | `-fp-model=precise` | `0x00001f80` | 0 | 0 | `0x00000002` | `0x00400000` | `0x00000002` |
 | `-fp-model=precise -fdenormal-fp-math=preserve-sign,preserve-sign` | `0x00009fc0` | 1 | 1 | `0x00000000` | `0x00000000` | `0x00000000` |
 
@@ -555,7 +556,11 @@ The default is wider than the flush: `icpx -v` shows `-fapprox-func
 -fdenormal-fp-math=preserve-sign,preserve-sign -ffp-contract=fast-honor-pragmas`
 and `-fveclib=SVML` passed to `clang -cc1`. With `-fp-model=precise` none of
 those flags is present; adding `-fdenormal-fp-math=preserve-sign,preserve-sign`
-puts back only the flush, as `icpx -v` shows `-fdenormal-fp-math` alone.
+puts back only the flush, as `icpx -v` shows `-fdenormal-fp-math` alone. With
+`-fno-fast-math`, `icpx -v` shows `-fmath-errno -ffp-contract=on -fno-rounding-math` and the
+same `-fveclib=SVML`, with none of the fast-model flags above; it differs from
+`-fp-model=precise` only by the explicit `-complex-range=full` (its default), so the two select
+the same code generation.
 
 ### Measured result, default flags
 
@@ -593,12 +598,13 @@ The 9 passing targets are `test_config`, `test_bits`, `test_tanh`,
 `test_table_freshness`, `test_reference_csv`, `test_fp64_table_freshness`,
 `test_release_versions`, `test_gen_table_selfcheck` and `example_minimal`.
 
-### The CI gate: -fp-model=precise
+### The CI gate: -fno-fast-math
 
 Configured exactly as the `oneapi` job does, with
-`-DCMAKE_CXX_FLAGS=-fp-model=precise`, `ctest` passes **28 of 28** targets on that 0.7.0 tree in
-the same container (measured 2026-12-17, 0.48 s). Warnings remain fatal: the compile line
-carries `-fp-model=precise` before `-std=c++17 -Wall -Wextra -Wpedantic -Werror`,
+`-DCMAKE_CXX_FLAGS=-fno-fast-math`, `ctest` passes **28 of 28** targets on that 0.7.0 tree in
+the same container (measured 2026-12-17, 0.48 s) and **48 of 48** on the current tree (measured
+2026-12-24, 1.99 s). Warnings remain fatal: the compile line
+carries `-fno-fast-math` before `-std=c++17 -Wall -Wextra -Wpedantic -Werror`,
 and the project targets build clean. No bound in `tables.h` or
 `data/error-bounds*.json` was changed.
 
@@ -634,12 +640,12 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
   nvcc 12.6.20 with MSVC 14.44 on Windows, `sm_75`, driver 610.88. Another CUDA
   release is another measurement, and it is another libdevice: the table in the previous
   section moves with the toolkit too. The icpx run is a host-side measurement in one
-  container: the gate runs with `-fp-model=precise`, the default fast model is documented
+  container: the gate runs with `-fno-fast-math`, the default fast model is documented
   by the probe, and it is not a device pair; no bound was re-derived for it.
 - **`-ftz=true` is not `-ffast-math`.** This page says nothing about GCC's
   `-ffast-math`, which also reassociates and changes the argument reduction; the
   recipe is for the flush, not for a fast-math build. The icpx section above measures
-  the shipped default with the probe and the gate with `-fp-model=precise`, not a GCC
+  the shipped default with the probe and the gate with `-fno-fast-math`, not a GCC
   fast-math build anyone opted into.
 - **One rounding on the grid, measured.** `multiply_scaled` and `divide_scaled`
   round the significand in the normal range and the grid afterwards; a tie that
@@ -664,7 +670,7 @@ docker run --rm -v "$PWD:/src:ro" intel/oneapi:2026.0.0-devel-ubuntu24.04 bash -
   icpx -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror \
        tests/oneapi/denormal_probe.cpp -o /tmp/denormal_probe && /tmp/denormal_probe
   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=icpx \
-        -DCMAKE_CXX_FLAGS=-fp-model=precise -DULPGRAD_BUILD_TESTS=ON -DULPGRAD_BUILD_EXAMPLES=ON
+        -DCMAKE_CXX_FLAGS=-fno-fast-math -DULPGRAD_BUILD_TESTS=ON -DULPGRAD_BUILD_EXAMPLES=ON
   cmake --build build
   icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
        -c tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke.o

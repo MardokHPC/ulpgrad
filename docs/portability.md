@@ -219,7 +219,7 @@ The `oneapi` job in the same workflow runs on `ubuntu-latest` in
 `sha256:5a71507a519c7c05302b53fa32487304df2ee211d6d737d7d948eb53726d4d6f`, 3,709,746,510
 bytes compressed). It installs Ninja and refreshes the image's CMake/Python, prints the
 default denormal mode with `tests/oneapi/denormal_probe.cpp`, configures the host suites
-with `-DCMAKE_CXX_COMPILER=icpx` and `-DCMAKE_CXX_FLAGS=-fp-model=precise` plus the same
+with `-DCMAKE_CXX_COMPILER=icpx` and `-DCMAKE_CXX_FLAGS=-fno-fast-math` plus the same
 fatal warnings as GCC/Clang (plus `IntelLLVM` in `CMakeLists.txt`), builds and runs
 `ctest`, and compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl`. The runner has no
 GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
@@ -227,8 +227,10 @@ GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports 
 Measured inside that container on 2026-12-17 on the 0.7.0 tree (25 suites, 28 ctest targets):
 icpx 2026.0.0 defaults to its fast floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation,
 no signed zeros and approximate/reciprocal transformations), and under that default 19 of 28
-ctest targets fail; the job's gate runs `-fp-model=precise` and passes 28 of 28 targets (0.48 s),
-with the fatal warnings still on the compile lines. A separate run with `-fp-model=precise` and
+ctest targets fail; the job's gate runs `-fno-fast-math` and passes 28 of 28 targets on that tree
+(0.48 s), 48 of 48 on the current tree (1.99 s); `-fno-fast-math` leaves MXCSR `0x00001f80`
+(FTZ=0, DAZ=0), the same probe output as `-fp-model=precise`, with the fatal warnings still on
+the compile lines. A separate run with `-fp-model=precise` and
 `-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
 test passing but still fails 12 of 28 targets in subnormal-specific harness tests; it is
 not a clean suite and not the gate. The SYCL kernel compiles, links and runs on the CPU
