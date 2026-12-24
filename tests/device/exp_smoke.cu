@@ -254,6 +254,152 @@ constexpr ulpgrad_harness::Slot kSlots[] = {
          out[0] = (ulpgrad::complex{in[0], in[1]} != ulpgrad::complex{in[2], in[3]}) ? 1u : 0u;
      },
      {ulpgrad_reference::OutputType::kBool, ulpgrad_reference::OutputType::kBool}},
+    {"complex_exp", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::exp(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_exp_re_max_ulp, ulpgrad::complex_exp_im_max_ulp}},
+    {"complex_log", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_log_re_max_ulp, ulpgrad::complex_log_im_max_ulp}},
+    {"complex_log2", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log2(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_log2_re_max_ulp, ulpgrad::complex_log2_im_max_ulp}},
+    {"complex_log10", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log10(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_log10_re_max_ulp, ulpgrad::complex_log10_im_max_ulp}},
+    {"complex_sqrt", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sqrt(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_sqrt_re_max_ulp, ulpgrad::complex_sqrt_im_max_ulp}},
+    {"complex_rsqrt", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::rsqrt(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_rsqrt_re_max_ulp, ulpgrad::complex_rsqrt_im_max_ulp}},
+    {"complex_pow", 4, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::pow(ulpgrad::complex{in[0], in[1]}, ulpgrad::complex{in[2], in[3]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_pow_re_max_ulp, ulpgrad::complex_pow_im_max_ulp}},
+    {"complex_sin", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sin(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_sin_re_max_ulp, ulpgrad::complex_sin_im_max_ulp}},
+    {"complex_cos", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::cos(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_cos_re_max_ulp, ulpgrad::complex_cos_im_max_ulp}},
+    {"complex_sincos", 2, 4,
+     [](const float* in, float* out) {
+         ulpgrad::complex sine{0.0f, 0.0f};
+         ulpgrad::complex cosine{0.0f, 0.0f};
+         ulpgrad::sincos(ulpgrad::complex{in[0], in[1]}, &sine, &cosine);
+         out[0] = sine.re;
+         out[1] = sine.im;
+         out[2] = cosine.re;
+         out[3] = cosine.im;
+     },
+     {ulpgrad::complex_sincos_sin_re_max_ulp, ulpgrad::complex_sincos_sin_im_max_ulp,
+      ulpgrad::complex_sincos_cos_re_max_ulp, ulpgrad::complex_sincos_cos_im_max_ulp}},
+    {"complex_tan", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::tan(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_tan_re_max_ulp, ulpgrad::complex_tan_im_max_ulp}},
+    {"complex_asin", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::asin(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_asin_re_max_ulp, ulpgrad::complex_asin_im_max_ulp}},
+    {"complex_acos", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::acos(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_acos_re_max_ulp, ulpgrad::complex_acos_im_max_ulp}},
+    {"complex_atan", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::atan(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_atan_re_max_ulp, ulpgrad::complex_atan_im_max_ulp}},
+    {"complex_sinh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sinh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_sinh_re_max_ulp, ulpgrad::complex_sinh_im_max_ulp}},
+    {"complex_cosh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::cosh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_cosh_re_max_ulp, ulpgrad::complex_cosh_im_max_ulp}},
+    {"complex_tanh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::tanh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_tanh_re_max_ulp, ulpgrad::complex_tanh_im_max_ulp}},
+    {"complex_asinh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::asinh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_asinh_re_max_ulp, ulpgrad::complex_asinh_im_max_ulp}},
+    {"complex_acosh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::acosh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_acosh_re_max_ulp, ulpgrad::complex_acosh_im_max_ulp}},
+    {"complex_atanh", 2, 2,
+     [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::atanh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     },
+     {ulpgrad::complex_atanh_re_max_ulp, ulpgrad::complex_atanh_im_max_ulp}},
 };
 
 constexpr int kSlotCount = static_cast<int>(sizeof kSlots / sizeof kSlots[0]);
@@ -334,6 +480,67 @@ __global__ void apply(const float* x, float* y, std::uint64_t* raw, int n, int a
             const ulpgrad::complex ng = -z;
             y[(55 * kSlotOutputs + 0) * n + i] = ng.re;
             y[(55 * kSlotOutputs + 1) * n + i] = ng.im;
+            const ulpgrad::complex ce = ulpgrad::exp(z);
+            y[(60 * kSlotOutputs + 0) * n + i] = ce.re;
+            y[(60 * kSlotOutputs + 1) * n + i] = ce.im;
+            const ulpgrad::complex cl = ulpgrad::log(z);
+            y[(61 * kSlotOutputs + 0) * n + i] = cl.re;
+            y[(61 * kSlotOutputs + 1) * n + i] = cl.im;
+            const ulpgrad::complex cl2 = ulpgrad::log2(z);
+            y[(62 * kSlotOutputs + 0) * n + i] = cl2.re;
+            y[(62 * kSlotOutputs + 1) * n + i] = cl2.im;
+            const ulpgrad::complex cl10 = ulpgrad::log10(z);
+            y[(63 * kSlotOutputs + 0) * n + i] = cl10.re;
+            y[(63 * kSlotOutputs + 1) * n + i] = cl10.im;
+            const ulpgrad::complex csq = ulpgrad::sqrt(z);
+            y[(64 * kSlotOutputs + 0) * n + i] = csq.re;
+            y[(64 * kSlotOutputs + 1) * n + i] = csq.im;
+            const ulpgrad::complex crs = ulpgrad::rsqrt(z);
+            y[(65 * kSlotOutputs + 0) * n + i] = crs.re;
+            y[(65 * kSlotOutputs + 1) * n + i] = crs.im;
+            const ulpgrad::complex csn = ulpgrad::sin(z);
+            y[(67 * kSlotOutputs + 0) * n + i] = csn.re;
+            y[(67 * kSlotOutputs + 1) * n + i] = csn.im;
+            const ulpgrad::complex ccs = ulpgrad::cos(z);
+            y[(68 * kSlotOutputs + 0) * n + i] = ccs.re;
+            y[(68 * kSlotOutputs + 1) * n + i] = ccs.im;
+            ulpgrad::complex scs{0.0f, 0.0f};
+            ulpgrad::complex scc{0.0f, 0.0f};
+            ulpgrad::sincos(z, &scs, &scc);
+            y[(69 * kSlotOutputs + 0) * n + i] = scs.re;
+            y[(69 * kSlotOutputs + 1) * n + i] = scs.im;
+            y[(69 * kSlotOutputs + 2) * n + i] = scc.re;
+            y[(69 * kSlotOutputs + 3) * n + i] = scc.im;
+            const ulpgrad::complex ctn = ulpgrad::tan(z);
+            y[(70 * kSlotOutputs + 0) * n + i] = ctn.re;
+            y[(70 * kSlotOutputs + 1) * n + i] = ctn.im;
+            const ulpgrad::complex cas = ulpgrad::asin(z);
+            y[(71 * kSlotOutputs + 0) * n + i] = cas.re;
+            y[(71 * kSlotOutputs + 1) * n + i] = cas.im;
+            const ulpgrad::complex cac = ulpgrad::acos(z);
+            y[(72 * kSlotOutputs + 0) * n + i] = cac.re;
+            y[(72 * kSlotOutputs + 1) * n + i] = cac.im;
+            const ulpgrad::complex cat = ulpgrad::atan(z);
+            y[(73 * kSlotOutputs + 0) * n + i] = cat.re;
+            y[(73 * kSlotOutputs + 1) * n + i] = cat.im;
+            const ulpgrad::complex csh = ulpgrad::sinh(z);
+            y[(74 * kSlotOutputs + 0) * n + i] = csh.re;
+            y[(74 * kSlotOutputs + 1) * n + i] = csh.im;
+            const ulpgrad::complex cch = ulpgrad::cosh(z);
+            y[(75 * kSlotOutputs + 0) * n + i] = cch.re;
+            y[(75 * kSlotOutputs + 1) * n + i] = cch.im;
+            const ulpgrad::complex cth = ulpgrad::tanh(z);
+            y[(76 * kSlotOutputs + 0) * n + i] = cth.re;
+            y[(76 * kSlotOutputs + 1) * n + i] = cth.im;
+            const ulpgrad::complex cash = ulpgrad::asinh(z);
+            y[(77 * kSlotOutputs + 0) * n + i] = cash.re;
+            y[(77 * kSlotOutputs + 1) * n + i] = cash.im;
+            const ulpgrad::complex cach = ulpgrad::acosh(z);
+            y[(78 * kSlotOutputs + 0) * n + i] = cach.re;
+            y[(78 * kSlotOutputs + 1) * n + i] = cach.im;
+            const ulpgrad::complex cath = ulpgrad::atanh(z);
+            y[(79 * kSlotOutputs + 0) * n + i] = cath.re;
+            y[(79 * kSlotOutputs + 1) * n + i] = cath.im;
         } else if (arity == 3) {
             y[(33 * kSlotOutputs + 0) * n + i] =
                 ulpgrad::fma(x[i], x[1 * n + i], x[2 * n + i]);
@@ -354,6 +561,9 @@ __global__ void apply(const float* x, float* y, std::uint64_t* raw, int n, int a
             y[(57 * kSlotOutputs + 1) * n + i] = quot.im;
             raw[(58 * kSlotOutputs + 0) * n + i] = (a == b) ? 1u : 0u;
             raw[(59 * kSlotOutputs + 0) * n + i] = (a != b) ? 1u : 0u;
+            const ulpgrad::complex cpow = ulpgrad::pow(a, b);
+            y[(66 * kSlotOutputs + 0) * n + i] = cpow.re;
+            y[(66 * kSlotOutputs + 1) * n + i] = cpow.im;
         }
     }
 }

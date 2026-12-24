@@ -381,24 +381,44 @@ sample, the subnormal sweep or any pair block.
 
 ## The complex layer
 
-The complex layer (`ulpgrad::complex`: seven operators and `abs`, `arg`, `conj`, `norm`, `proj`,
-`polar`) is checked as its own block, with 13 golden files (`complex_*`, 338,952 result points) and
-a sweep of its own instead of the scalar union. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and
-in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between `-ftz=false` and
-`-ftz=true` on the 13 golden files, 0 on the 100,663,296 subnormal placements — every float32
-subnormal pattern, both signs and `±0` (16,777,216 patterns), in each of the two input columns of
-the unary block (companion `1`) and in each of the four columns of the binary block (fixed
-companions `1`, `2`, `0.5`), six placements per chunk, eight chunks — and 0 host/device
-differences. Every per-component `max_ulp` stays within the declared bound under the flag: `abs`
-2, `arg` 2, `conj` 0, `norm` 1, `proj` 0, `polar` 2 (re / im 2 / 2), `+` 0, binary `-` 0, unary
-`-` 0, `*` 1 (1 / 1), `/` 2 (2 / 1), `==` and `!=` 0 mismatches. The layer does no fp32 operation
-on a subnormal operand or a subnormal result: zero tests, magnitude order, sign flips and NaN
-classification are on the bit patterns; `+`, binary `-` and unary `-` are an exact integer add
-and a bit xor; `==` and `!=` compare bits; `abs` and `arg` delegate to `hypot` and `atan2`; `*` and
-`/` route every multiplication and division through `multiply_ieee` / `divide_ieee`, which hoist
-normal operands, compute in the normal range and scale back once on the subnormal grid, and the
-division prescaling is a power-of-two move on the exponent field. A NaN result is compared bit for
-bit on the golden sample. No mismatch on the golden files, the subnormal placements or any block.
+The complex layer (`ulpgrad::complex`: seven operators, the six C1 functions and the twenty
+analytic functions) is checked as its own block, with 33 golden files (`complex_*`, 1,019,632
+result points) and a sweep of its own instead of the scalar union. On Windows (MSVC 14.44, nvcc
+12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between
+`-ftz=false` and `-ftz=true` on the 33 golden files, 0 on the 134,217,728 subnormal placements —
+every float32 subnormal pattern, both signs and `±0` (16,777,216 patterns), in each of the two
+input columns of the C1 unary block and in each of the four columns of the binary block
+(companions `1`, `2`, `0.5`: six placements, chunks of 2^21, eight chunks), plus each of the two
+input columns of the analytic block (chunks of 2^18, 64 chunks) — and 0 host/device differences.
+Every per-component `max_ulp` stays within the declared bound under the flag: `abs` 2, `arg` 2,
+`conj` 0, `norm` 1, `proj` 0, `polar` 2 (re / im 2 / 2), `+` 0, binary `-` 0, unary `-` 0, `*` 1
+(1 / 1), `/` 2 (2 / 1), `==` and `!=` 0 mismatches; `exp` 2, `log` 2, `log2` 2, `log10` 2, `sqrt`
+2, `rsqrt` 6, `pow` 3, `sin` 2, `cos` 3, `sincos` 3 (2 / 2 / 2 / 3), `tan` 4, `asin` 1, `acos` 1,
+`atan` 1, `sinh` 2, `cosh` 3, `tanh` 4, `asinh` 1, `acosh` 1, `atanh` 2. The layer does no fp32
+operation on a subnormal operand or a subnormal result: zero tests, magnitude order, sign flips
+and NaN classification are on the bit patterns; `+`, binary `-` and unary `-` are an exact
+integer add and a bit xor; `==` and `!=` compare bits; `abs` and `arg` delegate to `hypot` and
+`atan2`; `*` and `/` route every multiplication and division through `multiply_ieee` /
+`divide_ieee`, which hoist normal operands, compute in the normal range and scale back once on
+the subnormal grid, and the division prescaling is a power-of-two move on the exponent field. A
+NaN result is compared bit for bit on the golden sample. No mismatch on the golden files, the
+subnormal placements or any block.
+
+The twenty analytic complex functions (`exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `pow`,
+`sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`,
+`atanh`) follow the same discipline: zero, infinity and magnitude tests are on the bit patterns;
+signed zeros, C11 G.6 infinity rows, axis/cut signs and NaN payloads are carried explicitly
+(first NaN poisons every component with its payload; computed qNaN is the positive
+`0x7FC00000`); every product, quotient and scaling that can meet a subnormal component goes
+through `multiply_ieee`, `divide_ieee`, `scale_value` or the double-double helpers built on them;
+the binary64 scalar helpers in `detail/complex_math.h` are limited to the cancellation-prone
+algebra above the subnormal float32 path (`sqrt(double)` is the device's correctly rounded double
+root; no fp32 compare or negation touches a subnormal where the result depends on it). Their
+golden files and subnormal placements are in the same `tests/device/exp_smoke.cu` and
+`tests/device/ftz_check.cu` block, in the same function order as `tools/measure_bounds.cpp`; the
+declared bounds are checked bit for bit under `-ftz=false` and `-ftz=true` by that device run.
+`pow`'s P5/P8 conditioning limits are documented in `docs/functions.md`; its declared bound is
+the sample maximum, not a global `|w|` guarantee.
 
 ## The other side: libdevice and the intrinsics
 
@@ -606,7 +626,7 @@ subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
 
 ## What this does not prove
 
-- **The sample, not the domain.** The float32 golden sample is 672,867 points in 60 files; the
+- **The sample, not the domain.** The float32 golden sample is 997,543 points in 80 files; the
   sweep is exhaustive over subnormal arguments — the scalar functions and the complex blocks
   alike — and silent about the other 4 billion normal floats. A normal argument is covered
   because the golden files contain one, not because anything enumerates them.

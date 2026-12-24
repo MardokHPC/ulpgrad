@@ -211,6 +211,111 @@ constexpr struct {
          out[0] = (ulpgrad::complex{in[0], in[1]} != ulpgrad::complex{in[2], in[3]}) ? 1u : 0u;
      },
      "bool"},
+    {"complex_exp", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::exp(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_log", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_log2", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log2(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_log10", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::log10(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_sqrt", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sqrt(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_rsqrt", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::rsqrt(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_pow", 4, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z =
+             ulpgrad::pow(ulpgrad::complex{in[0], in[1]}, ulpgrad::complex{in[2], in[3]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_sin", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sin(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_cos", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::cos(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_sincos", 2, 4, [](const float* in, float* out) {
+         ulpgrad::complex sine{0.0f, 0.0f};
+         ulpgrad::complex cosine{0.0f, 0.0f};
+         ulpgrad::sincos(ulpgrad::complex{in[0], in[1]}, &sine, &cosine);
+         out[0] = sine.re;
+         out[1] = sine.im;
+         out[2] = cosine.re;
+         out[3] = cosine.im;
+     }, nullptr, nullptr, "sin_re,sin_im,cos_re,cos_im"},
+    {"complex_tan", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::tan(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_asin", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::asin(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_acos", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::acos(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_atan", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::atan(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_sinh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::sinh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_cosh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::cosh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_tanh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::tanh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_asinh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::asinh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_acosh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::acosh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
+    {"complex_atanh", 2, 2, [](const float* in, float* out) {
+         const ulpgrad::complex z = ulpgrad::atanh(ulpgrad::complex{in[0], in[1]});
+         out[0] = z.re;
+         out[1] = z.im;
+     }, nullptr, nullptr, "re,im"},
 };
 
 constexpr int kFunctionCount = static_cast<int>(sizeof kFunctions / sizeof kFunctions[0]);

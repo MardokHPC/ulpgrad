@@ -436,6 +436,112 @@ and matches the hardware bit for bit on every pair. The device-side `-ftz=true` 
 complex files and subnormal placements lives in `tests/device/ftz_check.cu`; the measured device
 table is recorded in [`docs/ftz.md`](ftz.md) by the device run.
 
+### Complex analytic functions (C2-C4)
+
+The twenty functions in `include/ulpgrad/complex.h` are `exp`, `log`, `log2`, `log10`, `sqrt`,
+`rsqrt`, `pow`, `sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`,
+`asinh`, `acosh` and `atanh`. They all take and return `ulpgrad::complex`, are `ULPGRAD_HD` and
+`noexcept`, and keep the principal branch. NaN propagation is first-NaN in argument order
+(`z.re, z.im`; `pow`: `z.re, z.im, w.re, w.im`): every component carries that payload. `pow`
+checks P1 (`w = 0 -> 1`) and P2 (`z = 1 -> 1`) before the NaN rule, P3 is the NaN rule and P4-P8
+follow. For the other nineteen functions the NaN rule is the first check, even where C11 G.6
+would return a component that is not NaN (the exceptions are listed below). `sincos` takes two
+output pointers and writes both components. C11 rows whose sign is unspecified (J.1) are made
+deterministic on the bit patterns: `exp(-inf +- i inf) = (+0, copysign(+0, y))`,
+`exp(+inf +- i inf) = (+inf, qNaN)`, `sinh(+-0 + i inf) = (x, qNaN)`,
+`sinh(+-inf + i inf) = (copysign(+inf, x), qNaN)`,
+`cosh(+-0 + i inf) = (qNaN, Z(sb(x) ^ sb(y)))`,
+`cosh(+-inf + i inf) = (+inf, qNaN)`, `tanh(+-inf +- i inf) = (copysign(1, x), copysign(+0, y))`,
+`tanh(+-inf + i y finite) = (copysign(1, x), Z(sb(sin y) ^ sb(cos y)))`, with the derivative rows
+for `sin`/`cos`/`tan` and their `cosh`/`sinh` counterparts fixed by the same identities. All
+computed qNaN is the positive canonical `0x7FC00000`; a result negation uses
+`complex_negate_unless_nan` and never flips a NaN sign. The implementations are split between
+`detail/complex_ops.h` (bit-level primitives, `complex_mul`/`complex_div`, `complex_log_abs`,
+`complex_exp_impl`, `complex_sqrt_impl` and `complex_sin_cos_pi_real`) and
+`detail/complex_math.h` (binary64 scalar helpers and the per-function branches); no CUDA header
+is included and every free binary64 product feeding an addition is `ULPGRAD_FMA64`.
+
+**Branches and bit-pinned specials.** `exp` is `e^x (cos y, sin y)` with `complex_guard_zero`
+keeping the signed zero of a trigonometric factor, after the C11 infinity rows above;
+`log`/`log2`/`log10` compute `log|z|` and `atan2(y, x)` (the near-unit branch in double-double,
+`log2`/`log10` scale in hi + lo and keep the sign of a zero result); `sqrt` normalises on the
+exponent bits and falls back to the unscaled `y` division when scaling would push `y` onto the
+subnormal grid, and `rsqrt` is the C1 `(1, 0) / sqrt` composition with `(+inf, +0)` for
+`(0, 0)`. `sin`/`cos`/`sincos` use the C11 infinity rows first (`x = +-inf` with `y = +-0`,
+finite `y`, or `y = +-inf`), then the `(sin x cosh y, cos x sinh y)` product table on the bits;
+`sinh`/`cosh` use the C11 infinity rows first, then the `(sinh x cos y, cosh x sin y)` product
+table (for `x = +-0` with finite `y`, `cosh` keeps `Im = Z(sb(x) ^ sb(sin y))`, the sign of
+`sinh(+-0) * sin y`);
+`tan` and `tanh` use the C11 infinity/overflow rows first, then the cancellation-free fraction
+`(sin x cos x, sinh y cosh y) / (cos^2 x + sinh^2 y)` and its hyperbolic counterpart, with signed
+zeros carried on the bit patterns (a free product that can be `-0` uses `complex_product_double`,
+never `FMA(a, b, 0)`). `asin`/`acos` solve the scalar `|1+z|`/`|1-z|` identity in binary64
+(`sin(u)`, `cos(u)`, `|v|` from a cancellation-free `M/D` form, then `asinh(|y|/cos(u))`), with
+the C11 rows for finite/infinite axes written before the core; `asinh`/`acosh` use the same core
+through `-i asin(i z)` and `i acos(z)`, with their C11 infinity rows first (including
+`acosh(-1 + i inf) = (+inf, +PI2)`, `acosh(+-inf +- i inf)` with `PI4`/`3PI4`); `atan` uses
+`0.5 atan2(2x, 1-x^2-y^2)` and `0.25 log1p(4y/den)` on finite inputs and the C11 rows first, with
+`Re = copysign(pi/2, x)` on the imaginary axis (`atan(-0 + 2i) = (-PI2, +0.549306)`); `atanh`
+uses `0.5 (atan2(y, 1+x) + atan2(y, 1-x))`, and its `x = +-1`, `x > 1`, `x < -1` rows keep
+`Im = copysign(pi/2, y)`. The full C11 signed-zero, axis, cut and infinity table is exercised in
+`tests/test_special_cases.cpp`.
+
+**C11 NaN exceptions.** The first-NaN payload rule wins over C11's partial non-NaN result for:
+`sqrt(NaN + i inf)`; `exp(+-inf + i NaN)`, `exp(NaN + i 0)`, `exp(NaN + i y)`;
+`log(+-inf + i NaN)`, `log(NaN + i inf)`; `acos(+-0 + i NaN)`, `acos(+-inf + i NaN)`,
+`acos(NaN + i inf)`, `acos(x + i NaN)`; `acosh(+-inf + i NaN)`, `acosh(NaN + i inf)`,
+`acosh(x + i NaN)`; `asinh(+inf + i NaN)`, `asinh(NaN + i 0)`, `asinh(NaN + i inf)`;
+`atanh(+inf + i NaN)`, `atanh(NaN + i 0)`, `atanh(NaN + i inf)`; `cosh(+-0 + i NaN)`,
+`cosh(+inf + i NaN)`, `cosh(NaN + i 0)`, `cosh(x + i NaN)`; `sinh(+-0 + i NaN)`,
+`sinh(+inf + i NaN)`, `sinh(NaN + i 0)`, `sinh(x + i NaN)`; `tanh(+inf + i NaN)`,
+`tanh(NaN + i 0)`, `tanh(x + i NaN)`; and the same rule for the G.6 parity derivatives of
+`sin`/`cos`/`tan`/`asin`/`atan`, and for `log2`/`log10`/`rsqrt`. `pow` has no exception beyond
+P1/P2; its P3 returns the first NaN payload on both components.
+
+**`pow` branches and conditioning.** `pow` evaluates P1-P8 in order: P1 `w = +-0 +- i0 -> (1,
++0)` (before NaN and P4), P2 `z = 1 +- i0 -> (1, +0)` (before NaN and P7), P3 NaN -> both
+components carry the first payload in `(z.re, z.im, w.re, w.im)` order, P4 `z = +-0 +- i0` with
+`w` real (`w.re > 0` incl `+inf` -> `(+0, +0)`, `w.re < 0` incl `-inf` -> `(+inf, +0)`, `w`
+non-real -> `(qNaN, qNaN)`), P5 real finite integer exponent by exponentiation by squaring on
+the bits with block rescaling, P6 real base and real finite non-integer exponent by
+`r * (cos(pi a), sin(pi a))` with exact half-integers, P7 real base (positive finite or `+inf`,
+`y = +-0`) with real `+-inf` exponent -> `(ulpgrad::pow(x, w.re), Z(sb(z.im) ^ sb(w.re)))`, and
+P8 `exp(w log z)` for the rest. P5's golden reference pins the exact squaring formula on
+`fractions.Fraction` rather than mpmath's complex power: the error of `exp(w log z)` grows with
+`|n|` (phase amplification about `n * eps`), so at `n = 100` the 160-digit reference differs
+from the pinned result by 580 ULP (`re`) and 10 ULP (`im`), and at `n = 2^20` by 359,048 and
+177,166 ULP; the earlier claim of `~log2|n| ULP + 1` is not what the measurement shows. P8 uses
+binary64 `L`, `theta`, `A` and `B` up to `|w| < 2^119`; when `|B| < 2^-8` it evaluates sine and
+cosine with a double Taylor polynomial (a float32 `B` would be quantised on its coarse subnormal
+grid), otherwise it splits `B` into float32 hi + lo and forms `sin`/`cos` with binary32
+`sincos` + `multiply_ieee`/`add_ieee`; for non-finite components or `|w| >= 2^119` it uses the
+direct binary32 formula (whose phase accuracy is not claimed). The declared `pow` bound 3 / 2
+ULP is a sample maximum: the random P8 blocks have `|w| <= 8` and the threshold blocks reach
+`|w| = 254` (finite results within the 3 / 2 ULP sample maximum); `|w| >= 2^119` uses the direct
+binary32 path, outside the bound in `|w|`. The conditioning error grows roughly linearly with
+`|w|` and is amplified near zeros of a component: at `z = (0x3f519aef, 0x3f12f99b)`,
+`w = (0x4e6e6b28, 0x3f800000)` the real component measures 761 ULP (im 1 ULP), and with
+`w.re = 0x506e6b28` (`~1.6e10`) the same point measures 38 / 882 ULP; with `w.re ~ 2.5e10` the
+magnitude overflows to `+-inf` for this `z`. Measured bounds on the sample are 3 / 2 ULP for
+`pow`, 1 / 1 for
+`asin`/`acos`/`atan`/`asinh`/`acosh`, 2 / 2 for `exp`/`sqrt`/`log2`/`log10`/`sin`/`sinh`/`atanh`,
+2 / 3 for `cos`/`cosh`, 3 / 4 for `tanh`, 4 / 4 for `tan`, 5 / 6 for `rsqrt`, 1 / 2 for `log`,
+and 2 / 2 / 2 / 3 for `sincos` (`sin re`, `sin im`, `cos re`, `cos im`). The sample is stratified
+as for C1 (15,664 points per unary file, 27,060 for `pow`) and populates all eight buckets in
+every record.
+
+**Conditioning and the 140-digit reference.** The complex files need more than the 70 digits of
+the scalar trig reference because one result component can sit far below the ULP of the other:
+for `atan`/`atanh` a result as small as `y/x^2` can be about `1e-121` relative to an `O(1)`
+sibling, which 70-digit mpmath rounds to the wrong zero sign (the float32 pattern is unchanged
+as an ULP of `+-0` is zero, but the sign would drift). The golden files are therefore generated at
+140 digits; a 140-digit spot check on the near-axis, near-cut and worst rows resolves those
+signs and agrees with the direct float32 rounding, and the remaining conditioning limits are the
+input quantisation at poles and branch points (the sample carries the threshold and cut strata
+on purpose). The 20 golden files, their 42 measured records in `data/error-bounds.json` (111
+total), the `tables.h` constants and the device slots are regenerated from the same measurement;
+host and GCC bounds are identical.
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at

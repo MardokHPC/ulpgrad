@@ -86,6 +86,8 @@ void run_ftz_off_typed(const float* x, std::uint64_t* out, int n);
 void run_ftz_on_typed(const float* x, std::uint64_t* out, int n);
 void run_ftz_off_complex_unary(const float* re_in, const float* im_in, float* out, int n);
 void run_ftz_on_complex_unary(const float* re_in, const float* im_in, float* out, int n);
+void run_ftz_off_complex_analytic(const float* re_in, const float* im_in, float* out, int n);
+void run_ftz_on_complex_analytic(const float* re_in, const float* im_in, float* out, int n);
 void run_ftz_off_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
                                 const float* bi_in, float* out, std::uint64_t* raw, int n);
 void run_ftz_on_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
@@ -1009,39 +1011,83 @@ bool check_fma(const std::string& directory, const char* name, int bound,
 // --------------------------------------------------------------------------- //
 
 constexpr int kComplexUnaryColumns = 11;
-constexpr int kComplexBinaryColumns = 8;
+constexpr int kComplexAnalyticColumns = 40;
+constexpr int kComplexBinaryColumns = 10;
+constexpr int kComplexHostColumns = kComplexAnalyticColumns;
 
 struct ComplexFileSpec {
     const char* name;
     int arity;
     int outputs;
-    int column[2];  // kernel output column per result (raw column for bool results)
-    int bounds[2];  // declared bound per result
+    int column[4];  // kernel output column per result (raw column for bool results)
+    int bounds[4];  // declared bound per result
     int exact;      // 1 when the result is bool
+    int analytic;   // 1 when the file runs on the C2-C4 unary analytic kernel
 };
 
 constexpr ComplexFileSpec kComplexFiles[] = {
-    {"complex_abs", 2, 1, {0, 0}, {ulpgrad::complex_abs_max_ulp, 0}, 0},
-    {"complex_arg", 2, 1, {1, 0}, {ulpgrad::complex_arg_max_ulp, 0}, 0},
+    {"complex_abs", 2, 1, {0, 0}, {ulpgrad::complex_abs_max_ulp, 0}, 0, 0},
+    {"complex_arg", 2, 1, {1, 0}, {ulpgrad::complex_arg_max_ulp, 0}, 0, 0},
     {"complex_conj", 2, 2, {2, 3},
-     {ulpgrad::complex_conj_re_max_ulp, ulpgrad::complex_conj_im_max_ulp}, 0},
-    {"complex_norm", 2, 1, {4, 0}, {ulpgrad::complex_norm_max_ulp, 0}, 0},
+     {ulpgrad::complex_conj_re_max_ulp, ulpgrad::complex_conj_im_max_ulp}, 0, 0},
+    {"complex_norm", 2, 1, {4, 0}, {ulpgrad::complex_norm_max_ulp, 0}, 0, 0},
     {"complex_proj", 2, 2, {5, 6},
-     {ulpgrad::complex_proj_re_max_ulp, ulpgrad::complex_proj_im_max_ulp}, 0},
+     {ulpgrad::complex_proj_re_max_ulp, ulpgrad::complex_proj_im_max_ulp}, 0, 0},
     {"complex_polar", 2, 2, {7, 8},
-     {ulpgrad::complex_polar_re_max_ulp, ulpgrad::complex_polar_im_max_ulp}, 0},
+     {ulpgrad::complex_polar_re_max_ulp, ulpgrad::complex_polar_im_max_ulp}, 0, 0},
     {"complex_add", 4, 2, {0, 1},
-     {ulpgrad::complex_add_re_max_ulp, ulpgrad::complex_add_im_max_ulp}, 0},
+     {ulpgrad::complex_add_re_max_ulp, ulpgrad::complex_add_im_max_ulp}, 0, 0},
     {"complex_sub", 4, 2, {2, 3},
-     {ulpgrad::complex_sub_re_max_ulp, ulpgrad::complex_sub_im_max_ulp}, 0},
+     {ulpgrad::complex_sub_re_max_ulp, ulpgrad::complex_sub_im_max_ulp}, 0, 0},
     {"complex_neg", 2, 2, {9, 10},
-     {ulpgrad::complex_neg_re_max_ulp, ulpgrad::complex_neg_im_max_ulp}, 0},
+     {ulpgrad::complex_neg_re_max_ulp, ulpgrad::complex_neg_im_max_ulp}, 0, 0},
     {"complex_mul", 4, 2, {4, 5},
-     {ulpgrad::complex_mul_re_max_ulp, ulpgrad::complex_mul_im_max_ulp}, 0},
+     {ulpgrad::complex_mul_re_max_ulp, ulpgrad::complex_mul_im_max_ulp}, 0, 0},
     {"complex_div", 4, 2, {6, 7},
-     {ulpgrad::complex_div_re_max_ulp, ulpgrad::complex_div_im_max_ulp}, 0},
-    {"complex_eq", 4, 1, {0, 0}, {ulpgrad::complex_eq_max_mismatches, 0}, 1},
-    {"complex_ne", 4, 1, {1, 0}, {ulpgrad::complex_ne_max_mismatches, 0}, 1},
+     {ulpgrad::complex_div_re_max_ulp, ulpgrad::complex_div_im_max_ulp}, 0, 0},
+    {"complex_eq", 4, 1, {0, 0}, {ulpgrad::complex_eq_max_mismatches, 0}, 1, 0},
+    {"complex_ne", 4, 1, {1, 0}, {ulpgrad::complex_ne_max_mismatches, 0}, 1, 0},
+    {"complex_exp", 2, 2, {0, 1},
+     {ulpgrad::complex_exp_re_max_ulp, ulpgrad::complex_exp_im_max_ulp}, 0, 1},
+    {"complex_log", 2, 2, {2, 3},
+     {ulpgrad::complex_log_re_max_ulp, ulpgrad::complex_log_im_max_ulp}, 0, 1},
+    {"complex_log2", 2, 2, {4, 5},
+     {ulpgrad::complex_log2_re_max_ulp, ulpgrad::complex_log2_im_max_ulp}, 0, 1},
+    {"complex_log10", 2, 2, {6, 7},
+     {ulpgrad::complex_log10_re_max_ulp, ulpgrad::complex_log10_im_max_ulp}, 0, 1},
+    {"complex_sqrt", 2, 2, {8, 9},
+     {ulpgrad::complex_sqrt_re_max_ulp, ulpgrad::complex_sqrt_im_max_ulp}, 0, 1},
+    {"complex_rsqrt", 2, 2, {10, 11},
+     {ulpgrad::complex_rsqrt_re_max_ulp, ulpgrad::complex_rsqrt_im_max_ulp}, 0, 1},
+    {"complex_pow", 4, 2, {8, 9},
+     {ulpgrad::complex_pow_re_max_ulp, ulpgrad::complex_pow_im_max_ulp}, 0, 0},
+    {"complex_sin", 2, 2, {12, 13},
+     {ulpgrad::complex_sin_re_max_ulp, ulpgrad::complex_sin_im_max_ulp}, 0, 1},
+    {"complex_cos", 2, 2, {14, 15},
+     {ulpgrad::complex_cos_re_max_ulp, ulpgrad::complex_cos_im_max_ulp}, 0, 1},
+    {"complex_sincos", 2, 4, {16, 17, 18, 19},
+     {ulpgrad::complex_sincos_sin_re_max_ulp, ulpgrad::complex_sincos_sin_im_max_ulp,
+      ulpgrad::complex_sincos_cos_re_max_ulp, ulpgrad::complex_sincos_cos_im_max_ulp}, 0, 1},
+    {"complex_tan", 2, 2, {20, 21},
+     {ulpgrad::complex_tan_re_max_ulp, ulpgrad::complex_tan_im_max_ulp}, 0, 1},
+    {"complex_asin", 2, 2, {22, 23},
+     {ulpgrad::complex_asin_re_max_ulp, ulpgrad::complex_asin_im_max_ulp}, 0, 1},
+    {"complex_acos", 2, 2, {24, 25},
+     {ulpgrad::complex_acos_re_max_ulp, ulpgrad::complex_acos_im_max_ulp}, 0, 1},
+    {"complex_atan", 2, 2, {26, 27},
+     {ulpgrad::complex_atan_re_max_ulp, ulpgrad::complex_atan_im_max_ulp}, 0, 1},
+    {"complex_sinh", 2, 2, {28, 29},
+     {ulpgrad::complex_sinh_re_max_ulp, ulpgrad::complex_sinh_im_max_ulp}, 0, 1},
+    {"complex_cosh", 2, 2, {30, 31},
+     {ulpgrad::complex_cosh_re_max_ulp, ulpgrad::complex_cosh_im_max_ulp}, 0, 1},
+    {"complex_tanh", 2, 2, {32, 33},
+     {ulpgrad::complex_tanh_re_max_ulp, ulpgrad::complex_tanh_im_max_ulp}, 0, 1},
+    {"complex_asinh", 2, 2, {34, 35},
+     {ulpgrad::complex_asinh_re_max_ulp, ulpgrad::complex_asinh_im_max_ulp}, 0, 1},
+    {"complex_acosh", 2, 2, {36, 37},
+     {ulpgrad::complex_acosh_re_max_ulp, ulpgrad::complex_acosh_im_max_ulp}, 0, 1},
+    {"complex_atanh", 2, 2, {38, 39},
+     {ulpgrad::complex_atanh_re_max_ulp, ulpgrad::complex_atanh_im_max_ulp}, 0, 1},
 };
 constexpr int kComplexFileCount = static_cast<int>(sizeof kComplexFiles / sizeof kComplexFiles[0]);
 
@@ -1080,8 +1126,76 @@ void host_complex_binary_point(float ar, float ai, float br, float bi, float* ou
     const ulpgrad::complex quot = a / b;
     out[6] = quot.re;
     out[7] = quot.im;
+    const ulpgrad::complex cpow = ulpgrad::pow(a, b);
+    out[8] = cpow.re;
+    out[9] = cpow.im;
     raw[0] = (a == b) ? 1u : 0u;
     raw[1] = (a != b) ? 1u : 0u;
+}
+
+void host_complex_analytic_point(float re, float im, float* out) {
+    const ulpgrad::complex z{re, im};
+    const ulpgrad::complex ce = ulpgrad::exp(z);
+    out[0] = ce.re;
+    out[1] = ce.im;
+    const ulpgrad::complex cl = ulpgrad::log(z);
+    out[2] = cl.re;
+    out[3] = cl.im;
+    const ulpgrad::complex cl2 = ulpgrad::log2(z);
+    out[4] = cl2.re;
+    out[5] = cl2.im;
+    const ulpgrad::complex cl10 = ulpgrad::log10(z);
+    out[6] = cl10.re;
+    out[7] = cl10.im;
+    const ulpgrad::complex csq = ulpgrad::sqrt(z);
+    out[8] = csq.re;
+    out[9] = csq.im;
+    const ulpgrad::complex crs = ulpgrad::rsqrt(z);
+    out[10] = crs.re;
+    out[11] = crs.im;
+    const ulpgrad::complex csn = ulpgrad::sin(z);
+    out[12] = csn.re;
+    out[13] = csn.im;
+    const ulpgrad::complex ccs = ulpgrad::cos(z);
+    out[14] = ccs.re;
+    out[15] = ccs.im;
+    ulpgrad::complex scs{0.0f, 0.0f};
+    ulpgrad::complex scc{0.0f, 0.0f};
+    ulpgrad::sincos(z, &scs, &scc);
+    out[16] = scs.re;
+    out[17] = scs.im;
+    out[18] = scc.re;
+    out[19] = scc.im;
+    const ulpgrad::complex ctn = ulpgrad::tan(z);
+    out[20] = ctn.re;
+    out[21] = ctn.im;
+    const ulpgrad::complex cas = ulpgrad::asin(z);
+    out[22] = cas.re;
+    out[23] = cas.im;
+    const ulpgrad::complex cac = ulpgrad::acos(z);
+    out[24] = cac.re;
+    out[25] = cac.im;
+    const ulpgrad::complex cat = ulpgrad::atan(z);
+    out[26] = cat.re;
+    out[27] = cat.im;
+    const ulpgrad::complex csh = ulpgrad::sinh(z);
+    out[28] = csh.re;
+    out[29] = csh.im;
+    const ulpgrad::complex cch = ulpgrad::cosh(z);
+    out[30] = cch.re;
+    out[31] = cch.im;
+    const ulpgrad::complex cth = ulpgrad::tanh(z);
+    out[32] = cth.re;
+    out[33] = cth.im;
+    const ulpgrad::complex cash = ulpgrad::asinh(z);
+    out[34] = cash.re;
+    out[35] = cash.im;
+    const ulpgrad::complex cach = ulpgrad::acosh(z);
+    out[36] = cach.re;
+    out[37] = cach.im;
+    const ulpgrad::complex cath = ulpgrad::atanh(z);
+    out[38] = cath.re;
+    out[39] = cath.im;
 }
 
 bool run_complex_unary_both(const std::vector<std::uint32_t>& re_bits,
@@ -1126,6 +1240,58 @@ bool run_complex_unary_both(const std::vector<std::uint32_t>& re_bits,
     if (ok) {
         off->resize(static_cast<std::size_t>(n) * kComplexUnaryColumns);
         on->resize(static_cast<std::size_t>(n) * kComplexUnaryColumns);
+        ok = cudaMemcpy(off->data(), device_off, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess &&
+             cudaMemcpy(on->data(), device_on, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess;
+    }
+    cudaFree(device_re);
+    cudaFree(device_im);
+    cudaFree(device_off);
+    cudaFree(device_on);
+    return ok;
+}
+
+bool run_complex_analytic_both(const std::vector<std::uint32_t>& re_bits,
+                               const std::vector<std::uint32_t>& im_bits, std::vector<float>* off,
+                               std::vector<float>* on) {
+    const int n = static_cast<int>(re_bits.size());
+    const std::size_t bytes = static_cast<std::size_t>(n) * sizeof(float);
+    const std::size_t out_bytes = bytes * kComplexAnalyticColumns;
+    std::vector<float> re(n);
+    std::vector<float> im(n);
+    for (int i = 0; i < n; ++i) {
+        re[static_cast<std::size_t>(i)] = bit_pattern_to_float(re_bits[static_cast<std::size_t>(i)]);
+        im[static_cast<std::size_t>(i)] = bit_pattern_to_float(im_bits[static_cast<std::size_t>(i)]);
+    }
+    float* device_re = nullptr;
+    float* device_im = nullptr;
+    float* device_off = nullptr;
+    float* device_on = nullptr;
+    if (cudaMalloc(&device_re, bytes) != cudaSuccess || cudaMalloc(&device_im, bytes) != cudaSuccess ||
+        cudaMalloc(&device_off, out_bytes) != cudaSuccess ||
+        cudaMalloc(&device_on, out_bytes) != cudaSuccess) {
+        std::fprintf(stderr, "cudaMalloc failed (complex analytic)\n");
+        cudaFree(device_re);
+        cudaFree(device_im);
+        cudaFree(device_off);
+        cudaFree(device_on);
+        return false;
+    }
+    bool ok = cudaMemcpy(device_re, re.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess &&
+              cudaMemcpy(device_im, im.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess;
+    if (ok) {
+        run_ftz_off_complex_analytic(device_re, device_im, device_off, n);
+        const cudaError_t off_error = cudaDeviceSynchronize();
+        run_ftz_on_complex_analytic(device_re, device_im, device_on, n);
+        const cudaError_t on_error = cudaDeviceSynchronize();
+        if (off_error != cudaSuccess || on_error != cudaSuccess) {
+            std::fprintf(stderr, "kernel failed (complex analytic): %s\n",
+                         cudaGetErrorString(off_error != cudaSuccess ? off_error : on_error));
+            ok = false;
+        }
+    }
+    if (ok) {
+        off->resize(static_cast<std::size_t>(n) * kComplexAnalyticColumns);
+        on->resize(static_cast<std::size_t>(n) * kComplexAnalyticColumns);
         ok = cudaMemcpy(off->data(), device_off, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess &&
              cudaMemcpy(on->data(), device_on, out_bytes, cudaMemcpyDeviceToHost) == cudaSuccess;
     }
@@ -1270,7 +1436,11 @@ bool check_complex_file(const std::string& directory, const ComplexFileSpec& spe
     std::vector<std::uint64_t> raw_off;
     std::vector<std::uint64_t> raw_on;
     if (spec.arity == 2) {
-        if (!run_complex_unary_both(cols[0], cols[1], &off, &on)) {
+        if (spec.analytic != 0) {
+            if (!run_complex_analytic_both(cols[0], cols[1], &off, &on)) {
+                return false;
+            }
+        } else if (!run_complex_unary_both(cols[0], cols[1], &off, &on)) {
             return false;
         }
     } else if (!run_complex_binary_both(cols[0], cols[1], cols[2], cols[3], &off, &on, &raw_off,
@@ -1279,15 +1449,20 @@ bool check_complex_file(const std::string& directory, const ComplexFileSpec& spe
     }
     for (int row = 0; row < n; ++row) {
         const std::size_t at = static_cast<std::size_t>(row);
-        float host_float[kComplexUnaryColumns] = {};
+        float host_float[kComplexHostColumns] = {};
         std::uint64_t host_raw[2] = {};
         bool argument_is_nan = false;
         for (int a = 0; a < spec.arity; ++a) {
             argument_is_nan = argument_is_nan || is_nan_bits(cols[a][at]);
         }
         if (spec.arity == 2) {
-            host_complex_unary_point(bit_pattern_to_float(cols[0][at]),
-                                     bit_pattern_to_float(cols[1][at]), host_float);
+            if (spec.analytic != 0) {
+                host_complex_analytic_point(bit_pattern_to_float(cols[0][at]),
+                                            bit_pattern_to_float(cols[1][at]), host_float);
+            } else {
+                host_complex_unary_point(bit_pattern_to_float(cols[0][at]),
+                                         bit_pattern_to_float(cols[1][at]), host_float);
+            }
         } else {
             host_complex_binary_point(bit_pattern_to_float(cols[0][at]),
                                       bit_pattern_to_float(cols[1][at]),
@@ -1438,10 +1613,47 @@ bool check_complex(const std::string& directory, long long* golden_points,
         }
         ++chunks;
     }
+    // The C2-C4 unary block has forty output columns; a smaller chunk keeps the
+    // buffers inside the memory of a small device.
+    constexpr int kAnalyticChunk = 1 << 18;
+    std::size_t analytic_index = 0;
+    int analytic_chunks = 0;
+    while (analytic_index < kSubnormalCount) {
+        chunk.clear();
+        while (analytic_index < kSubnormalCount &&
+               static_cast<int>(chunk.size()) < kAnalyticChunk) {
+            const std::size_t k = analytic_index++;
+            if (k < kPositive) {
+                chunk.push_back(static_cast<std::uint32_t>(k + 1));
+            } else if (k < 2 * kPositive) {
+                chunk.push_back(0x80000000u | static_cast<std::uint32_t>(k - kPositive + 1));
+            } else if (k == 2 * kPositive) {
+                chunk.push_back(0x00000000u);
+            } else {
+                chunk.push_back(0x80000000u);
+            }
+        }
+        const int count = static_cast<int>(chunk.size());
+        ones.assign(static_cast<std::size_t>(count), 0x3F800000u);
+        for (int placement = 0; placement < 2; ++placement) {
+            const std::vector<std::uint32_t>& re_in = placement == 0 ? chunk : ones;
+            const std::vector<std::uint32_t>& im_in = placement == 0 ? ones : chunk;
+            if (!run_complex_analytic_both(re_in, im_in, &off, &on)) {
+                return false;
+            }
+            *sweep_points += count;
+            for (std::size_t i = 0; i < off.size(); ++i) {
+                if (float_to_bit_pattern(off[i]) != float_to_bit_pattern(on[i])) {
+                    ++(*sweep_mismatches);
+                }
+            }
+        }
+        ++analytic_chunks;
+    }
     std::printf("%-14s %9lld %9lld %9s %9s %7s  %s\n", "complex sweep", *sweep_points,
                 *sweep_mismatches, "", "", "", *sweep_mismatches == 0 && ok ? "ok" : "FAIL");
-    std::printf("complex: %d golden files (%lld points), subnormal placements %d chunks\n",
-                kComplexFileCount, *golden_points, chunks);
+    std::printf("complex: %d golden files (%lld points), subnormal placements %d + %d chunks\n",
+                kComplexFileCount, *golden_points, chunks, analytic_chunks);
     return ok && *sweep_mismatches == 0;
 }
 

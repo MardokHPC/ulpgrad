@@ -440,5 +440,27 @@ ULPGRAD_HD inline void add_unpack_bits(std::uint32_t magnitude, std::uint32_t* m
     return bit_pattern_to_float(float_to_bit_pattern(scaled) | (bits & 0x80000000u));
 }
 
+// Knuth two-sum: sum = a + b and err is the exact rounding residual of that addition.
+ULPGRAD_HD inline void two_sum(float a, float b, float* sum, float* err) noexcept {
+    const float s = a + b;
+    const float v = s - a;
+    *sum = s;
+    *err = (a - (s - v)) + (b - v);
+}
+
+// Fast two-sum for |a| >= |b|: sum = a + b and err is exact.
+ULPGRAD_HD inline void fast_two_sum(float a, float b, float* sum, float* err) noexcept {
+    const float s = a + b;
+    *sum = s;
+    *err = b - (s - a);
+}
+
+// Exact product a*b as hi + lo; the free product is pinned against contraction.
+ULPGRAD_HD inline void two_prod(float a, float b, float* hi, float* lo) noexcept {
+    const float product = ULPGRAD_FMA(a, b, 0.0f);
+    *hi = product;
+    *lo = ULPGRAD_FMA(a, b, -product);
+}
+
 }  // namespace detail
 }  // namespace ulpgrad

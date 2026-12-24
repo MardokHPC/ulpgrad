@@ -186,7 +186,76 @@ __global__ void apply_complex_unary(const float* re_in, const float* im_in, floa
     }
 }
 
-// Complex binary block: 8 float columns add/sub/mul/div and 2 raw bool columns eq/ne.
+// Complex analytic unary block: 40 columns (19 functions, sincos four outputs).
+__global__ void apply_complex_analytic(const float* re_in, const float* im_in, float* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        const ulpgrad::complex z{re_in[i], im_in[i]};
+        const ulpgrad::complex ce = ulpgrad::exp(z);
+        out[(0 * n) + i] = ce.re;
+        out[(1 * n) + i] = ce.im;
+        const ulpgrad::complex cl = ulpgrad::log(z);
+        out[(2 * n) + i] = cl.re;
+        out[(3 * n) + i] = cl.im;
+        const ulpgrad::complex cl2 = ulpgrad::log2(z);
+        out[(4 * n) + i] = cl2.re;
+        out[(5 * n) + i] = cl2.im;
+        const ulpgrad::complex cl10 = ulpgrad::log10(z);
+        out[(6 * n) + i] = cl10.re;
+        out[(7 * n) + i] = cl10.im;
+        const ulpgrad::complex csq = ulpgrad::sqrt(z);
+        out[(8 * n) + i] = csq.re;
+        out[(9 * n) + i] = csq.im;
+        const ulpgrad::complex crs = ulpgrad::rsqrt(z);
+        out[(10 * n) + i] = crs.re;
+        out[(11 * n) + i] = crs.im;
+        const ulpgrad::complex csn = ulpgrad::sin(z);
+        out[(12 * n) + i] = csn.re;
+        out[(13 * n) + i] = csn.im;
+        const ulpgrad::complex ccs = ulpgrad::cos(z);
+        out[(14 * n) + i] = ccs.re;
+        out[(15 * n) + i] = ccs.im;
+        ulpgrad::complex scs{0.0f, 0.0f};
+        ulpgrad::complex scc{0.0f, 0.0f};
+        ulpgrad::sincos(z, &scs, &scc);
+        out[(16 * n) + i] = scs.re;
+        out[(17 * n) + i] = scs.im;
+        out[(18 * n) + i] = scc.re;
+        out[(19 * n) + i] = scc.im;
+        const ulpgrad::complex ctn = ulpgrad::tan(z);
+        out[(20 * n) + i] = ctn.re;
+        out[(21 * n) + i] = ctn.im;
+        const ulpgrad::complex cas = ulpgrad::asin(z);
+        out[(22 * n) + i] = cas.re;
+        out[(23 * n) + i] = cas.im;
+        const ulpgrad::complex cac = ulpgrad::acos(z);
+        out[(24 * n) + i] = cac.re;
+        out[(25 * n) + i] = cac.im;
+        const ulpgrad::complex cat = ulpgrad::atan(z);
+        out[(26 * n) + i] = cat.re;
+        out[(27 * n) + i] = cat.im;
+        const ulpgrad::complex csh = ulpgrad::sinh(z);
+        out[(28 * n) + i] = csh.re;
+        out[(29 * n) + i] = csh.im;
+        const ulpgrad::complex cch = ulpgrad::cosh(z);
+        out[(30 * n) + i] = cch.re;
+        out[(31 * n) + i] = cch.im;
+        const ulpgrad::complex cth = ulpgrad::tanh(z);
+        out[(32 * n) + i] = cth.re;
+        out[(33 * n) + i] = cth.im;
+        const ulpgrad::complex cash = ulpgrad::asinh(z);
+        out[(34 * n) + i] = cash.re;
+        out[(35 * n) + i] = cash.im;
+        const ulpgrad::complex cach = ulpgrad::acosh(z);
+        out[(36 * n) + i] = cach.re;
+        out[(37 * n) + i] = cach.im;
+        const ulpgrad::complex cath = ulpgrad::atanh(z);
+        out[(38 * n) + i] = cath.re;
+        out[(39 * n) + i] = cath.im;
+    }
+}
+
+// Complex binary block: 10 float columns add/sub/mul/div/pow and 2 raw bool columns eq/ne.
 __global__ void apply_complex_binary(const float* ar_in, const float* ai_in, const float* br_in,
                                      const float* bi_in, float* out, std::uint64_t* raw, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -205,6 +274,9 @@ __global__ void apply_complex_binary(const float* ar_in, const float* ai_in, con
         const ulpgrad::complex quot = a / b;
         out[(6 * n) + i] = quot.re;
         out[(7 * n) + i] = quot.im;
+        const ulpgrad::complex cpow = ulpgrad::pow(a, b);
+        out[(8 * n) + i] = cpow.re;
+        out[(9 * n) + i] = cpow.im;
         raw[(0 * n) + i] = (a == b) ? 1u : 0u;
         raw[(1 * n) + i] = (a != b) ? 1u : 0u;
     }
@@ -258,6 +330,10 @@ void FTZ_RUN_TYPED(const float* x, std::uint64_t* out, int n) {
 
 void FTZ_RUN_COMPLEX_UNARY(const float* re_in, const float* im_in, float* out, int n) {
     apply_complex_unary<<<(n + 255) / 256, 256>>>(re_in, im_in, out, n);
+}
+
+void FTZ_RUN_COMPLEX_ANALYTIC(const float* re_in, const float* im_in, float* out, int n) {
+    apply_complex_analytic<<<(n + 255) / 256, 256>>>(re_in, im_in, out, n);
 }
 
 void FTZ_RUN_COMPLEX_BINARY(const float* ar_in, const float* ai_in, const float* br_in,

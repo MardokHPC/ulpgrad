@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -99,6 +100,31 @@ std::uint32_t random_normal_bits() {
     return b;
 }
 
+void expect_close_to_double(float got, double expected, const char* what) {
+    SCOPED_TRACE(what);
+    const float target = static_cast<float>(expected);
+    if (std::isnan(target)) {
+        EXPECT_TRUE(std::isnan(got));
+        return;
+    }
+    if (std::isinf(target)) {
+        EXPECT_EQ(bits_of(got), bits_of(target));
+        return;
+    }
+    if (target == 0.0f) {
+        EXPECT_LE(std::fabs(static_cast<double>(got)), 1.0e-6);
+        return;
+    }
+    EXPECT_LE(ulp_distance(got, target), 16u)
+        << "got " << got << " expected " << expected;
+}
+
+void expect_complex_close(complex got, std::complex<double> expected, const char* what) {
+    SCOPED_TRACE(what);
+    expect_close_to_double(got.re, expected.real(), what);
+    expect_close_to_double(got.im, expected.imag(), what);
+}
+
 // ----------------------------------------------------------------------------- //
 // Golden checks
 // ----------------------------------------------------------------------------- //
@@ -172,6 +198,130 @@ void eval_complex_eq(const float* in, std::uint64_t* out) {
 
 void eval_complex_ne(const float* in, std::uint64_t* out) {
     out[0] = (complex{in[0], in[1]} != complex{in[2], in[3]}) ? 1u : 0u;
+}
+
+void eval_complex_exp(const float* in, float* out) {
+    const complex z = ulpgrad::exp(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_log(const float* in, float* out) {
+    const complex z = ulpgrad::log(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_log2(const float* in, float* out) {
+    const complex z = ulpgrad::log2(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_log10(const float* in, float* out) {
+    const complex z = ulpgrad::log10(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_sqrt(const float* in, float* out) {
+    const complex z = ulpgrad::sqrt(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_rsqrt(const float* in, float* out) {
+    const complex z = ulpgrad::rsqrt(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_pow(const float* in, float* out) {
+    const complex z = ulpgrad::pow(complex{in[0], in[1]}, complex{in[2], in[3]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_sin(const float* in, float* out) {
+    const complex z = ulpgrad::sin(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_cos(const float* in, float* out) {
+    const complex z = ulpgrad::cos(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_sincos(const float* in, float* out) {
+    complex sine{0.0f, 0.0f};
+    complex cosine{0.0f, 0.0f};
+    ulpgrad::sincos(complex{in[0], in[1]}, &sine, &cosine);
+    out[0] = sine.re;
+    out[1] = sine.im;
+    out[2] = cosine.re;
+    out[3] = cosine.im;
+}
+
+void eval_complex_tan(const float* in, float* out) {
+    const complex z = ulpgrad::tan(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_asin(const float* in, float* out) {
+    const complex z = ulpgrad::asin(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_acos(const float* in, float* out) {
+    const complex z = ulpgrad::acos(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_atan(const float* in, float* out) {
+    const complex z = ulpgrad::atan(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_sinh(const float* in, float* out) {
+    const complex z = ulpgrad::sinh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_cosh(const float* in, float* out) {
+    const complex z = ulpgrad::cosh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_tanh(const float* in, float* out) {
+    const complex z = ulpgrad::tanh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_asinh(const float* in, float* out) {
+    const complex z = ulpgrad::asinh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_acosh(const float* in, float* out) {
+    const complex z = ulpgrad::acosh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
+}
+
+void eval_complex_atanh(const float* in, float* out) {
+    const complex z = ulpgrad::atanh(complex{in[0], in[1]});
+    out[0] = z.re;
+    out[1] = z.im;
 }
 
 struct Binary32Spec {
@@ -412,6 +562,169 @@ TEST(ComplexGolden, EveryFileMatchesDeclaredBound) {
         "complex_ne", 4, 1, true, nullptr, eval_complex_ne, {},
         {{0, ulpgrad::complex_ne_exact_bounds, ulpgrad::complex_ne_exact_bounds_count,
           ulpgrad::complex_ne_max_mismatches, "complex_ne"}});
+}
+
+TEST(ComplexGolden, TranscendentalFilesMatchDeclaredBound) {
+    check_golden(
+        "complex_exp", 2, 2, false, eval_complex_exp, nullptr,
+        {{0, ulpgrad::complex_exp_re_error_bounds, ulpgrad::complex_exp_re_error_bounds_count,
+          ulpgrad::complex_exp_re_max_ulp, "complex_exp re"},
+         {1, ulpgrad::complex_exp_im_error_bounds, ulpgrad::complex_exp_im_error_bounds_count,
+          ulpgrad::complex_exp_im_max_ulp, "complex_exp im"}},
+        {});
+    check_golden(
+        "complex_log", 2, 2, false, eval_complex_log, nullptr,
+        {{0, ulpgrad::complex_log_re_error_bounds, ulpgrad::complex_log_re_error_bounds_count,
+          ulpgrad::complex_log_re_max_ulp, "complex_log re"},
+         {1, ulpgrad::complex_log_im_error_bounds, ulpgrad::complex_log_im_error_bounds_count,
+          ulpgrad::complex_log_im_max_ulp, "complex_log im"}},
+        {});
+    check_golden(
+        "complex_log2", 2, 2, false, eval_complex_log2, nullptr,
+        {{0, ulpgrad::complex_log2_re_error_bounds,
+          ulpgrad::complex_log2_re_error_bounds_count, ulpgrad::complex_log2_re_max_ulp,
+          "complex_log2 re"},
+         {1, ulpgrad::complex_log2_im_error_bounds,
+          ulpgrad::complex_log2_im_error_bounds_count, ulpgrad::complex_log2_im_max_ulp,
+          "complex_log2 im"}},
+        {});
+    check_golden(
+        "complex_log10", 2, 2, false, eval_complex_log10, nullptr,
+        {{0, ulpgrad::complex_log10_re_error_bounds,
+          ulpgrad::complex_log10_re_error_bounds_count, ulpgrad::complex_log10_re_max_ulp,
+          "complex_log10 re"},
+         {1, ulpgrad::complex_log10_im_error_bounds,
+          ulpgrad::complex_log10_im_error_bounds_count, ulpgrad::complex_log10_im_max_ulp,
+          "complex_log10 im"}},
+        {});
+    check_golden(
+        "complex_sqrt", 2, 2, false, eval_complex_sqrt, nullptr,
+        {{0, ulpgrad::complex_sqrt_re_error_bounds, ulpgrad::complex_sqrt_re_error_bounds_count,
+          ulpgrad::complex_sqrt_re_max_ulp, "complex_sqrt re"},
+         {1, ulpgrad::complex_sqrt_im_error_bounds, ulpgrad::complex_sqrt_im_error_bounds_count,
+          ulpgrad::complex_sqrt_im_max_ulp, "complex_sqrt im"}},
+        {});
+    check_golden(
+        "complex_rsqrt", 2, 2, false, eval_complex_rsqrt, nullptr,
+        {{0, ulpgrad::complex_rsqrt_re_error_bounds,
+          ulpgrad::complex_rsqrt_re_error_bounds_count, ulpgrad::complex_rsqrt_re_max_ulp,
+          "complex_rsqrt re"},
+         {1, ulpgrad::complex_rsqrt_im_error_bounds,
+          ulpgrad::complex_rsqrt_im_error_bounds_count, ulpgrad::complex_rsqrt_im_max_ulp,
+          "complex_rsqrt im"}},
+        {});
+    check_golden(
+        "complex_pow", 4, 2, false, eval_complex_pow, nullptr,
+        {{0, ulpgrad::complex_pow_re_error_bounds, ulpgrad::complex_pow_re_error_bounds_count,
+          ulpgrad::complex_pow_re_max_ulp, "complex_pow re"},
+         {1, ulpgrad::complex_pow_im_error_bounds, ulpgrad::complex_pow_im_error_bounds_count,
+          ulpgrad::complex_pow_im_max_ulp, "complex_pow im"}},
+        {});
+    check_golden(
+        "complex_sin", 2, 2, false, eval_complex_sin, nullptr,
+        {{0, ulpgrad::complex_sin_re_error_bounds, ulpgrad::complex_sin_re_error_bounds_count,
+          ulpgrad::complex_sin_re_max_ulp, "complex_sin re"},
+         {1, ulpgrad::complex_sin_im_error_bounds, ulpgrad::complex_sin_im_error_bounds_count,
+          ulpgrad::complex_sin_im_max_ulp, "complex_sin im"}},
+        {});
+    check_golden(
+        "complex_cos", 2, 2, false, eval_complex_cos, nullptr,
+        {{0, ulpgrad::complex_cos_re_error_bounds, ulpgrad::complex_cos_re_error_bounds_count,
+          ulpgrad::complex_cos_re_max_ulp, "complex_cos re"},
+         {1, ulpgrad::complex_cos_im_error_bounds, ulpgrad::complex_cos_im_error_bounds_count,
+          ulpgrad::complex_cos_im_max_ulp, "complex_cos im"}},
+        {});
+    check_golden(
+        "complex_sincos", 2, 4, false, eval_complex_sincos, nullptr,
+        {{0, ulpgrad::complex_sincos_sin_re_error_bounds,
+          ulpgrad::complex_sincos_sin_re_error_bounds_count,
+          ulpgrad::complex_sincos_sin_re_max_ulp, "complex_sincos sin re"},
+         {1, ulpgrad::complex_sincos_sin_im_error_bounds,
+          ulpgrad::complex_sincos_sin_im_error_bounds_count,
+          ulpgrad::complex_sincos_sin_im_max_ulp, "complex_sincos sin im"},
+         {2, ulpgrad::complex_sincos_cos_re_error_bounds,
+          ulpgrad::complex_sincos_cos_re_error_bounds_count,
+          ulpgrad::complex_sincos_cos_re_max_ulp, "complex_sincos cos re"},
+         {3, ulpgrad::complex_sincos_cos_im_error_bounds,
+          ulpgrad::complex_sincos_cos_im_error_bounds_count,
+          ulpgrad::complex_sincos_cos_im_max_ulp, "complex_sincos cos im"}},
+        {});
+    check_golden(
+        "complex_tan", 2, 2, false, eval_complex_tan, nullptr,
+        {{0, ulpgrad::complex_tan_re_error_bounds, ulpgrad::complex_tan_re_error_bounds_count,
+          ulpgrad::complex_tan_re_max_ulp, "complex_tan re"},
+         {1, ulpgrad::complex_tan_im_error_bounds, ulpgrad::complex_tan_im_error_bounds_count,
+          ulpgrad::complex_tan_im_max_ulp, "complex_tan im"}},
+        {});
+    check_golden(
+        "complex_asin", 2, 2, false, eval_complex_asin, nullptr,
+        {{0, ulpgrad::complex_asin_re_error_bounds, ulpgrad::complex_asin_re_error_bounds_count,
+          ulpgrad::complex_asin_re_max_ulp, "complex_asin re"},
+         {1, ulpgrad::complex_asin_im_error_bounds, ulpgrad::complex_asin_im_error_bounds_count,
+          ulpgrad::complex_asin_im_max_ulp, "complex_asin im"}},
+        {});
+    check_golden(
+        "complex_acos", 2, 2, false, eval_complex_acos, nullptr,
+        {{0, ulpgrad::complex_acos_re_error_bounds, ulpgrad::complex_acos_re_error_bounds_count,
+          ulpgrad::complex_acos_re_max_ulp, "complex_acos re"},
+         {1, ulpgrad::complex_acos_im_error_bounds, ulpgrad::complex_acos_im_error_bounds_count,
+          ulpgrad::complex_acos_im_max_ulp, "complex_acos im"}},
+        {});
+    check_golden(
+        "complex_atan", 2, 2, false, eval_complex_atan, nullptr,
+        {{0, ulpgrad::complex_atan_re_error_bounds, ulpgrad::complex_atan_re_error_bounds_count,
+          ulpgrad::complex_atan_re_max_ulp, "complex_atan re"},
+         {1, ulpgrad::complex_atan_im_error_bounds, ulpgrad::complex_atan_im_error_bounds_count,
+          ulpgrad::complex_atan_im_max_ulp, "complex_atan im"}},
+        {});
+    check_golden(
+        "complex_sinh", 2, 2, false, eval_complex_sinh, nullptr,
+        {{0, ulpgrad::complex_sinh_re_error_bounds, ulpgrad::complex_sinh_re_error_bounds_count,
+          ulpgrad::complex_sinh_re_max_ulp, "complex_sinh re"},
+         {1, ulpgrad::complex_sinh_im_error_bounds, ulpgrad::complex_sinh_im_error_bounds_count,
+          ulpgrad::complex_sinh_im_max_ulp, "complex_sinh im"}},
+        {});
+    check_golden(
+        "complex_cosh", 2, 2, false, eval_complex_cosh, nullptr,
+        {{0, ulpgrad::complex_cosh_re_error_bounds, ulpgrad::complex_cosh_re_error_bounds_count,
+          ulpgrad::complex_cosh_re_max_ulp, "complex_cosh re"},
+         {1, ulpgrad::complex_cosh_im_error_bounds, ulpgrad::complex_cosh_im_error_bounds_count,
+          ulpgrad::complex_cosh_im_max_ulp, "complex_cosh im"}},
+        {});
+    check_golden(
+        "complex_tanh", 2, 2, false, eval_complex_tanh, nullptr,
+        {{0, ulpgrad::complex_tanh_re_error_bounds, ulpgrad::complex_tanh_re_error_bounds_count,
+          ulpgrad::complex_tanh_re_max_ulp, "complex_tanh re"},
+         {1, ulpgrad::complex_tanh_im_error_bounds, ulpgrad::complex_tanh_im_error_bounds_count,
+          ulpgrad::complex_tanh_im_max_ulp, "complex_tanh im"}},
+        {});
+    check_golden(
+        "complex_asinh", 2, 2, false, eval_complex_asinh, nullptr,
+        {{0, ulpgrad::complex_asinh_re_error_bounds,
+          ulpgrad::complex_asinh_re_error_bounds_count, ulpgrad::complex_asinh_re_max_ulp,
+          "complex_asinh re"},
+         {1, ulpgrad::complex_asinh_im_error_bounds,
+          ulpgrad::complex_asinh_im_error_bounds_count, ulpgrad::complex_asinh_im_max_ulp,
+          "complex_asinh im"}},
+        {});
+    check_golden(
+        "complex_acosh", 2, 2, false, eval_complex_acosh, nullptr,
+        {{0, ulpgrad::complex_acosh_re_error_bounds,
+          ulpgrad::complex_acosh_re_error_bounds_count, ulpgrad::complex_acosh_re_max_ulp,
+          "complex_acosh re"},
+         {1, ulpgrad::complex_acosh_im_error_bounds,
+          ulpgrad::complex_acosh_im_error_bounds_count, ulpgrad::complex_acosh_im_max_ulp,
+          "complex_acosh im"}},
+        {});
+    check_golden(
+        "complex_atanh", 2, 2, false, eval_complex_atanh, nullptr,
+        {{0, ulpgrad::complex_atanh_re_error_bounds,
+          ulpgrad::complex_atanh_re_error_bounds_count, ulpgrad::complex_atanh_re_max_ulp,
+          "complex_atanh re"},
+         {1, ulpgrad::complex_atanh_im_error_bounds,
+          ulpgrad::complex_atanh_im_error_bounds_count, ulpgrad::complex_atanh_im_max_ulp,
+          "complex_atanh im"}},
+        {});
 }
 
 // ----------------------------------------------------------------------------- //
@@ -839,4 +1152,81 @@ TEST(ComplexHelpers, ScaleValueMatchesLdexpAndSubnormalCases) {
         EXPECT_EQ(bits_of(scale_value(x, k)), bits_of(expected))
             << "x=0x" << std::hex << bits_of(x) << " k=" << std::dec << k;
     }
+}
+
+TEST(ComplexIdentities, StdComplexDoubleMatchesTwentyFunctionsAndIdentities) {
+    using ulpgrad::complex;
+    const complex points[] = {{0.6f, 0.8f},  {0.45f, -0.75f}, {-0.35f, 0.55f},
+                              {1.25f, 0.6f}, {-1.4f, 0.9f}};
+    const complex w{1.3f, 0.7f};
+    const std::complex<double> cw{static_cast<double>(w.re), static_cast<double>(w.im)};
+    const double half_pi = std::acos(-1.0) / 2.0;
+    for (const complex z : points) {
+        const std::complex<double> cz{static_cast<double>(z.re), static_cast<double>(z.im)};
+        expect_complex_close(ulpgrad::exp(z), std::exp(cz), "exp");
+        expect_complex_close(ulpgrad::log(z), std::log(cz), "log");
+        expect_complex_close(ulpgrad::log2(z), std::log(cz) / std::log(2.0), "log2");
+        expect_complex_close(ulpgrad::log10(z), std::log(cz) / std::log(10.0), "log10");
+        expect_complex_close(ulpgrad::sqrt(z), std::sqrt(cz), "sqrt");
+        expect_complex_close(ulpgrad::rsqrt(z), 1.0 / std::sqrt(cz), "rsqrt");
+        expect_complex_close(ulpgrad::pow(z, w), std::pow(cz, cw), "pow(z,w)");
+        expect_complex_close(ulpgrad::sin(z), std::sin(cz), "sin");
+        expect_complex_close(ulpgrad::cos(z), std::cos(cz), "cos");
+        expect_complex_close(ulpgrad::tan(z), std::tan(cz), "tan");
+        expect_complex_close(ulpgrad::asin(z), std::asin(cz), "asin");
+        expect_complex_close(ulpgrad::acos(z), std::acos(cz), "acos");
+        expect_complex_close(ulpgrad::atan(z), std::atan(cz), "atan");
+        expect_complex_close(ulpgrad::sinh(z), std::sinh(cz), "sinh");
+        expect_complex_close(ulpgrad::cosh(z), std::cosh(cz), "cosh");
+        expect_complex_close(ulpgrad::tanh(z), std::tanh(cz), "tanh");
+        expect_complex_close(ulpgrad::asinh(z), std::asinh(cz), "asinh");
+        expect_complex_close(ulpgrad::acosh(z), std::acosh(cz), "acosh");
+        expect_complex_close(ulpgrad::atanh(z), std::atanh(cz), "atanh");
+
+        const complex s = ulpgrad::sin(z);
+        const complex c = ulpgrad::cos(z);
+        expect_complex_close(s * s + c * c, std::complex<double>(1.0, 0.0),
+                             "sin^2+cos^2");
+        const complex sh = ulpgrad::sinh(z);
+        const complex ch = ulpgrad::cosh(z);
+        expect_complex_close(ch * ch - sh * sh, std::complex<double>(1.0, 0.0),
+                             "cosh^2-sinh^2");
+        expect_complex_close(ulpgrad::exp(ulpgrad::log(z)), cz, "exp(log z)");
+        const complex root = ulpgrad::sqrt(z);
+        expect_complex_close(root * root, cz, "sqrt(z)^2");
+        expect_complex_close(ulpgrad::tanh(z), std::sinh(cz) / std::cosh(cz),
+                             "tanh=sinh/cosh");
+        expect_complex_close(ulpgrad::acos(z),
+                             std::complex<double>(half_pi, 0.0) - std::asin(cz),
+                             "acos=pi/2-asin");
+        expect_complex_close(ulpgrad::pow(z, complex{1.0f, 0.0f}), cz, "pow(z,1)");
+        expect_complex_close(ulpgrad::pow(z, complex{0.0f, 0.0f}),
+                             std::complex<double>(1.0, 0.0), "pow(z,0)");
+        expect_complex_close(ulpgrad::pow(z, complex{-1.0f, 0.0f}), 1.0 / cz,
+                             "pow(z,-1)");
+    }
+}
+
+TEST(ComplexConditioning, PowP5AndP8MeasuredOutsideSample) {
+    using ulpgrad::complex;
+    const complex z5{from_bits(0x3F19999Au), from_bits(0x3F4CCCCDu)};
+    const complex p100 = ulpgrad::pow(z5, complex{100.0f, 0.0f});
+    EXPECT_EQ(ulp_distance(p100.re, from_bits(0x3D57182Cu)), 580u);
+    EXPECT_EQ(ulp_distance(p100.im, from_bits(0xBF7FA5BBu)), 10u);
+    const complex p2_20 = ulpgrad::pow(z5, complex{1048576.0f, 0.0f});
+    EXPECT_EQ(ulp_distance(p2_20.re, from_bits(0xBF2A80B0u)), 359048u);
+    EXPECT_EQ(ulp_distance(p2_20.im, from_bits(0xBF478FD6u)), 177166u);
+    const complex z8{from_bits(0x3F519AEFu), from_bits(0x3F12F99Bu)};
+    const complex w8{from_bits(0x4E6E6B28u), from_bits(0x3F800000u)};
+    const complex p8 = ulpgrad::pow(z8, w8);
+    EXPECT_EQ(ulp_distance(p8.re, from_bits(0xBF937484u)), 761u);
+    EXPECT_EQ(ulp_distance(p8.im, from_bits(0x42D3E8F4u)), 1u);
+    const complex w16{from_bits(0x506E6B28u), from_bits(0x3F800000u)};
+    const complex p16 = ulpgrad::pow(z8, w16);
+    EXPECT_EQ(ulp_distance(p16.re, from_bits(0x7BE6BD85u)), 38u);
+    EXPECT_EQ(ulp_distance(p16.im, from_bits(0x7AA230DDu)), 882u);
+    const complex w25{from_bits(0x50BA43B7u), from_bits(0x3F800000u)};
+    const complex p25 = ulpgrad::pow(z8, w25);
+    EXPECT_EQ(bits_of(p25.re), 0xFF800000u);
+    EXPECT_EQ(bits_of(p25.im), 0x7F800000u);
 }
