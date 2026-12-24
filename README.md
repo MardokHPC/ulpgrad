@@ -402,11 +402,16 @@ no `alpaka::math` counterpart and are called directly.
 `include/ulpgrad/alpaka/math_impl_fp64.h` is the double half, a separate header so `math_impl.h`
 stays the float one: the same 39 functors specialized for `double` on the same `MathImpl` tag, each
 dispatching to `ulpgrad::fp64::*`, covering all 39 fp64 functions (nothing of the line is left out;
-`Arg` and `Conj` remain the two alpaka functors with no counterpart). It is off by default
-(`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
+`Arg` and `Conj` remain the two alpaka functors with no counterpart in the float and double
+headers). `include/ulpgrad/alpaka/math_impl_complex.h` is the complex half on the same tag: the 23
+complex functors `alpaka::math::Complex` lists — `Abs` through `Tanh`, `Arg` and `Conj` included —
+specialized for `ulpgrad::complex` and dispatching to `ulpgrad::*` (19 return `ulpgrad::complex`,
+`Abs` and `Arg` return `float`, `SinCos` writes both outputs, and `Pow` claims only the
+`(complex, complex)` pair; the mixed forms are not claimed, and `alpaka::math::Complex` is not
+specialized). It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
 C++17, CMake 3.18 and free of alpaka headers. The example wires 37 float counters (35 functors plus
-2 ADL probes) and 39 fp64 counters and runs on CPU and CUDA backends in
-WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
+2 ADL probes), 39 fp64 counters and 23 complex counters (37 + 39 + 23 = 99), and runs on CPU and
+CUDA backends in WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
 [`docs/alpaka.md`](docs/alpaka.md).
 
 ## Benchmarks
@@ -448,7 +453,8 @@ instruction-issue case.
   the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the
   inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
   functions and `fma`, `fmod`, `remainder`), with
-  no `expm1`, no `log1p`, no vectors, no `half`; the double alpaka adapter is opt-in as well. `erfc` is
+  no `expm1`, no `log1p`, no vectors, no `half`; the double and complex alpaka adapters are opt-in
+  as well. `erfc` is
   3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;
