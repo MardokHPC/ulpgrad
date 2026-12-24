@@ -13,7 +13,16 @@ class-typed argument.
 `include/ulpgrad/alpaka/math_impl_fp64.h` is the opt-in double half, a separate header so
 `math_impl.h` stays the float one: the same 39 functors specialized for `double`, each dispatching
 to `ulpgrad::fp64::*`. A second kernel in the same example wires all 39 of them against the direct
-call through 39 more counters, so the run prints 76 wiring checks (37 float, 39 fp64).
+call through 39 more counters.
+
+`include/ulpgrad/alpaka/math_impl_complex.h` is the opt-in complex half: the 23 functors
+`alpaka::math::Complex` lists (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
+`Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
+`Sqrt`, `Tan`, `Tanh`) specialized for `ulpgrad::complex` on the same `MathImpl` tag, each
+dispatching to `ulpgrad::*`; `Arg` and `Conj` are included, `Pow` claims only the complex-complex
+pair, and `alpaka::math::Complex` is not specialized. A third kernel in the same example wires all
+23 of them against the direct calls through 23 more counters. The run prints 99 wiring checks
+(37 float, 39 fp64, 23 complex), 8/8 each on the CPU and CUDA backends.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language

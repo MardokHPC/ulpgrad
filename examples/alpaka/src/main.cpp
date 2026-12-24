@@ -16,12 +16,17 @@
 // The double half comes from include/ulpgrad/alpaka/math_impl_fp64.h and wires
 // all 39 fp64 specializations, each against ulpgrad::fp64::*: 37 float counters
 // plus 39 fp64 counters.
+//
+// The complex half comes from include/ulpgrad/alpaka/math_impl_complex.h and
+// wires all 23 complex specializations, each against ulpgrad::*, in a third
+// kernel: 23 more counters, 99 in total (37 float, 39 fp64, 23 complex).
 
 #include <alpaka/alpaka.hpp>
 #include <ulpgrad/alpaka/math_impl.h>
 // The fp64 adapter header pulls every fp64 header it dispatches to, so the
 // direct ulpgrad::fp64::* calls below need no separate include.
 #include <ulpgrad/alpaka/math_impl_fp64.h>
+#include <ulpgrad/alpaka/math_impl_complex.h>
 #include <ulpgrad/fma.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/inverse_hyperbolic.h>
@@ -147,6 +152,31 @@ constexpr std::uint64_t kFp64LlroundOpAgrees = 1ull << 36;
 constexpr std::uint64_t kFp64MinOpAgrees = 1ull << 37;
 constexpr std::uint64_t kFp64MaxOpAgrees = 1ull << 38;
 
+// The 23 complex flags live in a third word, same order as the complex functors.
+constexpr std::uint64_t kComplexAbsOpAgrees = 1ull << 0;
+constexpr std::uint64_t kComplexAcosOpAgrees = 1ull << 1;
+constexpr std::uint64_t kComplexAcoshOpAgrees = 1ull << 2;
+constexpr std::uint64_t kComplexArgOpAgrees = 1ull << 3;
+constexpr std::uint64_t kComplexAsinOpAgrees = 1ull << 4;
+constexpr std::uint64_t kComplexAsinhOpAgrees = 1ull << 5;
+constexpr std::uint64_t kComplexAtanOpAgrees = 1ull << 6;
+constexpr std::uint64_t kComplexAtanhOpAgrees = 1ull << 7;
+constexpr std::uint64_t kComplexConjOpAgrees = 1ull << 8;
+constexpr std::uint64_t kComplexCosOpAgrees = 1ull << 9;
+constexpr std::uint64_t kComplexCoshOpAgrees = 1ull << 10;
+constexpr std::uint64_t kComplexExpOpAgrees = 1ull << 11;
+constexpr std::uint64_t kComplexLogOpAgrees = 1ull << 12;
+constexpr std::uint64_t kComplexLog2OpAgrees = 1ull << 13;
+constexpr std::uint64_t kComplexLog10OpAgrees = 1ull << 14;
+constexpr std::uint64_t kComplexPowOpAgrees = 1ull << 15;
+constexpr std::uint64_t kComplexRsqrtOpAgrees = 1ull << 16;
+constexpr std::uint64_t kComplexSinOpAgrees = 1ull << 17;
+constexpr std::uint64_t kComplexSinhOpAgrees = 1ull << 18;
+constexpr std::uint64_t kComplexSinCosOpAgrees = 1ull << 19;
+constexpr std::uint64_t kComplexSqrtOpAgrees = 1ull << 20;
+constexpr std::uint64_t kComplexTanOpAgrees = 1ull << 21;
+constexpr std::uint64_t kComplexTanhOpAgrees = 1ull << 22;
+
 // NaN-aware equality, and device-safe: two NaNs count as the same answer even
 // when their payloads differ, which the bits column shows separately.
 ULPGRAD_HD inline auto same_value(float a, float b) -> bool
@@ -157,6 +187,11 @@ ULPGRAD_HD inline auto same_value(float a, float b) -> bool
 ULPGRAD_HD inline auto same_value(double a, double b) -> bool
 {
     return a == b || (a != a && b != b);
+}
+
+ULPGRAD_HD inline auto same_value(ulpgrad::complex a, ulpgrad::complex b) -> bool
+{
+    return same_value(a.re, b.re) && same_value(a.im, b.im);
 }
 
 struct ProbeKernel
@@ -528,6 +563,130 @@ struct Fp64ProbeKernel
     }
 };
 
+// The complex half: all 23 complex specializations against ulpgrad::*, in a
+// kernel of its own so neither translation lives inside another's frame.
+struct ComplexProbeKernel
+{
+    template<typename T_Acc>
+    ALPAKA_FN_ACC void operator()(
+        T_Acc const& acc,
+        alpaka::concepts::IDataSource auto const& zRe,
+        alpaka::concepts::IDataSource auto const& zIm,
+        alpaka::concepts::IDataSource auto const& wRe,
+        alpaka::concepts::IDataSource auto const& wIm,
+        alpaka::concepts::IMdSpan auto flagsComplex,
+        std::uint32_t size) const
+    {
+        auto const mathImpl = ulpgrad::alpaka::mathImpl;
+        for(auto [i] :
+            alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::threadsInGrid, alpaka::IdxRange{size}))
+        {
+            ulpgrad::complex const z{zRe[i], zIm[i]};
+            ulpgrad::complex const w{wRe[i], wIm[i]};
+            std::uint64_t c = 0u;
+            if(same_value(
+                   alpaka::math::internal::Abs::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::abs(z)))
+                c |= kComplexAbsOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acos::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::acos(z)))
+                c |= kComplexAcosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Acosh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::acosh(z)))
+                c |= kComplexAcoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Arg::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::arg(z)))
+                c |= kComplexArgOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asin::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::asin(z)))
+                c |= kComplexAsinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Asinh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::asinh(z)))
+                c |= kComplexAsinhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atan::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::atan(z)))
+                c |= kComplexAtanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Atanh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::atanh(z)))
+                c |= kComplexAtanhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Conj::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::conj(z)))
+                c |= kComplexConjOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cos::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::cos(z)))
+                c |= kComplexCosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Cosh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::cosh(z)))
+                c |= kComplexCoshOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Exp::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::exp(z)))
+                c |= kComplexExpOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::log(z)))
+                c |= kComplexLogOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log2::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::log2(z)))
+                c |= kComplexLog2OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log10::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::log10(z)))
+                c |= kComplexLog10OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex,
+                                                ulpgrad::complex>{}(mathImpl, z, w),
+                   ulpgrad::pow(z, w)))
+                c |= kComplexPowOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Rsqrt::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::rsqrt(z)))
+                c |= kComplexRsqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sin::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::sin(z)))
+                c |= kComplexSinOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sinh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::sinh(z)))
+                c |= kComplexSinhOpAgrees;
+            ulpgrad::complex directSin{0.0f, 0.0f};
+            ulpgrad::complex directCos{0.0f, 0.0f};
+            ulpgrad::sincos(z, &directSin, &directCos);
+            ulpgrad::complex opSin{0.0f, 0.0f};
+            ulpgrad::complex opCos{0.0f, 0.0f};
+            alpaka::math::internal::SinCos::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(
+                mathImpl, z, opSin, opCos);
+            if(same_value(opSin, directSin) && same_value(opCos, directCos))
+                c |= kComplexSinCosOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Sqrt::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::sqrt(z)))
+                c |= kComplexSqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tan::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::tan(z)))
+                c |= kComplexTanOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tanh::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>{}(mathImpl, z),
+                   ulpgrad::tanh(z)))
+                c |= kComplexTanhOpAgrees;
+            flagsComplex[i] = c;
+        }
+    }
+};
+
 auto bits_of(float v) -> std::uint32_t
 {
     return std::bit_cast<std::uint32_t>(v);
@@ -590,11 +749,20 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto input64H = onHost::allocHost<double>(kCount);
     auto other64H = onHost::allocHostLike(input64H);
     auto flags64H = onHost::allocHost<std::uint64_t>(kCount);
+    auto zReH = onHost::allocHost<float>(kCount);
+    auto zImH = onHost::allocHostLike(zReH);
+    auto wReH = onHost::allocHostLike(zReH);
+    auto wImH = onHost::allocHostLike(zReH);
+    auto flagsComplexH = onHost::allocHost<std::uint64_t>(kCount);
 
     float const inputs[kCount] = {-3.0f, -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 2.0f, 10.0f};
     float const others[kCount] = {2.0f, -1.5f, 0.5f, 0.0f, 2.5f, 1.0f, 0.25f, -2.0f};
     double const inputs64[kCount] = {-3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 10.0};
     double const others64[kCount] = {2.0, -1.5, 0.5, 0.0, 2.5, 1.0, 0.25, -2.0};
+    float const zRe[kCount] = {0.0f, 1.0f, -1.0f, -1.0f, 0.0f, 0.5f, 2.5f, -2.0f};
+    float const zIm[kCount] = {0.0f, 0.0f, 0.0f, -0.0f, 1.0f, -0.25f, 0.75f, 1.0f};
+    float const wRe[kCount] = {2.0f, 0.0f, 0.5f, 0.5f, 1.0f, 1.0f, -1.5f, 0.5f};
+    float const wIm[kCount] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 0.5f};
     for(std::uint32_t i = 0; i < kCount; ++i)
     {
         inputH[i] = inputs[i];
@@ -603,6 +771,11 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         input64H[i] = inputs64[i];
         other64H[i] = others64[i];
         flags64H[i] = 0u;
+        zReH[i] = zRe[i];
+        zImH[i] = zIm[i];
+        wReH[i] = wRe[i];
+        wImH[i] = wIm[i];
+        flagsComplexH[i] = 0u;
     }
 
     auto inputD = onHost::allocLike(device, inputH);
@@ -615,11 +788,20 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
     auto input64D = onHost::allocLike(device, input64H);
     auto other64D = onHost::allocLike(device, input64H);
     auto flags64D = onHost::allocLike(device, flags64H);
+    auto zReD = onHost::allocLike(device, zReH);
+    auto zImD = onHost::allocLike(device, zImH);
+    auto wReD = onHost::allocLike(device, wReH);
+    auto wImD = onHost::allocLike(device, wImH);
+    auto flagsComplexD = onHost::allocLike(device, flagsComplexH);
 
     onHost::memcpy(queue, inputD, inputH);
     onHost::memcpy(queue, otherD, otherH);
     onHost::memcpy(queue, input64D, input64H);
     onHost::memcpy(queue, other64D, other64H);
+    onHost::memcpy(queue, zReD, zReH);
+    onHost::memcpy(queue, zImD, zImH);
+    onHost::memcpy(queue, wReD, wReH);
+    onHost::memcpy(queue, wImD, wImH);
     // One thread per point: CpuSerial declares one thread per block, and eight
     // blocks keep the same shape on the GPU.
     auto const frameSpec = onHost::FrameSpec{kCount, 1u, computeExec};
@@ -641,12 +823,22 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         other64D,
         flags64D,
         kCount);
+    queue.enqueue(
+        frameSpec,
+        ComplexProbeKernel{},
+        zReD,
+        zImD,
+        wReD,
+        wImD,
+        flagsComplexD,
+        kCount);
     onHost::memcpy(queue, expUlpgradH, expUlpgradD);
     onHost::memcpy(queue, expAlpakaH, expAlpakaD);
     onHost::memcpy(queue, logUlpgradH, logUlpgradD);
     onHost::memcpy(queue, logAlpakaH, logAlpakaD);
     onHost::memcpy(queue, flagsH, flagsD);
     onHost::memcpy(queue, flags64H, flags64D);
+    onHost::memcpy(queue, flagsComplexH, flagsComplexD);
     onHost::wait(queue);
 
     std::printf(
@@ -758,6 +950,31 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kFp64MinOpAgrees, "fp64 Min::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::min"},
         {kFp64MaxOpAgrees, "fp64 Max::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::max"},
     };
+    Counter const countersComplex[] = {
+        {kComplexAbsOpAgrees, "Complex Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::abs"},
+        {kComplexAcosOpAgrees, "Complex Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acos"},
+        {kComplexAcoshOpAgrees, "Complex Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::acosh"},
+        {kComplexArgOpAgrees, "Complex Arg::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::arg"},
+        {kComplexAsinOpAgrees, "Complex Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asin"},
+        {kComplexAsinhOpAgrees, "Complex Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::asinh"},
+        {kComplexAtanOpAgrees, "Complex Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atan"},
+        {kComplexAtanhOpAgrees, "Complex Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::atanh"},
+        {kComplexConjOpAgrees, "Complex Conj::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::conj"},
+        {kComplexCosOpAgrees, "Complex Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cos"},
+        {kComplexCoshOpAgrees, "Complex Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cosh"},
+        {kComplexExpOpAgrees, "Complex Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::exp"},
+        {kComplexLogOpAgrees, "Complex Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log"},
+        {kComplexLog2OpAgrees, "Complex Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log2"},
+        {kComplexLog10OpAgrees, "Complex Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log10"},
+        {kComplexPowOpAgrees, "Complex Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::pow"},
+        {kComplexRsqrtOpAgrees, "Complex Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::rsqrt"},
+        {kComplexSinOpAgrees, "Complex Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sin"},
+        {kComplexSinhOpAgrees, "Complex Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sinh"},
+        {kComplexSinCosOpAgrees, "Complex SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sincos"},
+        {kComplexSqrtOpAgrees, "Complex Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt"},
+        {kComplexTanOpAgrees, "Complex Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan"},
+        {kComplexTanhOpAgrees, "Complex Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tanh"},
+    };
     std::printf("\nwiring on the device, %u points\n", kCount);
     bool allAgree = true;
     for(auto const& counter : counters)
@@ -774,6 +991,15 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         std::uint32_t count = 0u;
         for(std::uint32_t i = 0; i < kCount; ++i)
             count += (flags64H[i] & counter.flag) ? 1u : 0u;
+        std::printf("  %s : %u/%u\n", counter.label, count, kCount);
+        allAgree = allAgree && count == kCount;
+    }
+    std::printf("\ncomplex wiring on the device, %u points\n", kCount);
+    for(auto const& counter : countersComplex)
+    {
+        std::uint32_t count = 0u;
+        for(std::uint32_t i = 0; i < kCount; ++i)
+            count += (flagsComplexH[i] & counter.flag) ? 1u : 0u;
         std::printf("  %s : %u/%u\n", counter.label, count, kCount);
         allAgree = allAgree && count == kCount;
     }

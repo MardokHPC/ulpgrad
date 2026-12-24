@@ -542,6 +542,16 @@ on purpose). The 20 golden files, their 42 measured records in `data/error-bound
 total), the `tables.h` constants and the device slots are regenerated from the same measurement;
 host and GCC bounds are identical.
 
+**alpaka adapter (opt-in).** `include/ulpgrad/alpaka/math_impl_complex.h` specializes the 23
+complex functors of alpaka 3 (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
+`Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
+`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>` (with the two-argument
+`Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, ulpgrad::complex>` for `Pow`) on the same tag as
+the float and fp64 adapters; `Abs` and `Arg` return `float`, `SinCos` writes both outputs and `Pow`
+claims only the `(complex, complex)` pair (the mixed forms are not claimed). It adds no new bound
+— the measured bounds above are the ones it dispatches to — and it does not specialize
+`alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
+
 ## The worst inputs
 
 The worst inputs are ordinary points, not boundaries: `acos` at `-0.13927181` (1 ULP), `asin` at
