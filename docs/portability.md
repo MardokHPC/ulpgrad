@@ -1,17 +1,18 @@
 # Portability of the device checks
 
 Where the device translation units compile, what a newer toolkit would add, whether the
-four device suites run on seven real GPUs, and whether the alpaka example can prove bit
+device suites ran on seven real GPUs, and whether the alpaka example can prove bit
 parity on CPU executors. Every number here was measured, and nothing in this page was
 estimated: the Windows, clang and alpaka runs on 2026-12-11 from a worktree of `b055998`; the
 12.8 rows after the rebase onto `4162139`; the first seven-GPU rows at `21c60d9` on the
 twenty-function tree; the seven-GPU rows of the 0.7.0 tree at `a76285a` on 2026-12-17. The
 ptx sign xor in `detail/bits.h` is the fix the first seven-GPU pass needed on `sm_100` and
 `sm_120`, and no compile matrix, executor measurement or bound depends on it.
-The subject is the four device suites under `tests/device/`: `exp_smoke.cu`,
-`harness_selfcheck.cu`, `fp64_smoke.cu`, `ftz_check.cu`, where `ftz_check` is three
-translation units built with different `-ftz` flags plus a link, the way `run.bat` builds
-it. The compile matrices below were compiled, not run; the section on the seven GPUs is the one that
+The subject is the five device suites under `tests/device/`: `exp_smoke.cu`,
+`harness_selfcheck.cu`, `fp64_smoke.cu`, `fp64_complex_smoke.cu`, `ftz_check.cu`, where
+`ftz_check` is three translation units built with different `-ftz` flags plus a link, the
+way `run.bat` builds it. The compile matrices below were compiled, not run; the section on
+the seven GPUs is the one that
 runs the binaries, on hardware this machine does not have. The measurements in the seven-GPU
 section are from the thirty-four-function tree at `a76285a`; the compile matrices are from the
 twenty-function tree at `21c60d9`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
@@ -20,7 +21,13 @@ M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2
 `floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
 cover sixty golden files — the forty-seven float32 functions and the complex layer — 672,867 golden
 points, 18,277,025 parity comparisons and 813,643 bound comparisons, all quoted in `README.md`; the
-`docs/compiler-parity.md` pair run is the one of the 0.9.0 tree.
+`docs/compiler-parity.md` pair run is the one of the 0.9.0 tree. The d2 addition brings a
+fifth suite, `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
+functions in their own translation unit, 20 slots; `fp64_smoke.cu` stays at 52 slots), so
+the current tree has 72 fp64 slots across two TUs. On the RTX 2060 SUPER with nvcc 12.6
+and `sm_75` the plain run of `run.bat` passed `fp64_complex_smoke` 20/20 on 301,388
+golden points: 11,080,440 parity comparisons with 0 mismatch and 631,800 bound
+comparisons (609,910 by ULP and 21,890 bit for bit).
 
 ## Machine and toolchains
 
@@ -99,7 +106,7 @@ Weight, measured as HTTP `Content-Length` on the NVIDIA download server on the s
 | CUDA 12.8.0 Linux runfile | 5,412,604,598 | 5.04 |
 | CUDA 12.9.0 Linux runfile | 5,839,691,742 | 5.44 |
 
-For WSL2 the compiler subset alone is enough for these four suites. The package closure
+For WSL2 the compiler subset alone is enough for these five suites. The package closure
 measured from NVIDIA's `wsl-ubuntu` index is 328 MiB installed: `cuda-nvcc-12-8` 170 MiB,
 `cuda-nvvm-12-8` 136 MiB, `cuda-cccl-12-8` 12 MiB, `cuda-cudart-dev-12-8` 7.7 MiB,
 `cuda-cudart-12-8` 0.8 MiB, and `cuda-crt-12-8` plus `cuda-driver-dev-12-8` under 1 MiB
@@ -205,9 +212,12 @@ asking.
 ## CI and the local script
 
 `tests/device/run.bat` builds `sm_75`. `.github/workflows/ci.yml` used to build only
-`exp_smoke` at `sm_70` with CUDA 11.8; it now builds all four suites at `sm_75`, with
-`exp_smoke` linked because the next step runs its binary, and the other five translation
-units compiled to objects. CUDA 11.8 accepts `sm_75`, so the job's toolkit did not move.
+`exp_smoke` at `sm_70` with CUDA 11.8; it now builds all five suites at `sm_75`, with
+`exp_smoke` linked because the next step runs its binary, and the other six translation
+units compiled to objects (`harness_selfcheck`, `fp64_smoke`, `fp64_complex_smoke`,
+`ftz_off`, `ftz_on`, `ftz_check`). CUDA 11.8 accepts `sm_75`, so the job's toolkit did not
+move. The compile matrices above were recorded on the earlier trees before the d2
+`fp64_complex_smoke.cu`; the new translation unit compiles with the same `nvcc` flags.
 
 The remaining gap is a device. CI still never runs a binary (the run step exits 77), so
 the bound in `data/error-bounds.json` is a device measurement at `sm_75` that CI
@@ -242,8 +252,9 @@ and the probe output.
 On Windows there is no clang to test: `clang` is not on `PATH`, and the usual install
 locations (`C:\Program Files\LLVM`, Visual Studio's bundled `Llvm`) do not exist.
 
-In WSL2, clang 21.1.8 is present and compiles all six device translation units for all
-five architectures, with one warning on every call (`CUDA version 12.4 is only partially
+In WSL2, clang 21.1.8 is present and compiled the six device translation units of that
+tree for all five architectures, with one warning on every call (`CUDA version 12.4 is
+only partially
 supported`). It cannot link them: clang's CUDA driver ends in `clang-linker-wrapper`, and
 the clang-21 package installed here does not ship it (`/usr/lib/llvm-21/bin` has no such
 binary, and it is not on `PATH`), so the link fails with `unable to execute command:

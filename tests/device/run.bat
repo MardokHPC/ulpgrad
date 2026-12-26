@@ -9,8 +9,10 @@ rem                  bit for bit, on every point of the committed CSV files;
 rem                  then harness_selfcheck, the same driver on a two-argument,
 rem                  two-output function, a three-argument function and a typed
 rem                  bool/int64 fixture with its mutation control; then the
-rem                  fp64 line (fifty-two binary64 functions) and its typed
-rem                  fixture with its own mutation control.
+rem                  fp64 line (fifty-two scalar/C1 binary64 functions) and its typed
+rem                  fixture with its own mutation control, plus the twenty complex
+rem                  analytic binary64 functions in fp64_complex_smoke (72 fp64 slots
+rem                  across the two translation units).
 rem   --ftz          ftz_check: the same headers compiled -ftz=false and
 rem                  -ftz=true in one process, compared bit for bit on the
 rem                  golden sample and on every float32 subnormal argument.
@@ -93,6 +95,23 @@ if errorlevel 1 exit /b 1
 
 fp64_selfcheck.exe "%~dp0..\..\tests\data"
 set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+  popd
+  endlocal & exit /b %RC%
+)
+
+rem The complex analytic binary64 functions are a third device translation unit:
+rem twenty slots kept out of fp64_smoke so its fifty-two-slot harness stays typed.
+"%NVCC%" %NVCC_FLAGS% -I "%~dp0..\..\include" -I "%~dp0..\..\tools" -o fp64_complex_smoke.exe fp64_complex_smoke.cu
+if errorlevel 1 exit /b 1
+
+fp64_complex_smoke.exe "%~dp0..\..\data\reference64"
+set "RC=%errorlevel%"
+if "%RC%"=="77" (
+  echo [ SKIPPED ] no CUDA device: fp64 complex compile check only
+  popd
+  endlocal & exit /b 0
+)
 popd
 endlocal & exit /b %RC%
 

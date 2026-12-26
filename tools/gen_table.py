@@ -601,10 +601,12 @@ def fp64_section(data, docs):
     lines.append('`include/ulpgrad/fp64/`, its own table (`include/ulpgrad/fp64/tables64.h`),')
     lines.append('its own golden files in `data/reference64/`, whose rows carry schema 4')
     lines.append('(16 hexadecimal digits per field and `# output_types:`; 70 decimal digits for')
-    lines.append('the analytic functions, 400 for the trig files, read by `kSchema64`), and its')
+    lines.append('the scalar analytic functions, 400 for the trig files and for the twenty complex')
+    lines.append('analytic functions, read by `kSchema64`), and its')
     lines.append('own measurement')
     lines.append('(`tools/measure_bounds_fp64.cpp`), which writes schema 3 into')
-    lines.append('`data/error-bounds-fp64.json` with one `output_type` per record. Every binary64')
+    lines.append('`data/error-bounds-fp64.json` with one `output_type` per record and %d records in'
+                 ' total. Every binary64' % len(data['functions']))
     lines.append('output carries ULP statistics; `bool` and `int64` outputs are exact comparisons')
     lines.append('with `mismatches`, emitted as `ExactBound` constants like the float32 ones. No')
     lines.append('float32 header includes it.')
@@ -623,14 +625,27 @@ def fp64_section(data, docs):
     lines.append('| golden reference | %s |'
                  % ', '.join('`data/reference64/%s.csv`' % name for name in unique_names(docs)))
     lines.append('| reference arithmetic | `experiments/m3_fit/gen_golden.py --precision float64`,'
-                 ' mpmath at 70 digits (400 for the trig files, whose arguments reach 2^1023),'
+                 ' mpmath at 70 digits (400 for the trig files and the twenty complex analytic'
+                 ' files, whose arguments reach 2^1023 and where one component can sit far below'
+                 ' the ULP of the other),'
                  ' direct RNE to binary64, for `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`,'
                  ' `cbrt`, `atan`, `atan2`, `asin`, `acos`, `sin`, `cos`, `sincos`, `tan`,'
                  ' `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `pow`;'
-                 ' the complex files use binary64 IEEE operations on exact `fractions.Fraction`'
+                 ' the complex C1 files use binary64 IEEE operations on exact `fractions.Fraction`'
                  ' values with direct RNE and hand-coded signed-zero/NaN rules, mpmath 70 digits'
                  ' for `abs`/`arg` and 400 digits for `polar`, and the exact bit-level Smith'
                  ' formula (power-of-two prescaling) for division;'
+                 ' the twenty complex analytic files use mpmath at 400 digits for finite interior'
+                 ' points and deterministic binary64 C11 tables (zeros, infinities, axes, cuts,'
+                 ' signed zeros and the documented first-NaN exceptions) for special rows,'
+                 ' `rsqrt` composes the binary64 sqrt and division tables, and `pow` checks P1/P2'
+                 ' before the NaN rule (P3), pins P5 (real integer exponent) on exact fractions'
+                 ' with the block-rescaling squaring algorithm, keeps P6 half-integers exact and'
+                 ' P8 direct on bit-level operations with correctly rounded exp and sincos, and'
+                 ' saturates P8 interior beyond A = +-800 with the phase signs; its bound is a'
+                 ' sample maximum, not a global |w| guarantee (random P8 blocks have |w| <= 8,'
+                 ' the non-direct threshold blocks reach |w| ~ 10^2-10^3 while bases near 1 such as 1 + 2^-52 and 1 - 2^-53 carry |w| >= 2^60 and take the direct'
+                 ' path; P5 is pinned bit for bit);'
                  ' bit-level and exact `fractions.Fraction` references on the binary64 patterns'
                  ' for the service, `fma`, `fmod` and `remainder` functions |')
     lines.append('| the runs being measured | `tools/measure_bounds_fp64.cpp`, this build |')

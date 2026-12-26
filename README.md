@@ -21,9 +21,11 @@ line on `double` with thirty-nine functions (`exp`, `log`, `log2`, `log10`, the 
 `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`, the inverse trig
 `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the inverse
 hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
-functions and `fma`, `fmod`, `remainder`) plus the C1 complex layer
-(`ulpgrad::fp64::complex`, seven operators and `abs`, `arg`, `conj`, `norm`, `proj`,
-`polar`).
+functions and `fma`, `fmod`, `remainder`) plus the complex layer
+(`ulpgrad::fp64::complex`, seven operators, `abs`, `arg`, `conj`, `norm`, `proj`,
+`polar` and the twenty analytic functions `exp`, `log`, `log2`, `log10`, `sqrt`,
+`rsqrt`, `pow`, `sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`,
+`tanh`, `asinh`, `acosh`, `atanh`).
 
 ## When to use it
 
@@ -248,6 +250,20 @@ the table shows both.
 | `fp64::complex` `operator+`, binary `operator-` (opt-in) | `ulpgrad/fp64/complex.h` | 0 ULP (per component) |
 | `fp64::complex` `operator*`, `operator/` (opt-in) | `ulpgrad/fp64/complex.h` | 0 / 0 ULP (re / im) |
 | `fp64::complex` `operator==`, `operator!=` (opt-in) | `ulpgrad/fp64/complex.h` | 0 mismatches |
+| `fp64::exp`, `fp64::sqrt` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 2 ULP (re / im) |
+| `fp64::log` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 2 ULP |
+| `fp64::log2`, `fp64::log10` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 1 ULP |
+| `fp64::rsqrt` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 6 / 6 ULP |
+| `fp64::pow(complex, complex)` (opt-in) | `ulpgrad/fp64/complex.h` | 3 / 3 ULP |
+| `fp64::sin`, `fp64::cos` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 4 and 2 / 3 ULP |
+| `fp64::sincos` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 4 / 2 / 3 ULP (sin re, sin im, cos re, cos im) |
+| `fp64::tan` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 4 / 5 ULP |
+| `fp64::asin`, `fp64::acos` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 1 / 2 ULP |
+| `fp64::atan` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 1 / 1 ULP |
+| `fp64::sinh`, `fp64::cosh` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 3 / 2 and 2 / 3 ULP |
+| `fp64::tanh` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 3 / 3 ULP |
+| `fp64::asinh`, `fp64::acosh` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 2 / 1 ULP |
+| `fp64::atanh` on `fp64::complex` (opt-in) | `ulpgrad/fp64/complex.h` | 1 / 1 ULP |
 
 A declared bound of 0 ULP means every sampled result was the correctly rounded one. `abs` and
 `copysign` are bit-level operations on the sign; `min` and `max` are bit-level `fmin`/`fmax`
@@ -286,26 +302,28 @@ bit-level service semantics on `double` (threshold `2^52`, `LONG_MIN` width for 
 `ExactBound` rows for the
 predicates and integer rounding), the roots, the scaled logs, the trig and inverse trig, the
 hyperbolic and inverse hyperbolic, `erf` and `pow`, plus exact `fma`, `fmod` and `remainder`,
-and the C1 complex layer (`ulpgrad/fp64/complex.h`: the `ulpgrad::fp64::complex` aggregate,
-seven operators and `abs`, `arg`, `conj`, `norm`, `proj`, `polar`, with computed qNaNs the
-positive canonical `0x7FF8000000000000`, unlike the float32 C1 layer); no
+and the complex layer (`ulpgrad/fp64/complex.h`: the `ulpgrad::fp64::complex` aggregate,
+seven operators, `abs`, `arg`, `conj`, `norm`, `proj`, `polar`, and the twenty analytic
+functions whose finite interior is computed in binary64 double-double, with computed
+qNaNs the positive canonical `0x7FF8000000000000`, unlike the float32 C1 layer); no
 `float32` header includes it.
 
 ## How the bound is verified
 
 The golden reference in `data/reference/` (80 files, 997,543 points; `data/reference64/`
-holds the 52-file fp64 set, 841,433 points) is computed with `mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`,
-`tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `pow` and the fp64 analytic functions; 140 for
-the complex analytic files; 400 for the fp64 trig files, whose arguments reach 2^1023) and
+holds the 72-file fp64 set, 1,142,821 points) is computed with `mpmath` at 40 decimal digits (70 for `sin`, `cos`, `sincos`,
+`tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `pow` and the fp64 scalar analytic functions; 140 for
+the float32 complex analytic files; 400 for the fp64 trig files, whose arguments reach 2^1023, and the
+fp64 complex analytic files) and
 rounded directly to `float32` or `binary64` by round-to-nearest-even, never through a wider cast.
 `fma`, `fmod` and `remainder` use exact `Fraction` arithmetic from the float32 or binary64
 inputs with no mpmath step; `lround` and `llround` use exact `Fraction` rounding halfway away
 from zero; `ceil`, `floor`, `trunc` and `round` use exact bit-level integer rounding; `min` and
 `max` use exact bit-level `fmin`/`fmax` selection on the pair; `abs`, `copysign` and the three
-predicates use bit-level references (no arithmetic); the complex files use binary32 IEEE
+predicates use bit-level references (no arithmetic); the float32 complex files use binary32 IEEE
 operations on exact `Fraction` values with direct RNE and the signed-zero/NaN rules,
 `hypot`/`atan2` at 70 digits for `abs`/`arg`, mpmath at 70 digits for `polar`, and the exact
-bit-level Smith formula for division; the complex analytic files use mpmath at 140 digits for
+bit-level Smith formula for division; the float32 complex analytic files use mpmath at 140 digits for
 finite interior points and deterministic C11 G.6 binary32 pattern tables for zeros, infinities,
 axes, cuts, signed zeros and the documented first-NaN exceptions, and `pow` checks its contract
 P1/P2 before the NaN rule (P3), pins its real integer P5 branch on exact fractions, and keeps
@@ -315,15 +333,20 @@ The fp64 files carry schema 4 with `# output_types:` and
 16 hex digits per field; the same references run on the binary64 patterns, and the complex
 fp64 files use the same column convention and reference families as the float32 complex
 files (exact `Fraction` IEEE arithmetic, mpmath 70 digits for `abs`/`arg` and 400 for
-`polar`, the exact bit-level Smith formula for division).
-`tools/measure_bounds.cpp` runs the float32 headers against the reference and writes the
-JSON across 1,494,323 bound comparisons; `tools/measure_bounds_fp64.cpp` writes the fp64
-JSON across 989,763 bound comparisons; `tools/gen_table.py` derives `tables.h`,
-`tables64.h` and `docs/error-tables.md`. `tests/test_table_freshness.cpp` and
+`polar`, the exact bit-level Smith formula for division). The twenty fp64 complex analytic
+files use mpmath at 400 decimal digits for the finite interior and deterministic binary64
+pattern hooks for special rows (the C11 G.6 table and exact product tables); `complex_pow`
+pins the P5 squaring algorithm on exact fractions, keeps exact half-integers for P6 and uses
+the direct binary64 formula for non-finite components or `|w| >= 2^60`; the files carry
+14,512 points each (25,660 for `complex_pow`). `tools/measure_bounds.cpp` runs the float32
+headers against the reference and writes the JSON across 1,494,323 bound comparisons;
+`tools/measure_bounds_fp64.cpp` writes the fp64 JSON across 1,621,563 bound comparisons
+(103 records); `tools/gen_table.py` derives `tables.h`, `tables64.h` and
+`docs/error-tables.md`. `tests/test_table_freshness.cpp` and
 `tests/test_fp64_table_freshness.cpp` fail if the generated header and either
 committed measurement disagree.
 
-- **Host suites:** 45 host suites, 467 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 45 host suites, 479 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
@@ -335,9 +358,12 @@ committed measurement disagree.
   `fp64_smoke.cu` does the same for the fifty-two fp64 functions on 841,433 points:
   20,771,706 parity comparisons, 0 mismatch, and 847,562 bound comparisons (766,520 by ULP
   and 81,042 bit for bit) plus 142,201 exact bool/int64 comparisons, 0 mismatch;
-  `fp64_selfcheck.cu` drives the typed bool/int64 fixture with its mutation control. The
-  harnesses are told the file's arity, so one- to four-argument functions never read a
-  column that was not uploaded.
+  `fp64_complex_smoke.cu` covers the twenty complex analytic functions in its own
+  translation unit on 301,388 points: 11,080,440 parity comparisons, 0 mismatch, and
+  631,800 bound comparisons (609,910 by ULP and 21,890 bit for bit), 20 of 20 passing, so
+  the two fp64 translation units cover 72 functions; `fp64_selfcheck.cu` drives the typed
+  bool/int64 fixture with its mutation control. The harnesses are told the file's arity,
+  so one- to four-argument functions never read a column that was not uploaded.
 - **FTZ check:** `tests/device/ftz_check.cu` compiles the same headers with `-ftz=false` and
   `-ftz=true` and compares bits on the golden sample, on every float32 subnormal argument
   (16,777,216 per one-argument function, 33 unary arithmetic functions), on 201,326,592
@@ -405,13 +431,16 @@ the probe output are in [`docs/ftz.md`](docs/ftz.md).
 `log2`, `log10`, the roots `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`,
 the inverse trig `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the
 inverse hyperbolic `asinh`, `acosh`, `atanh`, `erf`, `pow`, the thirteen bit-level service
-functions and `fma`, `fmod`, `remainder`) plus the C1 complex layer (`ulpgrad/fp64/complex.h`:
-`ulpgrad::fp64::complex`, seven operators and `abs`, `arg`, `conj`, `norm`, `proj`, `polar`),
-with their own headers under
-`include/ulpgrad/fp64/`, golden files in `data/reference64/` (841,433 points, schema 4 with
-typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`. No
-`float32` header includes it; there is no `expm1`, no `log1p`, no vectors, no `half`. The opt-in
-double adapter for alpaka is `include/ulpgrad/alpaka/math_impl_fp64.h`, below.
+functions and `fma`, `fmod`, `remainder`) plus the complex layer (`ulpgrad/fp64/complex.h`:
+`ulpgrad::fp64::complex`, seven operators, `abs`, `arg`, `conj`, `norm`, `proj`, `polar` and
+the twenty analytic functions `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `pow`, `sin`,
+`cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`,
+`atanh`), with their own headers under
+`include/ulpgrad/fp64/`, golden files in `data/reference64/` (72 files, 1,142,821 points,
+schema 4 with typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`
+(103 records). No `float32` header includes it; there is no `expm1`, no `log1p`, no vectors,
+no `half`. The opt-in double adapter for alpaka is
+`include/ulpgrad/alpaka/math_impl_fp64.h`, below.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
 `include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 39 of alpaka's 41 functors
@@ -459,25 +488,32 @@ instruction-issue case.
   [`docs/functions.md`](docs/functions.md) and [`docs/ftz.md`](docs/ftz.md). A different input
   on a rounding tie can still reach the next ULP; the sample is stratified, not complete.
   The complex multiply and divide carry the same double rounding on the subnormal grid as the
-  rest of the library; the complex analytic functions use the same binary64 helpers and
-  bit-pattern special branches, and `pow`'s integer P5 branch pins the squaring algorithm. The
-  declared `pow` bound (3 / 2 ULP) is a sample maximum, not a global bound in |w|: the random P8
-  blocks have |w| <= 8 and the threshold blocks reach |w| = 254 (finite results within the
-  3 / 2 ULP sample maximum); |w| >= 2^119 uses the direct binary32 path, outside the bound in |w|.
-  With the pinned P5 algorithm a 160-digit reference gives 580 / 10 ULP for `(0.6 + 0.8i)^100`
-  and 359,048 / 177,166 ULP for `(0.6 + 0.8i)^2^20`, and P8 phase error grows roughly linearly
-  with |w| (761 ULP on the real part at `z=(0x3f519aef,0x3f12f99b)`,
-  `w=(0x4e6e6b28,0x3f800000)`). C11 G.6.4.1 leaves `cpow`
+  rest of the library; the complex analytic functions (float32 and fp64) use binary64
+  helper cores and bit-pattern special branches, the fp64 layer in double-double, and
+  `pow`'s integer P5 branch pins the squaring algorithm. The float32 complex `pow` bound (3 / 2 ULP) is a sample maximum,
+  not a global bound in |w|: the random P8 blocks have |w| <= 8 and the threshold blocks reach
+  |w| = 254 (finite results within the 3 / 2 ULP sample maximum); |w| >= 2^119 uses the direct
+  binary32 path, outside the bound in |w|. With the pinned P5 algorithm a 160-digit reference
+  gives 580 / 10 ULP for `(0.6 + 0.8i)^100` and 359,048 / 177,166 ULP for `(0.6 + 0.8i)^2^20`,
+  and P8 phase error grows roughly linearly with |w| (761 ULP on the real part at
+  `z=(0x3f519aef,0x3f12f99b)`, `w=(0x4e6e6b28,0x3f800000)`). The fp64 complex `pow` bound
+  (3 / 3 ULP) is likewise a sample maximum of its P1-P8 contract: P5 is pinned bit-exact
+  against the squaring algorithm, the non-direct P8 threshold blocks reach |w| of order
+  10^2-10^3 around A = +-709.4 / -745.0 (the double-double phase error grows about
+  |B| * 2^-105), while bases near 1 (such as 1 + 2^-52 and 1 - 2^-53) carry |w| >= 2^60
+  and take the direct branch; non-finite components or |w| >= 2^60 use the direct binary64
+  path outside the bound in |w|. C11 G.6.4.1 leaves `cpow`
   implementation-defined; `pow` uses its contract table P1-P4 (`docs/functions.md` records the
   per-component bounds and the conditioning details).
 - **`float32` is the product.** `float64` is an opt-in line (thirty-nine scalar functions
-  plus the C1 complex layer: `ulpgrad::fp64::complex`, seven operators and `abs`, `arg`,
-  `conj`, `norm`, `proj`, `polar`), with no `expm1`, no `log1p`, no vectors, no `half`;
+  plus the complex layer: `ulpgrad::fp64::complex`, seven operators, `abs`, `arg`, `conj`,
+  `norm`, `proj`, `polar` and the twenty analytic functions `exp`...`atanh`), with no
+  `expm1`, no `log1p`, no vectors, no `half`;
   the double and complex alpaka adapters are opt-in as well. The fp64 complex layer is
   measured, not proven, like the rest: its computed qNaNs are the positive canonical
   `0x7FF8000000000000` (a deliberate difference from the float32 C1 layer, which can
-  return a negative computed qNaN on some rows), and its analytic functions (d2) and
-  complex adapter (d3) are not shipped yet. `erfc` is
+  return a negative computed qNaN on some rows), and its complex adapter (d3) is not
+  shipped yet. `erfc` is
   3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;
@@ -510,7 +546,7 @@ ulpgrad/
 │                              # fp64.md, alpaka.md, portability.md
 ├── examples/                  # minimal.cpp, all_functions.cpp, cuda/gelu.cu, alpaka/
 ├── tests/                     # host suites; oneapi/ (denormal probe, SYCL smoke);
-│                              # device/ (exp_smoke.cu, fp64_smoke.cu, ftz_check.cu)
+│                              # device/ (exp_smoke.cu, fp64_smoke.cu, fp64_complex_smoke.cu, ftz_check.cu)
 ├── tools/                     # check_release.py, measure_bounds*.cpp, gen_table.py, local-ci.bat
 ├── experiments/               # reports and coefficient generators
 ├── .github/workflows/ci.yml
