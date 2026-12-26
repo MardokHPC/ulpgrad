@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.10.0] - 2026-12-26
+
+- The `complex` layer closes: `ulpgrad::complex` (`include/ulpgrad/complex.h`) is a plain
+  `{float re; float im;}` aggregate with seven operators (`+`, binary `-`, unary `-`, `*`, `/`,
+  `==`, `!=`) and twenty-six functions: the six C1 functions `abs`, `arg`, `conj`, `norm`,
+  `proj`, `polar` and the twenty principal-branch analytic functions `exp`, `log`, `log2`,
+  `log10`, `sqrt`, `rsqrt`, `pow`, `sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`,
+  `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, all `ULPGRAD_HD` and `noexcept` with no
+  CUDA header in `include/`. `+`, binary `-`, unary `-`, `conj`, `proj` and `==`/`!=` are exact;
+  `conj` and `proj` measure 0 ULP, the other C1 functions 1-2 ULP per component, and the twenty
+  analytic functions 1-6 ULP per component (`rsqrt` 5/6, `tan` 4/4, `tanh` 3/4, `pow` 3/2,
+  `sincos` 2/2/2/3, the rest 1-3; bounds per component named `_re`/`_im` or
+  `_sin_re`/`_sin_im`/`_cos_re`/`_cos_im`). The C1 operations work on the bit patterns with the
+  IEEE special table and Smith division with power-of-two prescaling, so `-ftz=true` cannot
+  flush a subnormal component; the analytic functions decide zeros, infinities, cuts, axes and
+  overflow on the bits and compute their finite interior with binary64 helper cores; `pow`
+  keeps its contract table P1-P4 (`P1`/`P2` before the NaN rule, `P3` the NaN rule, `P4` zero
+  base), pins the integer `P5` branch on exact squaring, the half-integer `P6` and infinite `P7`,
+  and uses binary64 hi+lo for `P8` with a direct binary32 path when non-finite or
+  `|w| >= 2^119` (sample maximum; conditioning in `docs/functions.md`); the analytic functions
+  return the canonical `0x7FC00000` for a computed qNaN.
+- The opt-in binary64 complex layer follows the same contract: `ulpgrad::fp64::complex`
+  (`include/ulpgrad/fp64/complex.h`) is a `{double re; double im;}` POD with the seven
+  operators, the six C1 functions and the twenty analytic functions; the exact operators and C1
+  functions keep the float32 semantics, computed qNaNs are the positive canonical
+  `0x7FF8000000000000` (a deliberate difference from the float32 C1 layer), and the analytic
+  interior is computed in double-double reusing `fp64/pow.h` helpers. Bounds are 1-6 ULP per
+  component (`rsqrt` 6/6, `sin` 2/4, `tan` 4/5, `pow` 3/3, `sincos` 2/4/2/3, the rest 1-3);
+  `pow` P5 pins the exact Fraction squaring on blocks in `[2^-500, 2^500]`, P6 the exact
+  half-integers, and P8 uses double-double with a direct binary64 path for `|w| >= 2^60`.
+- Totals: float32 golden 47 scalar files plus 33 complex files (13 C1 and 20 analytic) = 80
+  files, 997,543 points, 1,494,323 bound comparisons, 111 records in `data/error-bounds.json`;
+  opt-in fp64 golden 39 scalar plus 33 complex = 72 files, 1,142,821 points, 103 records,
+  1,621,563 bound comparisons (the 20 complex analytic files add 301,388 points at mpmath 400
+  digits); the host tree is 45 suites / 479 cases. Golden schema 4 and
+  `tools/reference_csv.h` throughout, with generated tables from `data/error-bounds.json` and
+  `data/error-bounds-fp64.json`. No scalar float32 or fp64 golden file or bound changed.
+- Device and CI: `tests/device/exp_smoke.cu` covers the 80 float32 files (997,543 points,
+  43,886,841 parity comparisons, 0 mismatch, 1,408,668 bound comparisons plus 85,655 exact
+  bool/int64), `fp64_smoke.cu` the 52 fp64 slots (39 scalar + 13 C1; 841,433 points,
+  20,771,706 parity comparisons, 0 mismatch) and `fp64_complex_smoke.cu` the 20 complex
+  analytic slots (301,388 points, 11,080,440 parity comparisons, 0 mismatch, 631,800 bound
+  comparisons); 80 + 52 + 20 slots in three translation units. `ftz_check` covers the complex
+  golden files and subnormal placements. The opt-in alpaka 3 adapters gain the complex halves:
+  `include/ulpgrad/alpaka/math_impl_complex.h` (23 `Op<MathImpl, ulpgrad::complex>`) and
+  `include/ulpgrad/alpaka/math_impl_fp64_complex.h` (23 for `ulpgrad::fp64::complex`), bringing
+  the four adapter headers to float 39/41, fp64 39/41, complex float 23 and complex double 23;
+  the example's fourth kernel brings the counters to 122 (37 float, 39 fp64, 23 complex, 23
+  fp64 complex), 8/8 on CPU and CUDA. The `oneapi` job builds with `-fno-fast-math` and passes
+  48/48; CI is four of four jobs.
+- Tests and docs: `test_complex.cpp`, `test_fp64_complex.cpp`, the special-case, table
+  freshness (111 and 103 records) and reference CSV suites; `docs/functions.md` gets the
+  complex derivations and C11 special rows, `docs/error-tables.md` the generated per-component
+  tables, and `README.md`, `docs/fp64.md`, `docs/alpaka.md` and `docs/portability.md` the
+  complex layers and their limits.
+
 ## [0.9.0] - 2026-12-22
 
 - The opt-in `float64` line grows from two functions (`exp`, `log`) to thirty-nine, all under
