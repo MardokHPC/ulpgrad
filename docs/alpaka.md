@@ -6,13 +6,16 @@ alpaka and without changing ulpgrad's core. `include/ulpgrad/alpaka/math_impl_fp
 for the thirty-nine `double` functions of the fp64 line: a separate header, so `math_impl.h` stays
 the float one, and it includes it for the shared `MathImpl` tag.
 `include/ulpgrad/alpaka/math_impl_complex.h` adds the 23 complex functors of
-`alpaka::math::Complex` for `ulpgrad::complex`, dispatching to `ulpgrad::*`. `examples/alpaka/` is
-the proof: a kernel that computes `exp` and `log` twice, prints the bit pattern of both answers,
-checks 35 of the float functor specializations against the direct calls through 37 wiring counters
-(35 functors plus 2 ADL probes), checks all 39 fp64 specializations against `ulpgrad::fp64::*`
-through 39 more counters in a second kernel, and checks all 23 complex specializations against
-`ulpgrad::*` through 23 more counters in a third kernel — 99 counters in total (37 float, 39 fp64,
-23 complex).
+`alpaka::math::Complex` for `ulpgrad::complex`, dispatching to `ulpgrad::*`.
+`include/ulpgrad/alpaka/math_impl_fp64_complex.h` does the same for `ulpgrad::fp64::complex`,
+dispatching to `ulpgrad::fp64::*`. `examples/alpaka/` is the proof: a kernel that computes `exp`
+and `log` twice, prints the bit pattern of both answers, checks 35 of the float functor
+specializations against the direct calls through 37 wiring counters (35 functors plus 2 ADL
+probes), checks all 39 fp64 specializations against `ulpgrad::fp64::*` through 39 more counters
+in a second kernel, checks all 23 complex specializations against `ulpgrad::*` through 23 more
+counters in a third kernel, and checks all 23 fp64 complex specializations against
+`ulpgrad::fp64::*` through 23 more counters in a fourth kernel — 122 counters in total (37 float,
+39 fp64, 23 complex, 23 fp64 complex).
 
 The adapter is opt-in. Nothing under `include/ulpgrad/` outside `include/ulpgrad/alpaka/` includes
 alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
@@ -40,10 +43,11 @@ measured against this one.
 | `include/ulpgrad/alpaka/math_impl.h` | compiles and dispatches the 39 `float` functors to ulpgrad, on the host and in device code |
 | `include/ulpgrad/alpaka/math_impl_fp64.h` | compiles and dispatches the 39 `double` functors to `ulpgrad::fp64`, on the host and in device code |
 | `include/ulpgrad/alpaka/math_impl_complex.h` | compiles and dispatches the 23 complex functors to `ulpgrad::*` for `ulpgrad::complex`, on the host and in device code |
+| `include/ulpgrad/alpaka/math_impl_fp64_complex.h` | compiles and dispatches the 23 complex functors to `ulpgrad::fp64::*` for `ulpgrad::fp64::complex`, on the host and in device code |
 | `examples/alpaka/` | compiles and runs, CPU backend and CUDA backend, on WSL2 |
-| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 99 wiring checks (37 float, 39 fp64, 23 complex) |
+| CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 122 wiring checks (37 float, 39 fp64, 23 complex, 23 fp64 complex) |
 | CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
-| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 99 wiring checks (37 float, 39 fp64, 23 complex) |
+| CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 122 wiring checks (37 float, 39 fp64, 23 complex, 23 fp64 complex) |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
 The adapter is header-only, so `find_package(ulpgrad)` installs it whether or not alpaka is present; a
@@ -52,17 +56,17 @@ consumer that never includes it never pays for it.
 ## Commands
 
 The measured run was made inside WSL2, on the Ubuntu distro, from a copy of the tree in the Linux
-filesystem (`~/ulpgrad-complex-alpaka`, the complex-adapter branch): building through `/mnt/c`
+filesystem (`~/ulpgrad-complex-d3`, the four-kernel tree for d3): building through `/mnt/c`
 works but pays the 9p filesystem on every file. The alpaka pin was already extracted by an earlier
 run and passed through `FETCHCONTENT_SOURCE_DIR_ALPAKA`; without that variable the first configure
 downloads the archive.
 
 ```bash
 # inside WSL: copy the branch into the Linux filesystem, .git not needed
-cd /mnt/c/src/ulpgrad-complex-alpaka
-mkdir -p ~/ulpgrad-complex-alpaka
-tar -cf - --exclude=.git --exclude='build*' --exclude='*.exe' --exclude='*.obj' . | (cd ~/ulpgrad-complex-alpaka && tar -xf -)
-cd ~/ulpgrad-complex-alpaka/examples/alpaka
+cd /path/to/ulpgrad
+mkdir -p ~/ulpgrad-complex-d3
+tar -cf - --exclude=.git --exclude='build*' --exclude='*.exe' --exclude='*.obj' . | (cd ~/ulpgrad-complex-d3 && tar -xf -)
+cd ~/ulpgrad-complex-d3/examples/alpaka
 ALPAKA_SRC=~/ulpgrad-alpaka/examples/alpaka/build-cuda/_deps/alpaka-src
 
 # host-only build, no CUDA language at all
@@ -112,7 +116,8 @@ On a Linux host compiler the two executor options can be turned on with
 example then prints its `exp` / `log` tables and wiring checks under every enabled executor, and
 `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares the twenty-one functions of its
 older parity snapshot bit for bit across them (recorded in `docs/portability.md`); the float adapter
-covers 39 of alpaka's 41 functors, and the complex adapter claims the 23 complex functors.
+covers 39 of alpaka's 41 functors, and the two complex adapters claim the 23 complex functors each
+(float32 and fp64).
 
 ## What it proves
 
@@ -133,7 +138,10 @@ covers 39 of alpaka's 41 functors, and the complex adapter claims the 23 complex
    sets coexist and a consumer includes one header or both. The 23 complex specializations of
    `math_impl_complex.h` — every functor `alpaka::math::Complex` lists, `Arg` and `Conj` included —
    accept only `ulpgrad::complex` and dispatch to `ulpgrad::*` on the same tag; a consumer includes
-   that header when it wants them.
+   that header when it wants them. The 23 fp64 complex specializations of
+   `math_impl_fp64_complex.h` are the same functor list keyed on `ulpgrad::fp64::complex`, each
+   dispatching to its `ulpgrad::fp64::` function on the same tag; a consumer includes that header
+   when it wants them.
 3. The two answers are different, and the example prints both bit patterns and the ULP distance so
    the difference is visible instead of argued.
 4. **ulpgrad returns the same bits on the CPU and on the GPU**, which is the property the library
@@ -271,6 +279,31 @@ complex wiring on the device, 8 points
   Complex Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt : 8/8
   Complex Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan : 8/8
   Complex Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tanh : 8/8
+
+fp64 complex wiring on the device, 8 points
+  Fp64Complex Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::abs : 8/8
+  Fp64Complex Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acos : 8/8
+  Fp64Complex Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acosh : 8/8
+  Fp64Complex Arg::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::arg : 8/8
+  Fp64Complex Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asin : 8/8
+  Fp64Complex Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asinh : 8/8
+  Fp64Complex Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan : 8/8
+  Fp64Complex Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atanh : 8/8
+  Fp64Complex Conj::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::conj : 8/8
+  Fp64Complex Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cos : 8/8
+  Fp64Complex Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cosh : 8/8
+  Fp64Complex Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::exp : 8/8
+  Fp64Complex Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log : 8/8
+  Fp64Complex Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log2 : 8/8
+  Fp64Complex Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log10 : 8/8
+  Fp64Complex Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::pow : 8/8
+  Fp64Complex Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::rsqrt : 8/8
+  Fp64Complex Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sin : 8/8
+  Fp64Complex Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sinh : 8/8
+  Fp64Complex SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sincos : 8/8
+  Fp64Complex Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sqrt : 8/8
+  Fp64Complex Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tan : 8/8
+  Fp64Complex Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tanh : 8/8
 ```
 
 CUDA build, the same executable, second backend — `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`:
@@ -402,6 +435,31 @@ complex wiring on the device, 8 points
   Complex Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sqrt : 8/8
   Complex Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tan : 8/8
   Complex Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tanh : 8/8
+
+fp64 complex wiring on the device, 8 points
+  Fp64Complex Abs::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::abs : 8/8
+  Fp64Complex Acos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acos : 8/8
+  Fp64Complex Acosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::acosh : 8/8
+  Fp64Complex Arg::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::arg : 8/8
+  Fp64Complex Asin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asin : 8/8
+  Fp64Complex Asinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::asinh : 8/8
+  Fp64Complex Atan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atan : 8/8
+  Fp64Complex Atanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::atanh : 8/8
+  Fp64Complex Conj::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::conj : 8/8
+  Fp64Complex Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cos : 8/8
+  Fp64Complex Cosh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::cosh : 8/8
+  Fp64Complex Exp::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::exp : 8/8
+  Fp64Complex Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log : 8/8
+  Fp64Complex Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log2 : 8/8
+  Fp64Complex Log10::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::log10 : 8/8
+  Fp64Complex Pow::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::pow : 8/8
+  Fp64Complex Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::rsqrt : 8/8
+  Fp64Complex Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sin : 8/8
+  Fp64Complex Sinh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sinh : 8/8
+  Fp64Complex SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sincos : 8/8
+  Fp64Complex Sqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::sqrt : 8/8
+  Fp64Complex Tan::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tan : 8/8
+  Fp64Complex Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::fp64::tanh : 8/8
 ```
 
 What the four tables say, read row by row and not summed:
@@ -420,7 +478,7 @@ What the four tables say, read row by row and not summed:
   `::logf` returns `0x7fffffff`. All three are NaN; the dULP column prints `-` because a payload is not
   a distance. This is why the wiring counters compare NaN-aware values and not bits.
 
-The 99 counters at the bottom are computed **inside the kernels** and written to a buffer, so
+The 122 counters at the bottom are computed **inside the kernels** and written to a buffer, so
 they prove the adapter where the code runs, not on the host. On the float side, the 35 wired functor
 specializations — `Exp`, `Log`, `Sin`, `Cos`, `SinCos` (both outputs), `Atan2`, `Asin`, `Acos`, `Pow`,
 `Sqrt`, `Cbrt`, `Tan`, `Atan`, `Sinh`, `Cosh`, `Asinh`, `Acosh`, `Atanh`, `Log10`, `Fmod`,
@@ -437,7 +495,12 @@ On the complex side, a third kernel (`ComplexProbeKernel`) wires **all 23** spec
 `math_impl_complex.h` against the direct `ulpgrad::*` calls on 8 points `(z, w)`: `Abs` and `Arg`
 compare a `float`, the 19 complex-returning functors compare both components, `SinCos` compares both
 outputs in sin/cos order, and `Pow` compares the `(complex, complex)` result of `(z, w)`. The 23
-complex rows are identical on the CPU and CUDA backends.
+complex rows are identical on the CPU and CUDA backends. On the fp64 complex side, a fourth kernel
+(`Fp64ComplexProbeKernel`) wires **all 23** specializations of `math_impl_fp64_complex.h` against
+the direct `ulpgrad::fp64::*` calls on the same 8 points `(z, w)`: `Abs` and `Arg` compare a
+`double`, the 19 complex-returning functors compare both components of `ulpgrad::fp64::complex`,
+`SinCos` compares both outputs in sin/cos order, and `Pow` compares the `(complex, complex)` result
+of `(z, w)`. The 23 fp64 complex rows are identical on the CPU and CUDA backends.
 
 ## What it does not prove
 
@@ -455,7 +518,12 @@ complex rows are identical on the CPU and CUDA backends.
   `Op<MathImpl, ulpgrad::complex>` returns what the direct `ulpgrad::*` call returns on the CPU and
   CUDA backends; the complex bounds are the measured ones in [`functions.md`](functions.md), and
   wiring is not a bound check. No specialization targets `alpaka::math::Complex`, and the mixed
-  `Pow` forms `(complex, float)` and `(float, complex)` are not claimed.
+  `Pow` forms `(complex, float)` and `(float, complex)` are not claimed. The same holds for
+  `ulpgrad::fp64::complex`: the 23 fp64 complex counters show that each
+  `Op<MathImpl, ulpgrad::fp64::complex>` returns what the direct `ulpgrad::fp64::*` call returns on
+  the CPU and CUDA backends, their bounds are the measured ones in [`fp64.md`](fp64.md), no
+  specialization targets `alpaka::math::Complex`, and the mixed `Pow` forms `(complex, double)` and
+  `(double, complex)` are not claimed.
 - **No HIP, no SYCL.** `MathImpl` is one type; a second backend is a second specialization set, and
   neither toolchain is installed on the machine this was written on.
 - **Not a speed claim.** No benchmark was run, and none of this makes `exp` faster than libdevice.
@@ -543,7 +611,9 @@ the ones in [`fp64.md`](fp64.md).
 
 `math_impl_complex.h` claims the 23 functors `alpaka::math::Complex` lists — `Abs` through `Tanh`,
 `Arg` and `Conj` included — for `ulpgrad::complex` only; see [Complex functors](#complex-functors).
-No bound is added there either: the complex bounds are in [`functions.md`](functions.md).
+`math_impl_fp64_complex.h` claims the same 23 functors for `ulpgrad::fp64::complex` only; see
+[Complex fp64 functors](#complex-fp64-functors). No bound is added in either header: the float32
+complex bounds are in [`functions.md`](functions.md) and the fp64 bounds in [`fp64.md`](fp64.md).
 
 ## Complex functors
 
@@ -595,6 +665,57 @@ Conflict check: alpaka's own complex functor specializations at the pin are part
 specializations on `ulpgrad::complex` do not overlap them; no specialization targets
 `alpaka::math::Complex`. The adapter header does not include `alpaka/math/Complex.hpp`.
 
+## Complex fp64 functors
+
+`include/ulpgrad/alpaka/math_impl_fp64_complex.h` claims the same 23 functors `alpaka/math/Complex.hpp`
+lists for `ulpgrad::fp64::complex` (the three `Pow` forms count as one functor). All specializations
+live in `alpaka::math::internal` on the `ulpgrad::alpaka::MathImpl` tag; the header includes
+`ulpgrad/alpaka/math_impl_fp64.h` for the tag and the C++20 gate, and `ulpgrad/fp64/complex.h` for
+the functions. `MathImpl` below is `ulpgrad::alpaka::MathImpl` and `C64` is `ulpgrad::fp64::complex`.
+
+| Functor | `Op` specialization | Returns | Dispatches to |
+|---|---|---|---|
+| `Abs` | `Abs::Op<MathImpl, C64>` | `double` | `ulpgrad::fp64::abs(z)` |
+| `Acos` | `Acos::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::acos(z)` |
+| `Acosh` | `Acosh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::acosh(z)` |
+| `Arg` | `Arg::Op<MathImpl, C64>` | `double` | `ulpgrad::fp64::arg(z)` |
+| `Asin` | `Asin::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::asin(z)` |
+| `Asinh` | `Asinh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::asinh(z)` |
+| `Atan` | `Atan::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::atan(z)` |
+| `Atanh` | `Atanh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::atanh(z)` |
+| `Conj` | `Conj::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::conj(z)` |
+| `Cos` | `Cos::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::cos(z)` |
+| `Cosh` | `Cosh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::cosh(z)` |
+| `Exp` | `Exp::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::exp(z)` |
+| `Log` | `Log::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::log(z)` |
+| `Log2` | `Log2::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::log2(z)` |
+| `Log10` | `Log10::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::log10(z)` |
+| `Pow` | `Pow::Op<MathImpl, C64, C64>` | `C64` | `ulpgrad::fp64::pow(base, exponent)` |
+| `Rsqrt` | `Rsqrt::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::rsqrt(z)` |
+| `Sin` | `Sin::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::sin(z)` |
+| `Sinh` | `Sinh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::sinh(z)` |
+| `SinCos` | `SinCos::Op<MathImpl, C64>` | `void` | `ulpgrad::fp64::sincos(z, &resultSin, &resultCos)` |
+| `Sqrt` | `Sqrt::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::sqrt(z)` |
+| `Tan` | `Tan::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::tan(z)` |
+| `Tanh` | `Tanh::Op<MathImpl, C64>` | `C64` | `ulpgrad::fp64::tanh(z)` |
+
+Nineteen unary functors return `ulpgrad::fp64::complex`, `Abs` and `Arg` return `double`, `SinCos`
+takes `(MathImpl, C64 const&, C64&, C64&)` and writes both outputs in sin/cos order, and `Pow` takes
+two complex arguments. The list is exactly those 23: `Pow` claims only the `(complex, complex)` pair
+— the mixed `(complex, double)` and `(double, complex)` forms are not claimed. `norm`, `polar` and
+`proj` exist in alpaka's `Complex.hpp` but have no functor in `math.hpp`, and `Min`, `Max`, `Fma`,
+`Fmod` and `Remainder` are not defined for complex in alpaka; none of them is claimed for
+`ulpgrad::fp64::complex`. No bound is added here: the fp64 complex bounds are in
+[`fp64.md`](fp64.md).
+
+Conflict check: the same as for [Complex functors](#complex-functors). alpaka's own complex functor
+specializations at the pin are partial specializations `Op<T_MathImpl, Complex<T>>` keyed on
+`alpaka::math::Complex<T>`, which is neither `ulpgrad::complex` nor `ulpgrad::fp64::complex`, so
+they do not match our argument type and the full specializations on `ulpgrad::fp64::complex` do not
+overlap them; no specialization targets `alpaka::math::Complex`. The fp64 complex adapter coexists
+with the float, double and complex fp32 headers, because the four argument types (`float`,
+`double`, `ulpgrad::complex`, `ulpgrad::fp64::complex`) are distinct.
+
 ## Dependencies and cost of the FetchContent
 
 Measured on the machine that wrote this, with the commands above (the pin already extracted, no
@@ -604,20 +725,24 @@ download), on WSL2:
 |---|---|
 | Download | one 2.4 MB zip, no git clone and no submodules. It happens during configure when `FETCHCONTENT_SOURCE_DIR_ALPAKA` is not set |
 | Extracted | 6.7 MB, 679 files |
-| First configure, host only | 3.0 s with the pin already extracted (download not included) |
-| First build, host only | 7.3 s, one translation unit, `main.cpp` only. A warm rebuild of the same tree: 7.2 s |
-| First configure, CUDA | 8.3 s, most of it CMake's CUDA compiler detection. Warm: 2.0 s |
-| First build, CUDA | 168.8 s (`main.cpp` alone 168.5 s, the complex probe kernel's device pass). Warm rebuild: 161.6 s |
+| First configure, host only | 2.8 s with the pin already extracted (download not included) |
+| First build, host only | 9.0 s, both example targets (four build steps, two translation units). A warm rebuild after touching `src/main.cpp`: 8.4 s |
+| First configure, CUDA | 7.6 s, most of it CMake's CUDA compiler detection. Warm: 1.9 s |
+| First build, CUDA | 186.3 s (`main.cpp` alone occupies the 186.0 s; `all_functions.cpp` 13.8 s in parallel, link 0.3 s). Warm rebuild: 185.3 s |
 | Boost | not needed. It is only a fallback for `std::atomic_ref`, which both MSVC 19.44 and GCC 15 have |
 | oneTBB | not needed, `alpaka_DEP_TBB=OFF` by default |
 | hwloc | optional via pkg-config; absent on both machines, so `deviceKind::numaCpu` is simply unavailable |
 | OpenMP | required by default (`alpaka_DEP_OMP=ON`). Not used by this example, see the flags table |
 
-The complex probe kernel is what raises the CUDA build from the earlier 17.4 s: the three kernels
-compile in one translation unit and `ComplexProbeKernel`'s device pass is about 160 s of the 168.8.
-The compiled kernel uses 74 registers and a 176-byte stack frame, with 175 `LDL` and 83 `STL` in
-the SASS (stack traffic, no declared local memory). `alpaka_finalize` compiles a copy under
-`build-cuda/alpaka_build_files/`, so a warm rebuild needs a touch there, not on `src/main.cpp`.
+The fourth kernel is what raises the CUDA build from the earlier 168.8 s: the four kernels compile
+in one translation unit, and `main.cpp` alone occupies 186.0 s of the 186.3 (168.5 s with three
+kernels, 17.5 s for the fourth). `Fp64ComplexProbeKernel` uses 87 registers and a 448-byte stack
+frame, with 378 `LDL` and 983 `STL` in the SASS; `ComplexProbeKernel` stays at 74 registers, a
+176-byte stack frame, 175 `LDL` and 83 `STL`; `Fp64ProbeKernel` is the heaviest in registers with
+245 registers, an 896-byte stack frame, 928 `LDL` and 536 `STL`; `ProbeKernel` uses 60 registers, a
+160-byte stack frame, 192 `LDL` and 84 `STL`. None of the four declares local memory (`LOCAL:0`).
+`alpaka_finalize` compiles a copy under `build-cuda/alpaka_build_files/`, so a warm rebuild needs a
+touch there, not on `src/main.cpp`.
 
 ## Windows
 

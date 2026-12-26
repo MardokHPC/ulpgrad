@@ -439,8 +439,9 @@ the twenty analytic functions `exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `p
 `include/ulpgrad/fp64/`, golden files in `data/reference64/` (72 files, 1,142,821 points,
 schema 4 with typed outputs), measurement and generated table `include/ulpgrad/fp64/tables64.h`
 (103 records). No `float32` header includes it; there is no `expm1`, no `log1p`, no vectors,
-no `half`. The opt-in double adapter for alpaka is
-`include/ulpgrad/alpaka/math_impl_fp64.h`, below.
+no `half`. The opt-in adapters for alpaka are
+`include/ulpgrad/alpaka/math_impl_fp64.h` and, for `ulpgrad::fp64::complex`,
+`include/ulpgrad/alpaka/math_impl_fp64_complex.h`, below.
 Method, limits and post-mortems: [`docs/fp64.md`](docs/fp64.md).
 
 `include/ulpgrad/alpaka/math_impl.h` adapts alpaka 3: it specializes 39 of alpaka's 41 functors
@@ -459,9 +460,14 @@ complex functors `alpaka::math::Complex` lists — `Abs` through `Tanh`, `Arg` a
 specialized for `ulpgrad::complex` and dispatching to `ulpgrad::*` (19 return `ulpgrad::complex`,
 `Abs` and `Arg` return `float`, `SinCos` writes both outputs, and `Pow` claims only the
 `(complex, complex)` pair; the mixed forms are not claimed, and `alpaka::math::Complex` is not
-specialized). It is off by default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
+specialized). `include/ulpgrad/alpaka/math_impl_fp64_complex.h` is the same set of 23 functors for
+`ulpgrad::fp64::complex`, dispatching to `ulpgrad::fp64::*`: 19 return `ulpgrad::fp64::complex`,
+`Abs` and `Arg` return `double`, `SinCos` writes both outputs, `Pow` claims only the
+`(complex, complex)` pair, and `alpaka::math::Complex` is not specialized. The adapters are off by
+default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
 C++17, CMake 3.18 and free of alpaka headers. The example wires 37 float counters (35 functors plus
-2 ADL probes), 39 fp64 counters and 23 complex counters (37 + 39 + 23 = 99), and runs on CPU and
+2 ADL probes), 39 fp64 counters, 23 complex counters and 23 fp64 complex counters
+(37 + 39 + 23 + 23 = 122), and runs on CPU and
 CUDA backends in WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
 [`docs/alpaka.md`](docs/alpaka.md).
 
@@ -508,19 +514,17 @@ instruction-issue case.
 - **`float32` is the product.** `float64` is an opt-in line (thirty-nine scalar functions
   plus the complex layer: `ulpgrad::fp64::complex`, seven operators, `abs`, `arg`, `conj`,
   `norm`, `proj`, `polar` and the twenty analytic functions `exp`...`atanh`), with no
-  `expm1`, no `log1p`, no vectors, no `half`;
-  the double and complex alpaka adapters are opt-in as well. The fp64 complex layer is
-  measured, not proven, like the rest: its computed qNaNs are the positive canonical
-  `0x7FF8000000000000` (a deliberate difference from the float32 C1 layer, which can
-  return a negative computed qNaN on some rows), and its complex adapter (d3) is not
-  shipped yet. `erfc` is
-  3 ULP in the tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
+  `expm1`, no `log1p`, no vectors, no `half`; the double and the two complex alpaka adapters are
+  opt-in as well. The fp64 complex layer is measured, not proven, like the rest: its computed
+  qNaNs are the positive canonical `0x7FF8000000000000` (a deliberate difference from the float32
+  C1 layer, which can return a negative computed qNaN on some rows). `erfc` is 3 ULP in the
+  tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;
   `pow` uses binary64 arithmetic internally, so it needs binary64 hardware on the device;
   `sqrt`, `fmod`, `remainder` and `fma` declare 0 ULP on the sample; `abs`, `copysign`, `min`,
-  `max`, `ceil`, `floor`, `trunc`, `round` and the three predicates are exact; `lround` and `llround` are exact
-  integers in range and return the minimum of the return type outside it.
+  `max`, `ceil`, `floor`, `trunc`, `round` and the three predicates are exact; `lround` and
+  `llround` are exact integers in range and return the minimum of the return type outside it.
 - **The CPU is not where it wins.** Platform `expf` is already 1 ULP on this sample; the reason
   to use ulpgrad is the flat bound, identical host/device bits and the FTZ guarantee. It is not
   faster than `__expf`. The per-function reasons behind these numbers are in
