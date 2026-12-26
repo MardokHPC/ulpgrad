@@ -659,7 +659,16 @@ The bounds are measured, not proven; the layer uses `complex_sum_ieee` and
 `complex_product_ieee` as `ULPGRAD_FMA64(a, b, -0.0)`: every primitive operation is correctly
 rounded once and `complex_scale_value` rounds once on the subnormal grid; the composed results
 are bounded by the measured table, not correctly rounded.
-The opt-in complex binary64 adapter for alpaka arrives in d3.
+
+**alpaka adapter (opt-in).** `include/ulpgrad/alpaka/math_impl_fp64_complex.h` specializes the 23
+complex functors of alpaka 3 (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
+`Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
+`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex>` (with the
+two-argument `Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, ulpgrad::fp64::complex>` for
+`Pow`) on the same tag as the float, fp64 and complex fp32 adapters; `Abs` and `Arg` return
+`double`, `SinCos` writes both outputs and `Pow` claims only the `(complex, complex)` pair (the
+mixed forms are not claimed). It adds no new bound — the measured bounds above are the ones it
+dispatches to — and it does not specialize `alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
 
 ### Analytic functions (fp64)
 

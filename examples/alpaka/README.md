@@ -21,8 +21,15 @@ call through 39 more counters.
 `Sqrt`, `Tan`, `Tanh`) specialized for `ulpgrad::complex` on the same `MathImpl` tag, each
 dispatching to `ulpgrad::*`; `Arg` and `Conj` are included, `Pow` claims only the complex-complex
 pair, and `alpaka::math::Complex` is not specialized. A third kernel in the same example wires all
-23 of them against the direct calls through 23 more counters. The run prints 99 wiring checks
-(37 float, 39 fp64, 23 complex), 8/8 each on the CPU and CUDA backends.
+23 of them against the direct calls through 23 more counters.
+
+`include/ulpgrad/alpaka/math_impl_fp64_complex.h` is the opt-in fp64 complex half: the same 23
+functors specialized for `ulpgrad::fp64::complex` on the same `MathImpl` tag, each dispatching to
+`ulpgrad::fp64::*`; `Abs` and `Arg` return `double`, `SinCos` writes both outputs, `Pow` claims only
+the `(complex, complex)` pair, and `alpaka::math::Complex` is not specialized. A fourth kernel in
+the same example wires all 23 of them against the direct calls through 23 more counters. The run
+prints 122 wiring checks (37 float, 39 fp64, 23 complex, 23 fp64 complex), 8/8 each on the CPU and
+CUDA backends.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language
