@@ -2,6 +2,7 @@
 #pragma once
 
 #include <ulpgrad/config.h>
+#include <ulpgrad/fp64/detail/complex_math.h>
 #include <ulpgrad/fp64/detail/complex_ops.h>
 #include <ulpgrad/fp64/inverse_trig.h>
 #include <ulpgrad/fp64/roots.h>
@@ -141,6 +142,125 @@ namespace detail {
     sincos(theta, &sine, &cosine);
     return complex{detail::complex_product_ieee(rho, cosine),
                    detail::complex_product_ieee(rho, sine)};
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex exp(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_exp_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex log(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_log_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex log2(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_log2_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex log10(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_log10_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex sqrt(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_sqrt_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex rsqrt(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_rsqrt_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex pow(complex z, complex w) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_pow_impl(z.re, z.im, w.re, w.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex sin(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_sin_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex cos(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_cos_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+ULPGRAD_HD inline void sincos(complex z, complex* sin_out, complex* cos_out) noexcept {
+    detail::complex_sincos_impl(z.re, z.im, &sin_out->re, &sin_out->im, &cos_out->re,
+                                &cos_out->im);
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex tan(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_tan_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex asin(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_asin_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex acos(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_acos_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex atan(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_atan_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex sinh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_sinh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex cosh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_cosh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex tanh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_tanh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex asinh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_asinh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex acosh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_acosh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
+}
+
+[[nodiscard]] ULPGRAD_HD inline complex atanh(complex z) noexcept {
+    complex result{0.0, 0.0};
+    detail::complex_atanh_impl(z.re, z.im, &result.re, &result.im);
+    return result;
 }
 
 }  // namespace fp64

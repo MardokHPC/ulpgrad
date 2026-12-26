@@ -653,13 +653,133 @@ mismatches. Worst inputs: `complex_abs` `(0xBE731CCE4A00A6A1, 0xBE771E153CCA0F4F
 `complex_arg` `(0x3EDA9128023D2A5F, 0x3EC8086F41C5333F)`, `complex_polar` re
 `(0xBE18042A6B7226BC, 0x4000C29C7E1158DE)` and im
 `(0xC0776C4DA95FB46E, 0x4007D2F862B47092)`. The thirteen files total 212,240 golden points
-(841,433 with the rest of the line); the fp64 measurement has 61 records (40 -> 61).
+(1,142,821 with the rest of the line); the fp64 measurement has 103 records (40 -> 61 -> 103).
 The bounds are measured, not proven; the layer uses `complex_sum_ieee` and
 `complex_div_ieee` (correctly rounded binary64 arithmetic on the host and device) and
 `complex_product_ieee` as `ULPGRAD_FMA64(a, b, -0.0)`: every primitive operation is correctly
 rounded once and `complex_scale_value` rounds once on the subnormal grid; the composed results
 are bounded by the measured table, not correctly rounded.
 The opt-in complex binary64 adapter for alpaka arrives in d3.
+
+### Analytic functions (fp64)
+
+The same header adds the twenty principal-branch analytic functions: `exp`, `log`,
+`log2`, `log10`, `sqrt`, `rsqrt`, `pow`, `sin`, `cos`, `sincos`, `tan`, `asin`, `acos`,
+`atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh`, all `ULPGRAD_HD`,
+`[[nodiscard]]` and `noexcept`; `sincos(complex, complex*, complex*)` is `void`, and
+`pow` has the `(complex, complex)` overload only. The implementations and the
+`complex_*` double-double helpers live in
+`include/ulpgrad/fp64/detail/complex_math.h`, included by `fp64/complex.h`; that header
+includes only `config.h`, `fp64/` headers and `<cstdint>` and no float32 header,
+`<complex>` or `<complex.h>` reaches it.
+
+**NaN and special table.** The C1 NaN rule is unchanged: any NaN argument poisons both
+components with the first payload in `(z.re, z.im)` or `(z.re, z.im, w.re, w.im)` order,
+every computed qNaN is the positive canonical `0x7FF8000000000000` and result negations
+go through `complex_negate_result`. `pow` checks P1/P2 before that rule and P3 is the
+rule. The float32 C11 G.6 bit-sign table is reused on the binary64 patterns (`PI`,
+`PI2`, `PI4`, `3PI4`, qNaN, signed zeros): the signed-zero axis, cut, infinity and
+overflow rows, `atan` `Re = copysign(PI2, x)`, `atanh`
+`Im = 0.5*(atan2(y, 1+x) + atan2(y, 1-x))` (and `copysign(PI2, y)` on cuts and
+infinities), `rsqrt(0, 0) = (+inf, +0)`, `acosh(-1 + i inf) = (+inf, +PI2)` and the
+`pow` contract P1-P4/P6/P7 rows are deterministic on the bits.
+
+**Double-double core.** `DoubleDouble`, `dd_add`, `dd_mul`, `log_to_pair`,
+`exp_from_pair`, `pow_is_integer64` and `pow_is_odd_integer64` are reused from
+`fp64/pow.h`; the new helpers are `complex_two_prod` (pinned `ULPGRAD_FMA64(a, b, -0.0)`
+and `-hi`), `complex_dd_div` (`q0` plus one residual quotient, ~105 bits),
+`complex_dd_sqrt` (sqrt of `hi`, residual over `2*s0`), `complex_dd_log1p` (`2 atanh(s)`
+with `K = 48` terms), `complex_dd_log_positive`, `complex_dd_atan_series` (`K = 64`
+alternating terms), `complex_dd_atan2` (fold at 1/2 around `pi/4`),
+`complex_log_magnitude_dd` (`c = e + k/2`, the `ln2` term skipped when `c == 0`, `ln2`
+as the 106-bit pair `{0x3FE62E42FEFA39EF, 0x3C7ABC9E3B39803F}`) and
+`complex_sin_cos_pi_double` (half-integers on the bits, exact mod 2 with a two-word
+`pi` plus one correction). Products are split across the helpers:
+`complex_product_ieee` for IEEE products, `complex_product_zero_safe` (signed zero on
+`0*inf`, then NaN payload) for the trig/hyperbolic product tables, `complex_guard_zero`
+(a zero factor is returned bit for bit, then the NaN payload of the first argument,
+otherwise `ULPGRAD_FMA64(e, t, -0.0)`) and `complex_scaled_product` for the P8
+magnitude. Every free product feeding an addition is pinned; in particular the shared
+`dd_mul` in `pow.h` pins `a.hi*b.hi` with `ULPGRAD_FMA64(..., -0.0)` because ptxas fused
+it into the following `two_sum` on the device (host/device parity differed on 17 % of
+`complex_log` points and reached 846,765 ULP in the P8 `pow` bound before the pin).
+
+**Formulas and branches.** `exp` is `fp64::exp(x)` times `(cos, sin)(y)` under
+`complex_guard_zero` after the C11 infinity rows; `log` is `(complex_log_abs(x, y),
+fp64::atan2(y, x))` with `complex_log_abs` through `fp64::log` on axes/infinity and
+`complex_log_magnitude_dd` in the interior; `log2`/`log10` multiply both DD parts by
+`log2_e`/`log10_e` in DD (`complex_scale_log_dd`, zero/infinity/NaN rules kept);
+`sqrt` scales by `2^-2k`, forms `r2` in DD, computes `w = sqrt((u + |x_s|)/2)` and
+`div_ieee(y_s, 2w)`, with the `|y_s|` fallback when scaling would push `y` onto the
+subnormal grid; `rsqrt` is `(1, 0)/sqrt` plus `(+inf, +0)` at zero. `sin`/`cos`/`sincos`
+use `fp64::sincos(x)`, `fp64::sinh(y)` and `fp64::cosh(y)` under
+`complex_product_zero_safe`; `sinh`/`cosh` swap the arguments' roles; `tan`/`tanh` use
+the C11 rows and the cancellation-free DD fraction (or the `q = exp(-2|y|)` /
+`exp(-2|x|)` asymptotic branch at 20) with patterns carrying signed zeros.
+`asin`/`acos` use `complex_asin_core_dd` (`x^2`, `y^2` in DD, `a`/`b` roots, `sin(u)`
+and the cancellation-free `M/D` form for `cos(u)`, `v = asinh(|y|/cos(u))`) and the
+`|z| >= 2^30` branch through `complex_dd_atan2`/`complex_log_magnitude_dd` (`asin`
+`Re = atan2(x, |y|)`, `Im = sign(y)*(L + ln2)`; `acos` `Re = atan2(|y|, x)`,
+`Im = -Im(asin)`); `asinh` uses the positive half-plane core, `acosh` adds `pi` with the
+sign of `y` on `x < 0`; `atan` uses `0.5*complex_dd_atan2(2x, 1-x^2-y^2)` and
+`0.25*log1p(4y/Den)` (or the difference of two DD logs), with `1/z` in DD on the
+`|z| >= 2^30` branch; `atanh` uses `0.25*log(Num/Den)` and
+`0.5*(atan2(y, 1+x)+atan2(y, 1-x))` with `Im = copysign(pi/2, y)` on the axis/cut rows.
+
+**`pow` P1-P8 and conditioning.** P1 (`w = +-0 +- i0`) and P2 (`z = 1 +- i0`) return
+`(1, +0)` before the NaN rule; P3 is the NaN rule; P4 is a zero base; P5 is a real
+finite integer exponent by exponentiation by squaring on the bits with block rescaling
+in `[2^-500, 2^500]` (step 512, exponent cap +-10000), pinned in the golden reference
+on `fractions.Fraction` with binary64 RNE per operation (0 ULP against the algorithm);
+P6 is a real base with a real finite non-integer exponent through `fp64::pow` and
+`complex_sin_cos_pi_double` (exact half-integers and signed zeros); P7 is a positive
+real (or `+inf`) base with a real infinite exponent through `fp64::pow`; P8 forms
+`A = a*L - b*theta` and `B = a*theta + b*L` in DD, `exp_from_pair(A)` with the
+overflow/underflow guards, and `sincos(B.hi)` + `sincos(B.lo)`; non-finite components
+or `|w.re|, |w.im| >= 2^60` use the direct binary64 formula (`A`, `B` in IEEE
+arithmetic, `fp64::exp`/`sincos`) and sit outside the bound in `|w|`. The measured
+bounds are sample maxima, not global in `|w|`: the P8 random blocks have `|w| <= 8`,
+the non-direct P8 threshold blocks reach `|w|` of order `10^2`-`10^3` around
+`A = +-709.4`/`-745.0`, while bases near 1 (such as `1 + 2^-52` and `1 - 2^-53`) carry
+`|w| >= 2^60` and take the direct branch; the DD phase error grows about `|B| * 2^-105`
+and is amplified near zeros of a component, and P5's squaring bound is sample-scoped
+too. The 42 new measured records
+give the bounds: `exp`/`sqrt` 2/2, `log` 2/2, `log2`/`log10` 2/1, `rsqrt` 6/6,
+`pow` 3/3, `sin` 2/4, `cos` 2/3, `sincos` 2/4/2/3, `tan` 4/5, `asin`/`acos` 1/2,
+`atan` 1/1, `sinh` 3/2, `cosh` 2/3, `tanh` 3/3, `asinh`/`acosh` 2/1 and `atanh` 1/1
+(re / im; `sincos`: sin re / sin im / cos re / cos im). Worst inputs are listed per
+component in `docs/error-tables.md`; representative ones are `complex_pow` im
+`(0xD0D963F3D287CBF4, 0xD0CFA9CCEA65350E, 0x400655E681B8F366, 0xC011328E2BE35CAB)`,
+`complex_tan` im `(0x3FEF9EDBBC88D70C, 0x3FC3A7505094E22C)`, `complex_exp` re
+`(0xC04560D702D1B15E, 0x4050F8046A6935AB)` and `complex_rsqrt` re
+`(0xEDF24000DC382879, 0xEDB30DF3297A601A)`.
+
+**Golden, samples and measurement.** The twenty files are `data/reference64/complex_*.csv`
+with the same column convention as the float32 complex files (`(re, im)` inputs, four
+columns for binary operands, `(re, im)` outputs, four outputs for `sincos`), schema 4
+with 16 hex digits, seed `0x5EED0003`, `# output_types: binary64`. Nineteen files have
+14,512 points and `complex_pow` 25,660 (301,388 new points; 72 files and 1,142,821
+points in the fp64 set); every file populates all eight buckets. The interior is mpmath
+at 400 decimal digits, axes/cuts/infinities/zeros/overflow use deterministic binary64
+bit hooks (the C11 G.6 table, the exact product tables, the pinned P5 squaring on
+`fractions.Fraction`, exact half-integers, and the direct P8 formula). The 20 files add
+42 records (61 -> 103), with 0 NaN mismatches; MSVC and GCC bounds are identical. On
+the device, the new `tests/device/fp64_complex_smoke.cu` carries the 20 slots (19 arity
+2 + `pow` arity 4; `sincos` four outputs) and passes 20/20 on 301,388 points:
+11,080,440 parity comparisons, 0 mismatch, 631,800 bound comparisons (609,910 by ULP,
+21,890 bit for bit); `fp64_smoke.cu` stays at 52 slots, 72 fp64 slots in two TUs.
+
+**Differences from the float32 analytic layer.** The float32 C2-C4 layer evaluates the
+analytic functions through its binary64 helper core on binary32 arguments and follows
+the binary32 `pow` P1-P8 path (direct binary32 formula at `|w| >= 2^119`); the fp64
+layer carries the log magnitude and phase in binary64 double-double (`complex_dd_*`),
+moves P5 block rescaling to `2^+-500` and the direct P8 threshold to `|w| >= 2^60`, and
+renders every computed qNaN as the canonical positive `0x7FF8000000000000` (the fp64
+C1 policy). The golden references use 400 decimal digits instead of 140, and the
+measured per-component bounds differ as listed above (for example `rsqrt` 6/6 against
+5/6 and `pow` 3/3 against 3/2 in the float32 complex layer); the C11 special rows,
+signed zeros and branch conventions are the same deterministic binary64 translations of
+the float32 table.
 
 ## The worst inputs
 

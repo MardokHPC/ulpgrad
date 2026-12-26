@@ -8,8 +8,9 @@
 #              then harness_selfcheck: the same driver on a two-argument,
 #              two-output function, a three-argument function and a typed
 #              bool/int64 fixture with its mutation control; then the fp64 line
-#              (fifty-two binary64 functions) and its typed fixture with its own
-#              mutation control.
+#              (fifty-two scalar/C1 binary64 functions) and its typed fixture with its
+#              own mutation control, plus the twenty complex analytic binary64
+#              functions in fp64_complex_smoke (72 fp64 slots across two TUs).
 #   --ftz      ftz_check: the same headers compiled -ftz=false and -ftz=true in
 #              one process, compared bit for bit on the golden sample and on
 #              every float32 subnormal argument, with the bound checked under
@@ -60,6 +61,13 @@ if [[ "$mode" == "plain" ]]; then
         nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" -o "$out/fp64_selfcheck" \
             "$here/fp64_selfcheck.cu"
         "$out/fp64_selfcheck" "$repo/tests/data" || rc=$?
+    fi
+    if [[ "$rc" -eq 0 || "$rc" -eq 77 ]]; then
+        # The twenty complex analytic binary64 functions have their own TU: the
+        # fifty-two scalar/C1 slots in fp64_smoke keep the harness typed on float.
+        nvcc "${nvcc_base[@]}" --compiler-options "$host_flags" \
+            -o "$out/fp64_complex_smoke" "$here/fp64_complex_smoke.cu"
+        "$out/fp64_complex_smoke" "$repo/data/reference64" || rc=$?
     fi
 else
     # Two device translation units, one flag apart, plus the host main.

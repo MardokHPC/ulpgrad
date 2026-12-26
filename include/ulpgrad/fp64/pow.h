@@ -27,7 +27,8 @@ struct DoubleDouble {
 }
 
 [[nodiscard]] ULPGRAD_HD inline DoubleDouble dd_mul(DoubleDouble a, DoubleDouble b) noexcept {
-    const double hi = a.hi * b.hi;
+    // Pinned: a free a.hi * b.hi feeding two_sum fused into DFMA by ptxas on the device.
+    const double hi = ULPGRAD_FMA64(a.hi, b.hi, -0.0);
     const double cross = ULPGRAD_FMA64(a.hi, b.lo, 0.0) + ULPGRAD_FMA64(a.lo, b.hi, 0.0);
     const double error = ULPGRAD_FMA64(a.hi, b.hi, -hi) + cross;
     const TwoSumResult out = two_sum(hi, error);
