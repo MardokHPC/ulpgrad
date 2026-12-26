@@ -16,7 +16,7 @@ Every function declares its maximum error in ULP. The bound lives in
 measurements in `data/error-bounds.json` and `data/error-bounds-gcc.json` against the golden
 reference in `data/reference/`, and the tests fail if code, measurement and table disagree.
 
-Status: **v0.9.0**. `float32` is the product; `ulpgrad::fp64` is a separate opt-in
+Status: **v0.10.0**. `float32` is the product; `ulpgrad::fp64` is a separate opt-in
 line on `double` with thirty-nine functions (`exp`, `log`, `log2`, `log10`, the roots
 `sqrt`, `rsqrt`, `cbrt`, the trig `sin`, `cos`, `sincos`, `tan`, the inverse trig
 `atan`, `atan2`, `asin`, `acos`, the hyperbolic `sinh`, `cosh`, `tanh`, the inverse
@@ -124,7 +124,7 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.9.0)
+    GIT_TAG v0.10.0)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
