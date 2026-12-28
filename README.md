@@ -347,7 +347,7 @@ headers against the reference and writes the JSON across 1,494,323 bound compari
 `tests/test_fp64_table_freshness.cpp` fail if the generated header and either
 committed measurement disagree.
 
-- **Host suites:** 45 host suites, 479 cases, no GPU needed. Warnings are fatal on GCC, Clang
+- **Host suites:** 45 host suites, 481 cases, no GPU needed. Warnings are fatal on GCC, Clang
   and IntelLLVM (`-Wall -Wextra -Wpedantic -Werror`) and MSVC (`/W4 /WX`). CI runs them on
   Ubuntu and Windows.
 - **Device check:** `tests/device/exp_smoke.cu` compiles the real headers and checks, on every
@@ -522,7 +522,8 @@ instruction-issue case.
   tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in
   [`docs/functions.md`](docs/functions.md)); `gelu_tanh` is the tanh approximation, not the
   exact GELU; `log`, `log2`, `log10` and `log1p` are 1 ULP, not correctly rounded;
-  `pow` uses binary64 arithmetic internally, so it needs binary64 hardware on the device;
+  `pow` evaluates its log and exp in float32 double-float pairs and needs no binary64 hardware on
+  the device (the complex analytic layer and `fp64` still do);
   `sqrt`, `fmod`, `remainder` and `fma` declare 0 ULP on the sample; `abs`, `copysign`, `min`,
   `max`, `ceil`, `floor`, `trunc`, `round` and the three predicates are exact; `lround` and
   `llround` are exact integers in range and return the minimum of the return type outside it.

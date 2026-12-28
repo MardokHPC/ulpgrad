@@ -308,12 +308,15 @@ two-argument columns exactly as `atan2` and `hypot` do:
 
 The harness prints 3,203,382 parity comparisons and 216,186 bound ones on this tree,
 zero mismatches on either question; the committed measurements agree per record again
-with `pow` at 1 ULP on both compilers and worst input `0x3F000000 0x43160000`. The audit
-extends to `pow.h`: its arithmetic is in binary64, every product that feeds an addition
-is a pinned `ULPGRAD_FMA64`, the two polynomial chains use one fma per term, and the
-special-case table reads only the bit patterns. The final rounding from the double
-result to float32 is done on the bits (including the subnormal grid), so no float32
-operation touches a subnormal operand and the device FTZ sweep stays at 0 mismatches.
+with `pow` at 1 ULP on both compilers and worst input `0x531715A6 0xC04E8FB0`. The audit
+extends to `pow.h`: its log and exp cores are float32 double-float (hi + lo) pairs with no
+binary64 arithmetic on device, every product that feeds an addition is a pinned `ULPGRAD_FMA`,
+the log and exp polynomials use fixed fused chains (the exp tail in Estrin form), and the
+special-case table reads only the bit patterns. The final rounding to float32 is
+`scale_by_pow2` on the exponent field (including the subnormal grid), a product
+below `2^-26` returns 1 before any scaling, and no float32 operation touches a
+subnormal operand where the result depends on it, so the device FTZ sweep stays
+at 0 mismatches.
 
 ## M13: sqrt, log10, atan and tan
 

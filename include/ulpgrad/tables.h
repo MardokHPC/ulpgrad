@@ -434,19 +434,19 @@ constexpr ErrorBound log2_error_bounds[] = {
 
 constexpr int log2_error_bounds_count = 8;
 
-// Declared bound for pow, 11,867 points, 99.97% exactly rounded in the worst measurement.
+// Declared bound for pow, 11,867 points, 99.70% exactly rounded in the worst measurement.
 //   MSVC 35229: 1 ulp
 //   GCC 15.2.0: 1 ulp
 constexpr int pow_max_ulp = 1;
 
 constexpr ErrorBound pow_error_bounds[] = {
-    {"[0, 1)", 0, 795LL},  // MSVC 35229 0, GCC 15.2.0 0
-    {"[1, 2)", 0, 1012LL},  // MSVC 35229 0, GCC 15.2.0 0
-    {"[2, 4)", 0, 1684LL},  // MSVC 35229 0, GCC 15.2.0 0
-    {"[4, 8)", 0, 974LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[0, 1)", 1, 795LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[1, 2)", 1, 1012LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[2, 4)", 1, 1684LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[4, 8)", 1, 974LL},  // MSVC 35229 1, GCC 15.2.0 1
     {"[8, 16)", 0, 413LL},  // MSVC 35229 0, GCC 15.2.0 0
-    {"[16, 32)", 0, 318LL},  // MSVC 35229 0, GCC 15.2.0 0
-    {"[32, 64)", 0, 184LL},  // MSVC 35229 0, GCC 15.2.0 0
+    {"[16, 32)", 1, 318LL},  // MSVC 35229 1, GCC 15.2.0 1
+    {"[32, 64)", 1, 184LL},  // MSVC 35229 1, GCC 15.2.0 1
     {"[64, inf)", 1, 6487LL},  // MSVC 35229 1, GCC 15.2.0 1
 };
 
@@ -1485,7 +1485,7 @@ constexpr int complex_pow_re_max_ulp = 3;
 
 constexpr ErrorBound complex_pow_re_error_bounds[] = {
     {"[0, 1)", 2, 2285LL},  // MSVC 35229 2, GCC 15.2.0 2
-    {"[1, 2)", 2, 785LL},  // MSVC 35229 2, GCC 15.2.0 2
+    {"[1, 2)", 3, 785LL},  // MSVC 35229 3, GCC 15.2.0 3
     {"[2, 4)", 3, 1899LL},  // MSVC 35229 3, GCC 15.2.0 3
     {"[4, 8)", 2, 3611LL},  // MSVC 35229 2, GCC 15.2.0 2
     {"[8, 16)", 2, 540LL},  // MSVC 35229 2, GCC 15.2.0 2
@@ -1496,7 +1496,7 @@ constexpr ErrorBound complex_pow_re_error_bounds[] = {
 
 constexpr int complex_pow_re_error_bounds_count = 8;
 
-// Declared bound for complex_pow_im, 17,594 points, 85.77% exactly rounded in the worst measurement.
+// Declared bound for complex_pow_im, 17,594 points, 85.68% exactly rounded in the worst measurement.
 //   MSVC 35229: 2 ulp
 //   GCC 15.2.0: 2 ulp
 constexpr int complex_pow_im_max_ulp = 2;

@@ -242,12 +242,13 @@ the eighteen one-argument golden files — 161,463 points — and 0 on the 16,77
 arguments of the sweep; `pow` adds 13,217 golden pairs and 201,326,592 companion pairs (every
 subnormal in either position, six companions each) with 0 mismatches, and `atan2` and `hypot`
 keep their own; 0 host/device differences; every `max_ulp` within the declared bound under the
-flag — `pow` 1. `pow` evaluates `y·ln|x|` in binary64 and applies the 9.2.1 special table on the
-bits before any arithmetic, so the subnormal operand and result sides are covered by the same
-sweep as the rest: the base and exponent are decoded with integer shifts and the final double is
-rounded to float32 on the bits (`pow_round_to_float_bits`), never through a float cast. The
-201,326,592 companion pairs plus the 13,217 golden pairs are the third two-argument sweep, and
-`tests/device/run.bat --ftz` / `run.sh --ftz` now require its `pow ok` in the totals line.
+flag — `pow` 1. `pow` evaluates `y·ln|x|` in float32 hi + lo pairs (no binary64 arithmetic on device)
+and applies the 9.2.1 special table on the bits before any arithmetic, so the subnormal operand and
+result sides are covered by the same sweep as the rest: the base and exponent are decoded with
+integer shifts and the final result is rounded to float32 on the bits through `scale_by_pow2` (the
+subnormal grid included), never through a float multiply. The 201,326,592 companion pairs plus the
+13,217 golden pairs are the third two-argument sweep, and `tests/device/run.bat --ftz` /
+`run.sh --ftz` now require its `pow ok` in the totals line.
 
 ## M13: sqrt, log10, atan and tan
 

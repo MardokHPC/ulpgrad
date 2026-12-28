@@ -1207,6 +1207,19 @@ TEST(ComplexIdentities, StdComplexDoubleMatchesTwentyFunctionsAndIdentities) {
     }
 }
 
+TEST(ComplexGolden, PowP6NearTieReachesTheDeclaredThreeUlpBucket) {
+    // Real base and real non-integer exponent: pow(|x|, a) with |x| = 1 + 2^-23
+    // rounds to 1.0 (one ULP below the reference) and the product lands three ULP off.
+    const complex z{from_bits(0xBF800001u), from_bits(0x00000000u)};
+    const complex w{from_bits(0x3F000001u), from_bits(0x00000000u)};
+    const complex p = ulpgrad::pow(z, w);
+    EXPECT_EQ(ulp_distance(p.re, from_bits(0xB4490FDDu)), 3u);
+    EXPECT_EQ(ulp_distance(p.im, from_bits(0x3F800001u)), 1u);
+    EXPECT_EQ(static_cast<unsigned>(ulpgrad::complex_pow_re_error_bounds[1].max_ulp), 3u);
+    EXPECT_LE(ulp_distance(p.re, from_bits(0xB4490FDDu)),
+              static_cast<unsigned>(ulpgrad::complex_pow_re_error_bounds[1].max_ulp));
+}
+
 TEST(ComplexConditioning, PowP5AndP8MeasuredOutsideSample) {
     using ulpgrad::complex;
     const complex z5{from_bits(0x3F19999Au), from_bits(0x3F4CCCCDu)};

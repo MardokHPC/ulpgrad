@@ -21,8 +21,8 @@ number of whichever one ran last.
 
 | compiler | date | OS / arch | CPU |
 |---|---|---|---|
-| MSVC 35229 | Dec 24 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
-| GCC 15.2.0 | Dec 24 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
+| MSVC 35229 | Dec 28 2026 | Windows / x64 | Intel64 Family 6 Model 158 Stepping 10, GenuineIntel |
+| GCC 15.2.0 | Dec 28 2026 | Linux / x64 | Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz |
 
 Flags of each run, because a bound is only reproducible with them:
 
@@ -828,25 +828,25 @@ The rounding of the reference is done on the significand, never through
 | NaN inputs, checked bit for bit | 51 (0 mismatches) |
 | NaN results for a real argument | 1,299 |
 | **max ULP declared** | **1** |
-| exactly rounded, worst compiler | 99.97 % |
+| exactly rounded, worst compiler | 99.70 % |
 | reference | mpmath 1.4.1 at 70 decimal digits, direct round-to-nearest-even to float32 |
 | sample seed | `0x5EED0003` |
 
 | compiler | max ULP | worst input |
 |---|---:|---|
-| MSVC 35229 | 1 | `0x3F000000 0x43160000` |
-| GCC 15.2.0 | 1 | `0x3F000000 0x43160000` |
+| MSVC 35229 | 1 | `0x531715A6 0xC04E8FB0` |
+| GCC 15.2.0 | 1 | `0x531715A6 0xC04E8FB0` |
 
 | `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [0, 1) | 795 | 0 | 0 | 0 | 100.00 % |
-| [1, 2) | 1,012 | 0 | 0 | 0 | 100.00 % |
-| [2, 4) | 1,684 | 0 | 0 | 0 | 100.00 % |
-| [4, 8) | 974 | 0 | 0 | 0 | 100.00 % |
+| [0, 1) | 795 | 1 | 1 | 1 | 99.62 % |
+| [1, 2) | 1,012 | 1 | 1 | 1 | 99.60 % |
+| [2, 4) | 1,684 | 1 | 1 | 1 | 99.82 % |
+| [4, 8) | 974 | 1 | 1 | 1 | 99.59 % |
 | [8, 16) | 413 | 0 | 0 | 0 | 100.00 % |
-| [16, 32) | 318 | 0 | 0 | 0 | 100.00 % |
-| [32, 64) | 184 | 0 | 0 | 0 | 100.00 % |
-| [64, inf) | 6,487 | 1 | 1 | 1 | 99.94 % |
+| [16, 32) | 318 | 1 | 1 | 1 | 99.69 % |
+| [32, 64) | 184 | 1 | 1 | 1 | 99.46 % |
+| [64, inf) | 6,487 | 1 | 1 | 1 | 99.69 % |
 
 The maximum is 1 ULP in the worst bucket and 1 ULP overall: the error
 does not grow with the argument.
@@ -2764,13 +2764,13 @@ The rounding of the reference is done on the significand, never through
 
 | compiler | max ULP | worst input |
 |---|---:|---|
-| MSVC 35229 | 3 | `0x38C81B0B 0xB85C2CA9 0xC00AB8F5 0x3EA4BFB4` |
-| GCC 15.2.0 | 3 | `0x38C81B0B 0xB85C2CA9 0xC00AB8F5 0x3EA4BFB4` |
+| MSVC 35229 | 3 | `0xBF800001 0x00000000 0x3F000001 0x00000000` |
+| GCC 15.2.0 | 3 | `0xBF800001 0x00000000 0x3F000001 0x00000000` |
 
 | `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [0, 1) | 2,285 | 2 | 2 | 2 | 93.09 % |
-| [1, 2) | 785 | 2 | 2 | 2 | 76.94 % |
+| [1, 2) | 785 | 3 | 3 | 3 | 76.94 % |
 | [2, 4) | 1,899 | 3 | 3 | 3 | 77.15 % |
 | [4, 8) | 3,611 | 2 | 2 | 2 | 76.18 % |
 | [8, 16) | 540 | 2 | 2 | 2 | 84.81 % |
@@ -2792,7 +2792,7 @@ The rounding of the reference is done on the significand, never through
 | NaN inputs, checked bit for bit | 7,599 (0 mismatches) |
 | NaN results for a real argument | 1,867 |
 | **max ULP declared** | **2** |
-| exactly rounded, worst compiler | 85.77 % |
+| exactly rounded, worst compiler | 85.68 % |
 | reference | P1/P2 contract rows before the NaN rule (P3, first payload poisons both components), P4 zero base; P5 (real integer exponent) pins the squaring algorithm on the exact fractions with RNE per operation; P6 real base mpmath 140 digits cos(pi a), sin(pi a) with exact half-integers; P7 exact table (real infinite exponent, including +inf base); P8 mpmath 140 digits exp(w log z) with direct RNE, and the non-finite/very large direct formula on the binary32 pattern tables |
 | sample seed | `0x5EED0003` |
 
@@ -2803,14 +2803,14 @@ The rounding of the reference is done on the significand, never through
 
 | `\|x\|` | points | MSVC 35229 | GCC 15.2.0 | declared | exactly rounded |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [0, 1) | 2,285 | 2 | 2 | 2 | 93.22 % |
-| [1, 2) | 781 | 2 | 2 | 2 | 85.66 % |
+| [0, 1) | 2,285 | 2 | 2 | 2 | 93.04 % |
+| [1, 2) | 781 | 2 | 2 | 2 | 84.89 % |
 | [2, 4) | 1,899 | 2 | 2 | 2 | 81.99 % |
 | [4, 8) | 3,611 | 2 | 2 | 2 | 78.95 % |
 | [8, 16) | 540 | 1 | 1 | 1 | 90.19 % |
 | [16, 32) | 471 | 2 | 2 | 2 | 91.08 % |
-| [32, 64) | 636 | 1 | 1 | 1 | 89.94 % |
-| [64, inf) | 7,371 | 2 | 2 | 2 | 86.76 % |
+| [32, 64) | 636 | 1 | 1 | 1 | 89.62 % |
+| [64, inf) | 7,371 | 2 | 2 | 2 | 86.70 % |
 
 The maximum is 2 ULP in the worst bucket and 2 ULP overall: the error
 does not grow with the argument.

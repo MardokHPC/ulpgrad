@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Coefficients for pow's internal double log and exp fits.
+"""Coefficients for the binary64 log and exp fits of the complex analytic core.
 
-Writes ``include/ulpgrad/detail/pow_coefficients.h``. pow computes
-``exp(y * ln|x|)`` in binary64 internally so that the error of ``ln|x|`` is not
-multiplied by a large exponent: the plus/minus 0, 1, NaN and infinity rules are
-handled before any arithmetic, on the float32 patterns.
+Writes ``include/ulpgrad/detail/pow_coefficients.h``; scalar ``pow`` uses the
+float32 double-float constants of ``generate_coefficients_pow32.py``. The
+complex analytic helpers compute ``exp(w log z)`` in binary64, where the error
+of ``log`` is not multiplied by a large exponent: the plus/minus 0, 1, NaN and
+infinity rules are handled before any arithmetic, on the float32 patterns.
 
 The two polynomials are fitted with ``mpmath.chebyfit`` at ``--dps`` digits and
 rendered to binary64, next to the pattern each coefficient lands on:
@@ -141,7 +142,7 @@ def emit(c, path):
     lines.append('// SPDX-License-Identifier: MIT')
     lines.append('#pragma once')
     lines.append('')
-    lines.append('// Coefficients of pow\'s internal binary64 log and exp fits. **Generated file.**')
+    lines.append('// Coefficients of the complex analytic binary64 log and exp fits. **Generated file.**')
     lines.append('// Regenerate with `python experiments/m12_pow/generate_coefficients_pow.py`;')
     lines.append('// the pattern next to each constant is the binary64 word the header computes')
     lines.append('// with, and the fits are chebyfit of the exact functions, never hand truncations.')

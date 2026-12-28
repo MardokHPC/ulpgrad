@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// Coefficients of pow's internal binary64 log and exp fits. **Generated file.**
+// Coefficients of the complex analytic binary64 log and exp fits. **Generated file.**
 // Regenerate with `python experiments/m12_pow/generate_coefficients_pow.py`;
 // the pattern next to each constant is the binary64 word the header computes
 // with, and the fits are chebyfit of the exact functions, never hand truncations.

@@ -294,3 +294,33 @@ TEST(Pow, BinadeSweepStaysInsideTheDeclaredBoundAgainstAGoldenSubset) {
         }
     }
 }
+
+TEST(Pow, OneUlpBucketsDocumentTheirWorstGoldenPoints) {
+    // The seven buckets where the float32 double-float core reaches 1 ULP: the
+    // golden reference bit and the bucket the point lands in (max |x|, |y|).
+    struct Case {
+        std::uint32_t x;
+        std::uint32_t y;
+        std::uint32_t reference;
+        int bucket;
+    };
+    const Case cases[] = {
+        {0x3E3A77AEu, 0xBE1708F3u, 0x3FA48E21u, 0},  // [0, 1)
+        {0x2BF34F86u, 0xBFB003ACu, 0x5A5456D6u, 1},  // [1, 2)
+        {0x2A259EECu, 0x40427EC0u, 0x000AF411u, 2},  // [2, 4), subnormal result
+        {0x3F6C69DCu, 0xC0B0B3F7u, 0x3FC6A6BFu, 3},  // [4, 8)
+        {0x3C6367C9u, 0x419929CFu, 0x0467AE71u, 5},  // [16, 32)
+        {0x41200000u, 0xC217B81Bu, 0x007FFF2Bu, 6},  // [32, 64)
+        {0x531715A6u, 0xC04E8FB0u, 0x0051D5EDu, 7},  // [64, inf), subnormal result
+    };
+    for (const Case& c : cases) {
+        const unsigned distance =
+            ulp_distance(ulpgrad::pow(from_bits(c.x), from_bits(c.y)), from_bits(c.reference));
+        EXPECT_EQ(distance, 1u) << "0x" << std::hex << c.x << " 0x" << c.y;
+        EXPECT_LE(distance, static_cast<unsigned>(ulpgrad::pow_error_bounds[c.bucket].max_ulp))
+            << "bucket " << ulpgrad::pow_error_bounds[c.bucket].range;
+    }
+    // The sqrt near-tie just below 1 rounds up: one ULP in the [0, 1) bucket.
+    EXPECT_EQ(bits_of(ulpgrad::pow(from_bits(0x3F7FFFFFu), 0.5f)), 0x3F800000u);
+    EXPECT_EQ(static_cast<unsigned>(ulpgrad::pow_error_bounds[0].max_ulp), 1u);
+}

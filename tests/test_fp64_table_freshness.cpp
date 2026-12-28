@@ -452,8 +452,8 @@ TEST(Fp64TableFreshness, NoFp64HeaderIsReachableFromTheFloat32Tree) {
                              "hypot.h", "inverse_hyperbolic.h", "minmax.h", "pow.h", "predicates.h",
                              "remainder.h", "roots.h", "rounding.h", "rsqrt.h", "sigmoid.h",
                              "sign.h", "silu.h", "tanh.h", "trig.h", "inverse_trig.h",
-                             "detail/pow_coefficients.h", "complex.h", "detail/complex_ops.h",
-                             "detail/complex_math.h"};
+                             "detail/pow_coefficients.h", "detail/pow32_coefficients.h",
+                             "complex.h", "detail/complex_ops.h", "detail/complex_math.h"};
     for (const char* header : headers) {
         std::ifstream stream(source + "/include/ulpgrad/" + header);
         ASSERT_TRUE(stream.good()) << "cannot open include/ulpgrad/" << header;
