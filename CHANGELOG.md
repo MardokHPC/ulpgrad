@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.11.0] - 2026-12-28
+
+- The `float32` line takes its performance pass: no function is added, no bound moves and every
+  golden point answers the same bit, but the hot paths change. Rounding (`ceil`, `floor`, `trunc`,
+  `round`) rounds on the device with the non-FTZ inline PTX `cvt.rpi`/`cvt.rmi`/`cvt.rzi.f32.f32`
+  plus a bit select for the NaN payload (`round` selects halfway away from zero on the exact
+  `x - trunc(x)`), while the host and the bit-level fallback stay integer manipulation of exponent
+  and significand; `fma` tries the hardware FMA first when every operand is normal, the product
+  exponent lies in `[-126, 125]` and the result is normal, and takes the exact integer path
+  otherwise; `sqrt` sends a positive normal argument straight to the correctly rounded hardware
+  root, leaving the subnormal renormalisation on the bits unchanged.
+- The scaling helpers gain their normal-range fast paths (`scale_by_pow2`, `hoist_to_normal`,
+  `multiply_scaled`, `divide_scaled`, `ratio_in_unit`, `scale_value`): when the exponent fields
+  guarantee normal operands, intermediates and result, the operation is the plain exponent add or
+  the float multiply/divide followed by the power-of-two add, and anything else takes the
+  hoist-and-scale path unchanged. The new `quotient_normal` forms `a / b` on the device with
+  `rcp.approx` and two FMA correction steps (a plain divide on the host) in the moderate exponent
+  band where every intermediate stays normal. `min` and `max` become branchless on an unsigned
+  order key (`minmax_order_key`: negatives flip every bit, positives flip the sign bit) and keep
+  the `std::fmin`/`std::fmax` contract bit for bit: one NaN yields the other operand, two NaNs
+  the first argument, `min(+-0) = -0`, `max(+-0) = +0`.
+- `sinh` and `cosh` share one reduction in `detail::expm1_pair` (one `rint`, the two Cody-Waite
+  FMAs, two polynomial chains) and take their tail from `exp_times_half`, which folds the exact
+  `0.5*y` product into an exponent move and ORs the sign onto the result bits; `log`, `log2`,
+  `log10` and `log1p` classify zero, negative, infinity and NaN with one range check on the bits
+  and form the series argument with `quotient_normal`; `fmod` and `remainder` gain a float32 fast
+  path where a normal quotient and a normal remainder are guaranteed (`q = trunc(x/y)` or
+  `round_to_nearest_even(x/y)`, one `ULPGRAD_FMA(-q, y, x)` and one exact correction step), with
+  the integer long-division fallback untouched for everyone else; `tan`, `atan`, `atanh`, `asinh`
+  and `acosh` use the moderate-band quotient where the operands allow it. Every fast path returns
+  the same bit pattern as the full path, and the golden suites and the device runs agree.
+- `pow` no longer uses binary64: `ln|x|` and `exp(y*ln|x|)` are evaluated in float32 hi + lo
+  (double-float) pairs, so `pow` needs no binary64 hardware on the device. The log reduces `x` to
+  `[sqrt(1/2), sqrt(2))` on the bits, forms `s = t/(2+t)` with one reciprocal and a fused residual
+  and adds the exact `e*ln2` pair; the exp subtracts a `k*ln2` pair, evaluates a degree-7 Estrin
+  chain and applies the power of two through `scale_by_pow2` on the bit pattern (one rounding on
+  the subnormal grid, inside the bound). The generated constants live in
+  `include/ulpgrad/detail/pow32_coefficients.h`
+  (`experiments/m12_pow/generate_coefficients_pow32.py`) and every product feeding an addition is
+  a pinned `ULPGRAD_FMA`. The measured bound stays `pow` 1 ULP (99.70 % exactly rounded, worst
+  point `0x531715A6 0xC04E8FB0`) and `complex_pow` 3 / 2 ULP; the complex `pow` P6 branch now
+  takes `ulpgrad::pow(|x|, a)` and its worst row is the near-tie `0xBF800001 0 0x3F000001 0`.
+- Measured on a scratch benchmark over the 39 float32 functions (RTX 2060 SUPER, `sm_75`, CUDA
+  12.4.131, WSL2, i7-8700K; median of three process runs; harness not committed; 0.10.0 `b0c68bd`
+  against 0.11.0 `fd68246` and against `alpaka::math`, `CudaHipMath` on device, `StlMath` on
+  host): GPU geomean speedup against alpaka 0.4347 -> 0.6390 (`-ftz=true` 0.6435), geomean 1.47x
+  against the 0.10.0 baseline; `pow` 0.69463 -> 0.03674 ns per call (18.9x), `remainder` 4.07x,
+  `fmod` 3.70x, `ceil`/`floor`/`trunc`/`round` 3.3-3.5x, `cosh` 2.34x, `sinh` 1.97x, `sqrt`
+  1.46x, `min`/`max` 1.24-1.28x. On the CPU the geomean over the same functions is 1.92x faster
+  than 0.10.0 (5.3675 -> 2.7959 ns) and 0.8297 against `std::` (was 0.4322). Five functions stay
+  slower than alpaka on the device: `atanh` 0.320, `erf` 0.334, `tan` 0.368, `atan` 0.396,
+  `pow` 0.418.
+- Tests and docs: two new cases (`tests/test_pow.cpp` documents the seven 1-ULP buckets and the
+  `sqrt` near-tie, `tests/test_complex.cpp` the P6 near-tie at 3 ULP; the fp64 freshness scan gains
+  `detail/pow32_coefficients.h`) bring the host tree to 45 suites / 481 cases;
+  `data/error-bounds.json`, `data/error-bounds-gcc.json`, `tables.h` and `docs/error-tables.md`
+  are regenerated (bounds identical, `pow` 1 and `complex_pow` 3 / 2; the `pow` worst input and
+  the exactly-rounded percentages moved); `docs/functions.md`, `docs/compiler-parity.md` and
+  `docs/ftz.md` describe the fast paths and the double-float `pow`, and the README notes that
+  `pow` needs no binary64 hardware on the device. Counts unchanged: 80 float32 golden files /
+  997,543 points / 1,494,323 bound comparisons / 111 records, and the fp64 line at 72 golden files
+  / 1,142,821 points / 103 records / 1,621,563 bound comparisons.
+
 ## [0.10.0] - 2026-12-26
 
 - The `complex` layer closes: `ulpgrad::complex` (`include/ulpgrad/complex.h`) is a plain
