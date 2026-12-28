@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.12.0] - 2026-12-28
+
+- The opt-in alpaka adapter is complete: no function is added, no bound moves, and the golden
+  files, the error tables and the core headers are untouched. The adapter is still off by default
+  (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays C++17, CMake 3.18 and free of
+  alpaka headers. The six headers under `include/ulpgrad/alpaka/` carry 212 specializations on the
+  `ulpgrad::alpaka::MathImpl` tag: 39 `float` in `math_impl.h`; 59 in `math_impl_fp64.h` (the 39
+  `double` functors plus the 20 mixed float/double forms — `Atan2`, `Pow`, `Fmod`, `Remainder`,
+  `Copysign`, `Min` and `Max` in both orders and the six mixed `Fma` triples — promoted to
+  `double` and dispatched to `ulpgrad::fp64::*`); 25 in `math_impl_complex.h` (the 23 complex
+  functors plus `Pow` `(complex, float)` and `(float, complex)`); 31 in
+  `math_impl_fp64_complex.h` (the 23 `ulpgrad::fp64::complex` functors plus the two double mixed
+  `Pow` forms and the six cross-precision ones promoted to double); 29 SIMD `float` and 29 SIMD
+  `double` in the two new SIMD headers. No header uses or specializes `alpaka::math::Complex`: the
+  complex types are `ulpgrad::complex` and `ulpgrad::fp64::complex`.
+- `include/ulpgrad/alpaka/math_impl_simd.h` and `math_impl_fp64_simd.h` add partial
+  specializations `Op<MathImpl, alpaka::Simd<float, W, S>>` and `<..., alpaka::Simd<double, W, S>>`
+  for the 29 unary functors `alpaka/simd/math.hpp` defines at the pin (`Abs` through `Isnan`; no
+  binary SIMD functor exists there). They are more specialized than alpaka's generic
+  `ALPAKA_SIMD_MATH_UNARY_OP`, accept any storage (the default and `alpaka::internal::EmuSimd` are
+  both tested) and dispatch lane by lane to the scalar `ulpgrad::*` / `ulpgrad::fp64::*` function
+  of the lane type; `Lround`, `Llround`, `Isinf`, `Isfinite` and `Isnan` follow the scalar
+  fallback conversion. No bound is added and no vectorized kernel is claimed.
+- `include/ulpgrad/alpaka/use.h` is the opt-in translation-unit switch: included before any alpaka
+  header in every translation unit of the program, it includes the six adapter headers and
+  installs `MathImpl` for the four alpaka api types — a `GetMathImpl::Op<api::Host>`
+  specialization plus non-template `getMathImpl(api::Cuda/Hip/OneApi const)` overloads, because
+  alpaka already specializes those three — so normal `alpaka::math::*` calls on `float`,
+  `double`, `ulpgrad::complex`, `ulpgrad::fp64::complex` and `alpaka::Simd<float/double, W, S>`
+  route through ulpgrad. `alpaka::math::Complex` is not touched; without the header nothing
+  changes, and mixing translation units with and without it violates the ODR on the
+  `alpaka::math::*` instantiations. HIP and OneApi compile in the host-only and CUDA builds, not
+  run.
+- The example grows to four targets and wires all 212 specializations one by one.
+  `ulpgrad_alpaka_example` now wires all 39 float functors (`Log2`, `Rsqrt`, `Tanh` and `Erf`
+  added to the kernel) for its 126 counters (41 float including the 2 ADL probes, 39 fp64, 23
+  complex, 23 fp64 complex); `ulpgrad_alpaka_extras` (`examples/alpaka/src/extras.cpp`) wires the
+  other 88 (58 SIMD lane by lane with default and `EmuSimd` storage, 20 mixed real, 10 mixed
+  complex `Pow`); `ulpgrad_alpaka_switch` (`examples/alpaka/src/switch.cpp`) includes `use.h`
+  before any alpaka header, static-asserts `getMathImpl` returns `MathImpl` for all four api types
+  and checks representative `alpaka::math::*` calls of all six argument categories (8 groups, 114
+  checks per point, 8 points). Measured on WSL2 (Ubuntu 26.04.1, GCC 15.2.0, CUDA 12.4.131,
+  `sm_75`): 126 counters 8/8, 88 extras counters 8/8 and 912/912 switch checks on the Host and on
+  the Cuda backend; `docs/alpaka.md` records the same counts with `-ftz=true` on the same
+  normal-range points.
+- `docs/alpaka.md` is rewritten around the complete adapter (the six headers, the measured output
+  of the four targets on both backends, mixed real forms, SIMD functors, complex fp64 functors,
+  the `use.h` switch mechanics, what it does not prove, Windows still blocked inside alpaka);
+  `README.md`, `docs/fp64.md`, `docs/functions.md`, `docs/portability.md` and
+  `examples/alpaka/README.md` are updated to match. No new bound, test, golden file or table;
+  counts unchanged: 80 float32 golden files / 997,543 points / 1,494,323 bound comparisons / 111
+  records, 72 fp64 golden files / 1,142,821 points / 103 records / 1,621,563 bound comparisons;
+  45 host suites / 481 cases, 47 ctest tests, MSVC and WSL2 GCC.
+
 ## [0.11.0] - 2026-12-28
 
 - The `float32` line takes its performance pass: no function is added, no bound moves and every
