@@ -7,15 +7,15 @@
 //                           CudaHipMath (::expf) on a device
 //   Exp::Op<MathImpl>       the adapter of include/ulpgrad/alpaka/math_impl.h
 //
-// It also checks the wired adapter specializations (35 float functors, from
-// Exp and Log through Max) against the direct call inside the kernel, and
-// runs an ADL probe: a class-typed argument whose exp/log live in its own
-// namespace. That is the one customization alpaka::math offers through the
-// functor, and it is why a float argument cannot be redirected there.
+// It also checks the 39 wired float functor specializations, from Exp and Log
+// through Max, against the direct call inside the kernel, and runs two ADL
+// probes: a class-typed argument whose exp/log live in its own namespace. That
+// is the one customization alpaka::math offers through the functor, and it is
+// why a float argument cannot be redirected there.
 //
 // The double half comes from include/ulpgrad/alpaka/math_impl_fp64.h and wires
-// all 39 fp64 specializations, each against ulpgrad::fp64::*: 37 float counters
-// plus 39 fp64 counters.
+// all 39 fp64 specializations, each against ulpgrad::fp64::*: 41 float counters
+// (39 functor plus 2 ADL probes) plus 39 fp64 counters.
 //
 // The complex half comes from include/ulpgrad/alpaka/math_impl_complex.h and
 // wires all 23 complex specializations, each against ulpgrad::*, in a third
@@ -23,7 +23,7 @@
 //
 // The fourth part comes from include/ulpgrad/alpaka/math_impl_fp64_complex.h and
 // wires all 23 fp64 complex specializations, each against ulpgrad::fp64::*, in a
-// fourth kernel: 23 more counters, 122 in total (37 float, 39 fp64, 23 complex,
+// fourth kernel: 23 more counters, 126 in total (41 float, 39 fp64, 23 complex,
 // 23 fp64 complex).
 
 #include <alpaka/alpaka.hpp>
@@ -33,6 +33,7 @@
 #include <ulpgrad/alpaka/math_impl_fp64.h>
 #include <ulpgrad/alpaka/math_impl_complex.h>
 #include <ulpgrad/alpaka/math_impl_fp64_complex.h>
+#include <ulpgrad/erf.h>
 #include <ulpgrad/fma.h>
 #include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/inverse_hyperbolic.h>
@@ -44,7 +45,9 @@
 #include <ulpgrad/remainder.h>
 #include <ulpgrad/roots.h>
 #include <ulpgrad/rounding.h>
+#include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sign.h>
+#include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
 
 #include <bit>
@@ -116,6 +119,10 @@ constexpr std::uint64_t kLroundOpAgrees = 1ull << 33;
 constexpr std::uint64_t kLlroundOpAgrees = 1ull << 34;
 constexpr std::uint64_t kMinOpAgrees = 1ull << 35;
 constexpr std::uint64_t kMaxOpAgrees = 1ull << 36;
+constexpr std::uint64_t kLog2OpAgrees = 1ull << 37;
+constexpr std::uint64_t kRsqrtOpAgrees = 1ull << 38;
+constexpr std::uint64_t kTanhOpAgrees = 1ull << 39;
+constexpr std::uint64_t kErfOpAgrees = 1ull << 40;
 
 // The 39 fp64 flags live in a second word, same order as the fp64 functions.
 constexpr std::uint64_t kFp64ExpOpAgrees = 1ull << 0;
@@ -266,6 +273,26 @@ struct ProbeKernel
                 f |= kExpAdlAgrees;
             if(same_value(alpaka::math::log(probe::TaggedFloat{x}).value, lu))
                 f |= kLogAdlAgrees;
+            if(same_value(
+                   alpaka::math::internal::Log2::Op<ulpgrad::alpaka::MathImpl, float>{}(
+                       mathImpl, x),
+                   ulpgrad::log2(x)))
+                f |= kLog2OpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Rsqrt::Op<ulpgrad::alpaka::MathImpl, float>{}(
+                       mathImpl, x),
+                   ulpgrad::rsqrt(x)))
+                f |= kRsqrtOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Tanh::Op<ulpgrad::alpaka::MathImpl, float>{}(
+                       mathImpl, x),
+                   ulpgrad::tanh(x)))
+                f |= kTanhOpAgrees;
+            if(same_value(
+                   alpaka::math::internal::Erf::Op<ulpgrad::alpaka::MathImpl, float>{}(
+                       mathImpl, x),
+                   ulpgrad::erf(x)))
+                f |= kErfOpAgrees;
             if(same_value(
                    alpaka::math::internal::Sin::Op<ulpgrad::alpaka::MathImpl, float>{}(mathImpl, x),
                    ulpgrad::sin(x)))
@@ -1090,6 +1117,10 @@ auto run(auto const deviceSpec, auto const computeExec) -> int
         {kLogOpAgrees, "Log::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log"},
         {kExpAdlAgrees, "ADL through alpaka::math::exp(probe::TaggedFloat)"},
         {kLogAdlAgrees, "ADL through alpaka::math::log(probe::TaggedFloat)"},
+        {kLog2OpAgrees, "Log2::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::log2"},
+        {kRsqrtOpAgrees, "Rsqrt::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::rsqrt"},
+        {kTanhOpAgrees, "Tanh::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::tanh"},
+        {kErfOpAgrees, "Erf::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::erf"},
         {kSinOpAgrees, "Sin::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sin"},
         {kCosOpAgrees, "Cos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::cos"},
         {kSinCosOpAgrees, "SinCos::Op<ulpgrad::alpaka::MathImpl> == ulpgrad::sincos"},

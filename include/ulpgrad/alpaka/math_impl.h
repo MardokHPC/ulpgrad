@@ -7,11 +7,11 @@
 //
 // What it does: ulpgrad::alpaka::MathImpl is a math implementation for alpaka's
 // internal functors, so that Exp::Op<MathImpl, float> and friends resolve here.
-// What it cannot do: redirect alpaka::math::exp(float), which asks
-// alpaka::trait::getMathImpl(thisApi()) and therefore always gets StlMath on the
-// host and CudaHipMath on a device; changing that means specializing a trait of
-// alpaka on an api type of alpaka, which the contract forbids. A kernel that
-// wants the ulpgrad bound calls ulpgrad::exp directly.
+// This header alone does not redirect alpaka::math::exp(float), which asks
+// alpaka::trait::getMathImpl(thisApi()); the opt-in switch in
+// ulpgrad/alpaka/use.h installs MathImpl for the four alpaka api types for a
+// whole translation unit. A kernel that wants the bound without the switch
+// calls ulpgrad::exp directly or the Op<MathImpl, ...> functors.
 
 // alpaka 3 is C++20; MSVC leaves __cplusplus at 199711L unless /Zc:__cplusplus
 // is set, so the language level is read from _MSVC_LANG there.

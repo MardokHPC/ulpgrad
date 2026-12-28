@@ -570,12 +570,14 @@ host and GCC bounds are identical.
 **alpaka adapter (opt-in).** `include/ulpgrad/alpaka/math_impl_complex.h` specializes the 23
 complex functors of alpaka 3 (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
 `Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
-`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>` (with the two-argument
-`Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, ulpgrad::complex>` for `Pow`) on the same tag as
-the float and fp64 adapters; `Abs` and `Arg` return `float`, `SinCos` writes both outputs and `Pow`
-claims only the `(complex, complex)` pair (the mixed forms are not claimed). It adds no new bound
-— the measured bounds above are the ones it dispatches to — and it does not specialize
-`alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
+`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex>`, with
+`Pow::Op<MathImpl, ulpgrad::complex, ulpgrad::complex>`, `Pow::Op<MathImpl, ulpgrad::complex, float>`
+and `Pow::Op<MathImpl, float, ulpgrad::complex>` on the same tag as the float and fp64 adapters;
+`Abs` and `Arg` return `float`, `SinCos` writes both outputs, and the float mixed `Pow` forms build
+an exact `{v, 0.0f}` and call `ulpgrad::pow(complex, complex)`. The double and cross-precision mixed
+`Pow` forms live in `include/ulpgrad/alpaka/math_impl_fp64_complex.h` and promote to double. It
+adds no new bound — the measured bounds above are the ones it dispatches to — and it does not
+specialize or use `alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
 
 ## `fp64::complex` (operators and functions)
 
@@ -688,12 +690,15 @@ are bounded by the measured table, not correctly rounded.
 **alpaka adapter (opt-in).** `include/ulpgrad/alpaka/math_impl_fp64_complex.h` specializes the 23
 complex functors of alpaka 3 (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
 `Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
-`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex>` (with the
-two-argument `Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, ulpgrad::fp64::complex>` for
-`Pow`) on the same tag as the float, fp64 and complex fp32 adapters; `Abs` and `Arg` return
-`double`, `SinCos` writes both outputs and `Pow` claims only the `(complex, complex)` pair (the
-mixed forms are not claimed). It adds no new bound — the measured bounds above are the ones it
-dispatches to — and it does not specialize `alpaka::math::Complex`. See [`alpaka.md`](alpaka.md).
+`Sqrt`, `Tan`, `Tanh`) as `Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex>`, with
+`Pow::Op<MathImpl, fp64::complex, fp64::complex>` plus the double and cross-precision mixed `Pow`
+forms on `(fp64::complex, double)`, `(double, fp64::complex)`, and the pairs with
+`ulpgrad::complex` and float/double promoted to double, on the same tag as the float, fp64 and
+complex fp32 adapters; `Abs` and `Arg` return `double`, `SinCos` writes both outputs, and the mixed
+forms convert float components exactly to double and call `ulpgrad::fp64::pow`. It adds no new
+bound — the measured bounds above are the ones it dispatches to, and the mixed `Pow` forms compose
+the measured `ulpgrad::fp64::pow` — and it does not specialize or use `alpaka::math::Complex`. See
+[`alpaka.md`](alpaka.md).
 
 ### Analytic functions (fp64)
 

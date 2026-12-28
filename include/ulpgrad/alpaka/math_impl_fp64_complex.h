@@ -8,17 +8,20 @@
 // gate (through math_impl.h), and adds the complex fp64 half on top. The
 // argument type is ulpgrad::fp64::complex, so Op<MathImpl, ulpgrad::fp64::complex>
 // coexists with the float, double and complex ones: a consumer includes the
-// headers it wants. alpaka::math::Complex is left untouched; Pow claims only
-// (complex, complex).
+// headers it wants. alpaka::math::Complex is not used or specialized:
+// ulpgrad::fp64::complex is the complex type. Pow claims (complex, complex) and
+// the mixed forms with float and double, including cross-precision forms with
+// ulpgrad::complex, promoted to double and dispatched to ulpgrad::fp64::pow.
 
 #include <ulpgrad/alpaka/math_impl_fp64.h>
 
+#include <ulpgrad/complex.h>
 #include <ulpgrad/fp64/complex.h>
 
 // One specialization per complex functor of alpaka's Complex.hpp (23 listed,
 // the three Pow variants counting as one). Abs and Arg return double; SinCos
-// writes both outputs; Pow takes two complex arguments. The mixed Pow forms
-// (complex, double) and (double, complex) are not claimed here.
+// writes both outputs; Pow takes two complex arguments or a complex and a real
+// argument, including the cross-precision forms promoted to double.
 namespace alpaka::math::internal {
 
 template<>
@@ -179,6 +182,101 @@ struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, ulpgrad::fp64:
         -> ulpgrad::fp64::complex
     {
         return ulpgrad::fp64::pow(base, exponent);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, double>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex const& base,
+                               double const& exponent) const noexcept -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(base, ulpgrad::fp64::complex{exponent, 0.0});
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, double, ulpgrad::fp64::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, double const& base,
+                               ulpgrad::fp64::complex const& exponent) const noexcept
+        -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(ulpgrad::fp64::complex{base, 0.0}, exponent);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, double>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::complex const& base,
+                               double const& exponent) const noexcept -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(
+            ulpgrad::fp64::complex{static_cast<double>(base.re), static_cast<double>(base.im)},
+            ulpgrad::fp64::complex{exponent, 0.0});
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, double, ulpgrad::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, double const& base,
+                               ulpgrad::complex const& exponent) const noexcept
+        -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(
+            ulpgrad::fp64::complex{base, 0.0},
+            ulpgrad::fp64::complex{static_cast<double>(exponent.re),
+                                   static_cast<double>(exponent.im)});
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex const& base,
+                               float const& exponent) const noexcept -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(base, ulpgrad::fp64::complex{static_cast<double>(exponent), 0.0});
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, float, ulpgrad::fp64::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& base,
+                               ulpgrad::fp64::complex const& exponent) const noexcept
+        -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(ulpgrad::fp64::complex{static_cast<double>(base), 0.0}, exponent);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, ulpgrad::fp64::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::complex const& base,
+                               ulpgrad::fp64::complex const& exponent) const noexcept
+        -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(
+            ulpgrad::fp64::complex{static_cast<double>(base.re), static_cast<double>(base.im)},
+            exponent);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex, ulpgrad::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::fp64::complex const& base,
+                               ulpgrad::complex const& exponent) const noexcept
+        -> ulpgrad::fp64::complex
+    {
+        return ulpgrad::fp64::pow(
+            base,
+            ulpgrad::fp64::complex{static_cast<double>(exponent.re),
+                                   static_cast<double>(exponent.im)});
     }
 };
 

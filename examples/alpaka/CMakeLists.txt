@@ -93,5 +93,15 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(ulpgrad_alpaka_all_functions PRIVATE -ffp-contract=off)
 endif()
 
+# Extras: the SIMD adapters and the mixed float/double and complex Pow forms.
+add_executable(ulpgrad_alpaka_extras src/extras.cpp)
+target_link_libraries(ulpgrad_alpaka_extras PRIVATE alpaka::alpaka ulpgrad::ulpgrad)
+alpaka_finalize(ulpgrad_alpaka_extras)
+
+# Switch: includes ulpgrad/alpaka/use.h and checks normal alpaka::math::* calls.
+add_executable(ulpgrad_alpaka_switch src/switch.cpp)
+target_link_libraries(ulpgrad_alpaka_switch PRIVATE alpaka::alpaka ulpgrad::ulpgrad)
+alpaka_finalize(ulpgrad_alpaka_switch)
+
 message(STATUS "ulpgrad alpaka example: alpaka ${_alpaka_sha}")
 message(STATUS "ulpgrad alpaka example: CUDA backend ${ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA}")

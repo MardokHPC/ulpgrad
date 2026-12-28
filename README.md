@@ -454,23 +454,36 @@ float32 functions. The other eight (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`,
 no `alpaka::math` counterpart and are called directly.
 `include/ulpgrad/alpaka/math_impl_fp64.h` is the double half, a separate header so `math_impl.h`
 stays the float one: the same 39 functors specialized for `double` on the same `MathImpl` tag, each
-dispatching to `ulpgrad::fp64::*`, covering all 39 fp64 functions (nothing of the line is left out;
-`Arg` and `Conj` remain the two alpaka functors with no counterpart in the float and double
-headers). `include/ulpgrad/alpaka/math_impl_complex.h` is the complex half on the same tag: the 23
-complex functors `alpaka::math::Complex` lists — `Abs` through `Tanh`, `Arg` and `Conj` included —
-specialized for `ulpgrad::complex` and dispatching to `ulpgrad::*` (19 return `ulpgrad::complex`,
-`Abs` and `Arg` return `float`, `SinCos` writes both outputs, and `Pow` claims only the
-`(complex, complex)` pair; the mixed forms are not claimed, and `alpaka::math::Complex` is not
-specialized). `include/ulpgrad/alpaka/math_impl_fp64_complex.h` is the same set of 23 functors for
-`ulpgrad::fp64::complex`, dispatching to `ulpgrad::fp64::*`: 19 return `ulpgrad::fp64::complex`,
-`Abs` and `Arg` return `double`, `SinCos` writes both outputs, `Pow` claims only the
-`(complex, complex)` pair, and `alpaka::math::Complex` is not specialized. The adapters are off by
-default (`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays
-C++17, CMake 3.18 and free of alpaka headers. The example wires 37 float counters (35 functors plus
-2 ADL probes), 39 fp64 counters, 23 complex counters and 23 fp64 complex counters
-(37 + 39 + 23 + 23 = 122), and runs on CPU and
-CUDA backends in WSL2; Windows is blocked inside alpaka. Pinned commit, flags and output:
-[`docs/alpaka.md`](docs/alpaka.md).
+dispatching to `ulpgrad::fp64::*`, covering all 39 fp64 functions, plus the 20 mixed float/double
+forms (`Atan2`, `Pow`, `Fmod`, `Remainder`, `Copysign`, `Min`, `Max` in both orders and the six
+mixed `Fma` triples) promoted to double; `Arg` and `Conj` remain the two alpaka functors with no
+counterpart in the float and double headers. `include/ulpgrad/alpaka/math_impl_complex.h` is the
+complex half on the same tag: the 23 complex functors `alpaka::math::Complex` lists — `Abs`
+through `Tanh`, `Arg` and `Conj` included — specialized for `ulpgrad::complex` and dispatching to
+`ulpgrad::*` (19 return `ulpgrad::complex`, `Abs` and `Arg` return `float`, `SinCos` writes both
+outputs, `Pow` claims `(complex, complex)`, `(complex, float)` and `(float, complex)`;
+`alpaka::math::Complex` is not used or specialized). `include/ulpgrad/alpaka/math_impl_fp64_complex.h`
+is the same set of 23 functors for `ulpgrad::fp64::complex`, dispatching to `ulpgrad::fp64::*`,
+plus the double and cross-precision mixed `Pow` forms (`(fp64::complex, double)`,
+`(double, fp64::complex)`, and the pairs with `ulpgrad::complex` and float/double promoted to
+double). `include/ulpgrad/alpaka/math_impl_simd.h` and
+`include/ulpgrad/alpaka/math_impl_fp64_simd.h` add the 29 unary functors of
+`alpaka/simd/math.hpp` (the only SIMD functors at the pin; no binary SIMD functor exists there)
+for `alpaka::Simd<float, W, S>` and `alpaka::Simd<double, W, S>` lane by lane, with partial
+specializations more specialized than alpaka's generic `ALPAKA_SIMD_MATH_UNARY_OP`.
+`include/ulpgrad/alpaka/use.h` is the opt-in translation-unit switch (include it before any alpaka
+header, in every translation unit of the program): normal `alpaka::math::*` calls on float, double,
+our complex types and Simd types then go through ulpgrad, including the 29 unary Simd functors;
+`alpaka::math::Complex` is not touched. The adapters are off by default
+(`-DULPGRAD_BUILD_ALPAKA=ON`, C++20, CMake 3.28+); the core stays C++17, CMake 3.18 and free of
+alpaka headers. The six headers carry 212 specializations (39 float, 59 double-side,
+25 `ulpgrad::complex`, 31 `ulpgrad::fp64::complex`, 29 Simd float, 29 Simd double). The example's
+original target wires 124 of them one by one (39 float, 39 double, 23 complex, 23 fp64 complex)
+plus the 2 ADL probes = 126 counters; `ulpgrad_alpaka_extras` wires the other 88 (58 SIMD, 20 mixed
+real, 10 mixed complex `Pow`); `ulpgrad_alpaka_switch` checks representative calls of all six
+argument categories through normal `alpaka::math::*` calls (8 groups, 114 checks per point, 912/912
+at 8 points). It runs on CPU and CUDA backends in WSL2; Windows is blocked inside alpaka. Pinned
+commit, flags and output: [`docs/alpaka.md`](docs/alpaka.md).
 
 ## Benchmarks
 
@@ -515,8 +528,8 @@ instruction-issue case.
 - **`float32` is the product.** `float64` is an opt-in line (thirty-nine scalar functions
   plus the complex layer: `ulpgrad::fp64::complex`, seven operators, `abs`, `arg`, `conj`,
   `norm`, `proj`, `polar` and the twenty analytic functions `exp`...`atanh`), with no
-  `expm1`, no `log1p`, no vectors, no `half`; the double and the two complex alpaka adapters are
-  opt-in as well. The fp64 complex layer is measured, not proven, like the rest: its computed
+  `expm1`, no `log1p`, no vectors, no `half`; the double, complex, SIMD and switch alpaka adapters
+  are opt-in as well. The fp64 complex layer is measured, not proven, like the rest: its computed
   qNaNs are the positive canonical `0x7FF8000000000000` (a deliberate difference from the float32
   C1 layer, which can return a negative computed qNaN on some rows). `erfc` is 3 ULP in the
   tail; `tanh`, `sigmoid` and `silu` are 2 ULP (the reasons are in

@@ -7,33 +7,49 @@ specializations (`Exp`, `Log`, `Log2`, `Rsqrt`, `Sqrt`, `Cbrt`, `Tanh`, `Sinh`, 
 `Acosh`, `Atanh`, `Erf`, `Sin`, `Cos`, `SinCos`, `Tan`, `Atan`, `Atan2`, `Asin`, `Acos`, `Log10`,
 `Pow`, `Fmod`, `Remainder`, `Fma`, `Abs`, `Copysign`, `Isnan`, `Isinf`, `Isfinite`, `Ceil`, `Floor`,
 `Trunc`, `Round`, `Lround`, `Llround`, `Min`, `Max`), and the kernel
-wires 35 of them against the direct call through 37 wiring counters — including two ADL probes on a
-class-typed argument.
+wires all 39 of them against the direct call through 39 functor counters plus two ADL probes on a
+class-typed argument — 41 of the 126 wiring counters.
 
 `include/ulpgrad/alpaka/math_impl_fp64.h` is the opt-in double half, a separate header so
 `math_impl.h` stays the float one: the same 39 functors specialized for `double`, each dispatching
-to `ulpgrad::fp64::*`. A second kernel in the same example wires all 39 of them against the direct
-call through 39 more counters.
+to `ulpgrad::fp64::*`, plus the 20 mixed float/double forms (`Atan2`, `Pow`, `Fmod`, `Remainder`,
+`Copysign`, `Min`, `Max` in both orders and the six mixed `Fma` triples) promoted to double. A second
+kernel in the same example wires all 39 double specializations against the direct call through 39
+more counters.
 
 `include/ulpgrad/alpaka/math_impl_complex.h` is the opt-in complex half: the 23 functors
 `alpaka::math::Complex` lists (`Abs`, `Acos`, `Acosh`, `Arg`, `Asin`, `Asinh`, `Atan`, `Atanh`,
 `Conj`, `Cos`, `Cosh`, `Exp`, `Log`, `Log2`, `Log10`, `Pow`, `Rsqrt`, `Sin`, `Sinh`, `SinCos`,
 `Sqrt`, `Tan`, `Tanh`) specialized for `ulpgrad::complex` on the same `MathImpl` tag, each
-dispatching to `ulpgrad::*`; `Arg` and `Conj` are included, `Pow` claims only the complex-complex
-pair, and `alpaka::math::Complex` is not specialized. A third kernel in the same example wires all
-23 of them against the direct calls through 23 more counters.
+dispatching to `ulpgrad::*`; `Arg` and `Conj` are included, `Pow` claims `(complex, complex)`,
+`(complex, float)` and `(float, complex)`, and `alpaka::math::Complex` is not used or specialized.
+A third kernel in the same example wires all 23 of them against the direct calls through 23 more
+counters.
 
 `include/ulpgrad/alpaka/math_impl_fp64_complex.h` is the opt-in fp64 complex half: the same 23
 functors specialized for `ulpgrad::fp64::complex` on the same `MathImpl` tag, each dispatching to
-`ulpgrad::fp64::*`; `Abs` and `Arg` return `double`, `SinCos` writes both outputs, `Pow` claims only
-the `(complex, complex)` pair, and `alpaka::math::Complex` is not specialized. A fourth kernel in
-the same example wires all 23 of them against the direct calls through 23 more counters. The run
-prints 122 wiring checks (37 float, 39 fp64, 23 complex, 23 fp64 complex), 8/8 each on the CPU and
-CUDA backends.
+`ulpgrad::fp64::*`, plus the double and cross-precision mixed `Pow` forms promoted to double;
+`Abs` and `Arg` return `double`, `SinCos` writes both outputs, and `alpaka::math::Complex` is not
+used or specialized. A fourth kernel in the same example wires all 23 of them against the direct
+calls through 23 more counters.
+
+The run of `ulpgrad_alpaka_example` prints 126 wiring checks (41 float, 39 fp64, 23 complex, 23
+fp64 complex), 8/8 each on the CPU and CUDA backends: its 124 specializations (39 float, 39
+double, 23 complex, 23 fp64 complex) wired one by one plus the 2 ADL probes. `ulpgrad_alpaka_extras`
+prints 88 more counters (58 SIMD, 20 mixed real, 10 mixed complex `Pow`) for the SIMD and
+mixed-type headers, 8/8 each, so the 212 specializations are wired one by one across the two
+targets: `math_impl_simd.h` and `math_impl_fp64_simd.h` add the 29 unary functors of
+`alpaka/simd/math.hpp` for `alpaka::Simd<float, W, S>` and `alpaka::Simd<double, W, S>`, checked
+lane by lane with the default and `EmuSimd` storage. `ulpgrad_alpaka_switch` is a separate
+translation unit (its own executable) that includes `ulpgrad/alpaka/use.h` before any alpaka
+header and checks representative calls of all six argument categories through normal
+`alpaka::math::*` functions (8 groups, 114 checks per point, 8 points, 912/912); a program that
+includes `use.h` must include it in every translation unit, because mixing translation units with
+and without the switch violates the ODR on the `alpaka::math::*` instantiations.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language
-run.bat cuda    rem the same binary compiled with the CUDA backend, then run on the GPU
+run.bat cuda    rem the same binaries compiled with the CUDA backend, then run on the GPU
 ```
 
 Both scripts build into `build-cpu` and `build-cuda` and install nothing. alpaka is fetched at the

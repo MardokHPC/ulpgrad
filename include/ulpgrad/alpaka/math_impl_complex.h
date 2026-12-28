@@ -8,7 +8,10 @@
 // the complex half on top. alpaka's functors have no explicit complex
 // specialization keyed on MathImpl, so Op<MathImpl, ulpgrad::complex> coexists
 // with the float and double ones: a consumer includes the headers it wants.
-// alpaka::math::Complex is left untouched; Pow claims only (complex, complex).
+// alpaka::math::Complex is not used or specialized: ulpgrad::complex is the
+// complex type. Pow claims (complex, complex), (complex, float) and
+// (float, complex); the double and cross-precision forms are in
+// math_impl_fp64_complex.h.
 
 #include <ulpgrad/alpaka/math_impl.h>
 
@@ -16,8 +19,8 @@
 
 // One specialization per complex functor of alpaka's Complex.hpp (23 listed,
 // the three Pow variants counting as one). Abs and Arg return float; SinCos
-// writes both outputs; Pow takes two complex arguments. The mixed Pow forms
-// (complex, float) and (float, complex) are not claimed here.
+// writes both outputs; Pow takes two complex arguments, plus the two real
+// float forms that stay in float32.
 namespace alpaka::math::internal {
 
 template<>
@@ -175,6 +178,26 @@ struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, ulpgrad::complex>
                                ulpgrad::complex const& exponent) const noexcept -> ulpgrad::complex
     {
         return ulpgrad::pow(base, exponent);
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, ulpgrad::complex, float>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, ulpgrad::complex const& base,
+                               float const& exponent) const noexcept -> ulpgrad::complex
+    {
+        return ulpgrad::pow(base, ulpgrad::complex{exponent, 0.0f});
+    }
+};
+
+template<>
+struct Pow::Op<ulpgrad::alpaka::MathImpl, float, ulpgrad::complex>
+{
+    ULPGRAD_HD auto operator()(ulpgrad::alpaka::MathImpl, float const& base,
+                               ulpgrad::complex const& exponent) const noexcept -> ulpgrad::complex
+    {
+        return ulpgrad::pow(ulpgrad::complex{base, 0.0f}, exponent);
     }
 };
 

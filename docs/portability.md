@@ -298,10 +298,13 @@ Two binaries ran:
 
 - `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries 122 (37 float after the functor
-  specializations added for M14 L1, L2 and L3 — 35 wired functors plus 2 ADL probes — 39 fp64 from
-  the double adapter, 23 complex from the opt-in complex adapter, and 23 complex binary64 from its
-  opt-in adapter), and the current CPU/CUDA run answers 8/8 on all 122.
+  of this run there were four counters; the example now carries 126 (41 float — all 39 wired
+  float functors, from Exp through Max, plus 2 ADL probes — 39 fp64 from the double adapter, 23
+  complex from the opt-in complex adapter, and 23 complex binary64 from its opt-in adapter), and
+  the current CPU/CUDA run answers 8/8 on all 126. The current tree also adds
+  `ulpgrad_alpaka_extras` (88 counters for SIMD and mixed forms) and `ulpgrad_alpaka_switch` (114
+  representative checks per point through `alpaka::math::*`, 912/912 at 8 points); both are green
+  on the CPU and CUDA runs recorded in [`alpaka.md`](alpaka.md).
   `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
   answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
   across the three. Wall under 0.01 s.
