@@ -219,6 +219,21 @@ namespace detail {
     return bit_pattern_to_float(float_to_bit_pattern(scaled) | sign);
 }
 
+// a / b with normal operands, quotient and intermediates (moderate exponent band).
+[[nodiscard]] ULPGRAD_HD inline float quotient_normal(float a, float b) noexcept {
+#ifdef __CUDA_ARCH__
+    float r = 0.0f;
+    asm("rcp.approx.f32 %0, %1;" : "=f"(r) : "f"(b));
+    const float e = ULPGRAD_FMA(-b, r, 1.0f);
+    const float r1 = ULPGRAD_FMA(r, e, r);
+    const float q = ULPGRAD_FMA(a, r1, 0.0f);
+    const float rem = ULPGRAD_FMA(-b, q, a);
+    return ULPGRAD_FMA(r1, rem, q);
+#else
+    return a / b;
+#endif
+}
+
 // a / b for finite non-negative a <= b, through the FTZ recipe: both magnitudes
 // are hoisted on the bits, the significands are divided where no operand is
 // subnormal, and the quotient is scaled back with one rounding on the subnormal
@@ -228,6 +243,10 @@ namespace detail {
     const std::uint32_t ab = float_to_bit_pattern(a);
     const std::uint32_t bb = float_to_bit_pattern(b);
     if ((ab - 0x00800000u) < 0x7F000000u && (bb - 0x00800000u) < 0x7F000000u) {
+        if ((ab - 0x30000000u) < 0x1F000000u && (bb - 0x30000000u) < 0x1F000000u) {
+            // moderate operands keep hoist, scale and quotient normal
+            return quotient_normal(a, b);
+        }
         return divide_scaled(a, b, 0);  // both normal: hoist is the identity
     }
     int shift_a = 0;

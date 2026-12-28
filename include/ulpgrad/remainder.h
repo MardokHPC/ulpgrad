@@ -90,6 +90,21 @@ ULPGRAD_HD inline void remainder_unpack(std::uint32_t magnitude,
     if (y_magnitude == 0x7F800000u || x_magnitude == 0u || x_magnitude < y_magnitude) {
         return x;  // |x| < |y|, x is zero, or y is infinite
     }
+    const std::uint32_t yf = y_magnitude >> 23;
+    if (yf >= 24u && (x_magnitude >> 23) - yf <= 23u) {
+        const float a = detail::bit_pattern_to_float(x_magnitude);
+        const float b = detail::bit_pattern_to_float(y_magnitude);
+        const float q = static_cast<float>(static_cast<std::uint32_t>(a / b));
+        float r = ULPGRAD_FMA(-q, b, a);
+        if ((detail::float_to_bit_pattern(r) & 0x80000000u) != 0u) {
+            r = r + b;
+        }
+        if ((detail::float_to_bit_pattern(r) & 0x7FFFFFFFu) == 0u) {
+            return detail::bit_pattern_to_float(x_bits & 0x80000000u);
+        }
+        return detail::bit_pattern_to_float(detail::float_to_bit_pattern(r) |
+                                            (x_bits & 0x80000000u));
+    }
     std::uint32_t x_significand = 0u;
     std::uint32_t y_significand = 0u;
     int x_exponent = 0;
@@ -123,6 +138,35 @@ ULPGRAD_HD inline void remainder_unpack(std::uint32_t magnitude,
     }
     if (y_magnitude == 0x7F800000u || x_magnitude == 0u) {
         return x;  // y is infinite, or x is a signed zero
+    }
+    const std::uint32_t xf = x_magnitude >> 23;
+    const std::uint32_t yf = y_magnitude >> 23;
+    if (xf != 0u && xf + 1u < yf) {
+        return x;  // |x| < |y|/2 with normal operands two exponents apart: quotient is zero
+    }
+    if (xf != 0u && yf >= 25u && xf <= yf + 23u && yf <= xf + 1u) {
+        const float a = detail::bit_pattern_to_float(x_magnitude);
+        const float b = detail::bit_pattern_to_float(y_magnitude);
+        const float q0 = detail::round_to_nearest_even(a / b);
+        float r = ULPGRAD_FMA(-q0, b, a);
+        const std::uint32_t r_bits = detail::float_to_bit_pattern(r);
+        const float abs_r =
+            detail::bit_pattern_to_float(r_bits & 0x7FFFFFFFu);
+        const float twice = abs_r + abs_r;
+        bool adjust = twice > b;
+        if (twice == b) {
+            adjust = (static_cast<int>(q0) & 1) != 0;
+        }
+        if (adjust) {
+            r = (r_bits & 0x80000000u) != 0u ? r + b : r - b;
+        }
+        const std::uint32_t final_bits = detail::float_to_bit_pattern(r);
+        if ((final_bits & 0x7FFFFFFFu) == 0u) {
+            return detail::bit_pattern_to_float(x_bits & 0x80000000u);
+        }
+        const std::uint32_t sign =
+            (x_bits & 0x80000000u) ^ (final_bits & 0x80000000u);
+        return detail::bit_pattern_to_float((final_bits & 0x7FFFFFFFu) | sign);
     }
     std::uint32_t x_significand = 0u;
     std::uint32_t y_significand = 0u;

@@ -38,8 +38,8 @@ constexpr float inverse_hyperbolic_ln2 = log_coeffs::ln2_hi + log_coeffs::ln2_lo
     } else {
         const float square = ULPGRAD_FMA(a, a, 0.0f);
         const float root = detail::square_root(ULPGRAD_FMA(a, a, 1.0f));
-        const float argument = a + square / (1.0f + root);
-        result = log1p(argument);
+        const float argument = a + detail::quotient_normal(square, 1.0f + root);
+        result = detail::log1p_core(argument);
     }
     return negative ? detail::negate(result) : result;
 }
@@ -69,7 +69,7 @@ constexpr float inverse_hyperbolic_ln2 = log_coeffs::ln2_hi + log_coeffs::ln2_lo
     }
     const float t = value - 1.0f;
     const float root = detail::square_root(ULPGRAD_FMA(t, value + 1.0f, 0.0f));
-    return log1p(t + root);
+    return detail::log1p_core(t + root);
 }
 
 // inverse hyperbolic tangent of a float32: odd, domain |x| < 1.
@@ -92,8 +92,8 @@ constexpr float inverse_hyperbolic_ln2 = log_coeffs::ln2_hi + log_coeffs::ln2_lo
     const float a = detail::bit_pattern_to_float(magnitude);
     const float numerator = a + a;  // exact
     const float denominator = 1.0f - a;  // exact for a >= 0.5 by Sterbenz
-    const float ratio = detail::divide_scaled(numerator, denominator, 0);
-    const float half = log1p(ratio) * 0.5f;
+    const float ratio = detail::quotient_normal(numerator, denominator);
+    const float half = detail::log1p_core(ratio) * 0.5f;
     return negative ? detail::negate(half) : half;
 }
 

@@ -196,9 +196,8 @@ struct reduced_argument {
     return {quadrant, hi, lo};
 }
 
-// The polynomial pair and the quadrant table, shared by sin, cos and sincos so
-// that the three report the same bits for the same result.
-ULPGRAD_HD inline void sin_cos_of(const reduced_argument& r, float* s, float* c) noexcept {
+// The polynomial pair of sin and cos at r = hi + lo, without quadrant selection.
+ULPGRAD_HD inline void sin_cos_values(const reduced_argument& r, float* s, float* c) noexcept {
     const float z = ULPGRAD_FMA(r.hi, r.hi, 0.0f);
     float p = trig_coeffs::sin_4;
     p = ULPGRAD_FMA(p, z, trig_coeffs::sin_3);
@@ -214,8 +213,16 @@ ULPGRAD_HD inline void sin_cos_of(const reduced_argument& r, float* s, float* c)
     const float sin_hi = ULPGRAD_FMA(ULPGRAD_FMA(r.hi, z, 0.0f), p, r.hi);
     const float cos_hi = ULPGRAD_FMA(q, z, 1.0f);
     // r = hi + lo: the first-order term of the pair is the partner polynomial.
-    const float sin_value = ULPGRAD_FMA(r.lo, cos_hi, sin_hi);
-    const float cos_value = ULPGRAD_FMA(negate(r.lo), sin_hi, cos_hi);
+    *s = ULPGRAD_FMA(r.lo, cos_hi, sin_hi);
+    *c = ULPGRAD_FMA(negate(r.lo), sin_hi, cos_hi);
+}
+
+// The polynomial pair and the quadrant table, shared by sin, cos and sincos so
+// that the three report the same bits for the same result.
+ULPGRAD_HD inline void sin_cos_of(const reduced_argument& r, float* s, float* c) noexcept {
+    float sin_value = 0.0f;
+    float cos_value = 0.0f;
+    sin_cos_values(r, &sin_value, &cos_value);
 
     const bool swapped = (r.quadrant & 1) != 0;
     float sin_result = swapped ? cos_value : sin_value;
@@ -294,12 +301,16 @@ ULPGRAD_HD inline void sincos(float x, float* out_sine, float* out_cosine) noexc
                                            : detail::reduce_payne_hanek(x);
     float sine = 0.0f;
     float cosine = 0.0f;
-    detail::sin_cos_of(r, &sine, &cosine);
+    detail::sin_cos_values(r, &sine, &cosine);
     const std::uint32_t s_bits = detail::float_to_bit_pattern(sine);
     const std::uint32_t c_bits = detail::float_to_bit_pattern(cosine);
-    const std::uint32_t sign = (s_bits ^ c_bits) & 0x80000000u;
-    const float numerator = detail::bit_pattern_to_float(s_bits & 0x7FFFFFFFu);
-    const float denominator = detail::bit_pattern_to_float(c_bits & 0x7FFFFFFFu);
+    const bool swapped = (r.quadrant & 1) != 0;
+    const std::uint32_t sign =
+        (s_bits ^ c_bits ^ (swapped ? 0x80000000u : 0u)) & 0x80000000u;
+    const float numerator = detail::bit_pattern_to_float(
+        (swapped ? c_bits : s_bits) & 0x7FFFFFFFu);
+    const float denominator = detail::bit_pattern_to_float(
+        (swapped ? s_bits : c_bits) & 0x7FFFFFFFu);
     const float quotient = detail::ratio_in_unit(numerator, denominator);
     return detail::bit_pattern_to_float(detail::float_to_bit_pattern(quotient) | sign);
 }

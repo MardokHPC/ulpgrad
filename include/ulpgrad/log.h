@@ -48,7 +48,7 @@ struct LogArgument {
 [[nodiscard]] ULPGRAD_HD inline LogArgument atanh_argument(float t) noexcept {
     const float h = 2.0f + t;           // rounded
     const float d_lo = (2.0f - h) + t;  // exact: what the rounding dropped
-    const float s = t / h;              // correctly rounded
+    const float s = quotient_normal(t, h);  // correctly rounded, t/h stays normal
     float reciprocal = log_coeffs::inv_two_m_2;  // 1/(2 + 2t)
     reciprocal = ULPGRAD_FMA(reciprocal, t, log_coeffs::inv_two_m_1);
     reciprocal = ULPGRAD_FMA(reciprocal, t, log_coeffs::inv_two_m_0);
@@ -74,21 +74,42 @@ struct LogArgument {
     return two_s + (extra + correction);
 }
 
+// ln(1 + x) for finite x > -1, non-zero and |x| > 2^-25.
+[[nodiscard]] ULPGRAD_HD inline float log1p_core(float x) noexcept {
+    const std::uint32_t magnitude = float_to_bit_pattern(x) & 0x7FFFFFFFu;
+    if (magnitude <= 0x3ED413CDu) {
+        // |x| <= sqrt(2)-1: s = x/(2+x) stays in the fitted interval.
+        const LogArgument argument = atanh_argument(x);
+        return atanh_series(argument.s, argument.residual);
+    }
+    // |x| > sqrt(2)-1: recover the rounding of 1 + x with Knuth's two-sum.
+    const float h = 1.0f + x;
+    const float part = h - x;                            // exact
+    const float low = (x - (h - part)) + (1.0f - part);  // exact residual
+    const LogReduction reduction = reduce_for_log(h);
+    const LogArgument argument = atanh_argument(reduction.mantissa - 1.0f);
+    const float ratio =
+        float_to_bit_pattern(h) <= 0x4B800000u ? quotient_normal(low, h) : low / h;
+    const float shift = ULPGRAD_FMA(reduction.exponent, log_coeffs::ln2_lo, ratio);
+    const float log_m = atanh_series(argument.s, shift + argument.residual);
+    return ULPGRAD_FMA(reduction.exponent, log_coeffs::ln2_hi, log_m);
+}
+
 }  // namespace detail
 
 // ln(x), rounded to nearest; -inf at +-0, +inf at +inf, NaN for x < 0.
 [[nodiscard]] ULPGRAD_HD inline float log(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
-        return x;  // NaN
-    }
-    if (bits == 0u || bits == 0x80000000u) {
-        return detail::bit_pattern_to_float(0xFF800000u);  // log(+-0) = -inf
-    }
-    if ((bits & 0x80000000u) != 0u) {
-        return detail::bit_pattern_to_float(0x7FC00000u);  // log of a negative
-    }
-    if (bits == 0x7F800000u) {
+    if (bits - 1u >= 0x7F7FFFFFu) {  // zero, negative, infinity or NaN
+        if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+            return x;  // NaN
+        }
+        if (bits == 0u || bits == 0x80000000u) {
+            return detail::bit_pattern_to_float(0xFF800000u);  // log(+-0) = -inf
+        }
+        if ((bits & 0x80000000u) != 0u) {
+            return detail::bit_pattern_to_float(0x7FC00000u);  // log of a negative
+        }
         return x;  // log(+inf) = +inf
     }
 
@@ -102,16 +123,16 @@ struct LogArgument {
 // log2(x), rounded to nearest; exact integer for powers of two.
 [[nodiscard]] ULPGRAD_HD inline float log2(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
-        return x;  // NaN
-    }
-    if (bits == 0u || bits == 0x80000000u) {
-        return detail::bit_pattern_to_float(0xFF800000u);
-    }
-    if ((bits & 0x80000000u) != 0u) {
-        return detail::bit_pattern_to_float(0x7FC00000u);
-    }
-    if (bits == 0x7F800000u) {
+    if (bits - 1u >= 0x7F7FFFFFu) {  // zero, negative, infinity or NaN
+        if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+            return x;  // NaN
+        }
+        if (bits == 0u || bits == 0x80000000u) {
+            return detail::bit_pattern_to_float(0xFF800000u);
+        }
+        if ((bits & 0x80000000u) != 0u) {
+            return detail::bit_pattern_to_float(0x7FC00000u);
+        }
         return x;
     }
 
@@ -136,16 +157,16 @@ struct LogArgument {
 // log10(x), rounded to nearest; -inf at +-0, NaN for x < 0, +0 at 1.
 [[nodiscard]] ULPGRAD_HD inline float log10(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);
-    if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
-        return x;  // NaN
-    }
-    if (bits == 0u || bits == 0x80000000u) {
-        return detail::bit_pattern_to_float(0xFF800000u);
-    }
-    if ((bits & 0x80000000u) != 0u) {
-        return detail::bit_pattern_to_float(0x7FC00000u);
-    }
-    if (bits == 0x7F800000u) {
+    if (bits - 1u >= 0x7F7FFFFFu) {  // zero, negative, infinity or NaN
+        if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+            return x;  // NaN
+        }
+        if (bits == 0u || bits == 0x80000000u) {
+            return detail::bit_pattern_to_float(0xFF800000u);
+        }
+        if ((bits & 0x80000000u) != 0u) {
+            return detail::bit_pattern_to_float(0x7FC00000u);
+        }
         return x;
     }
 
@@ -192,21 +213,7 @@ struct LogArgument {
     if (magnitude <= 0x33000000u) {
         return x;  // |x| <= 2^-25: the answer rounds to x
     }
-    if (magnitude <= 0x3ED413CDu) {
-        // |x| <= sqrt(2)-1: s = x/(2+x) stays in the fitted interval.
-        const detail::LogArgument argument = detail::atanh_argument(x);
-        return detail::atanh_series(argument.s, argument.residual);
-    }
-
-    // |x| > sqrt(2)-1: recover the rounding of 1 + x with Knuth's two-sum.
-    const float h = 1.0f + x;
-    const float part = h - x;                            // exact
-    const float low = (x - (h - part)) + (1.0f - part);  // exact residual
-    const detail::LogReduction reduction = detail::reduce_for_log(h);
-    const detail::LogArgument argument = detail::atanh_argument(reduction.mantissa - 1.0f);
-    const float shift = ULPGRAD_FMA(reduction.exponent, detail::log_coeffs::ln2_lo, low / h);
-    const float log_m = detail::atanh_series(argument.s, shift + argument.residual);
-    return ULPGRAD_FMA(reduction.exponent, detail::log_coeffs::ln2_hi, log_m);
+    return detail::log1p_core(x);
 }
 
 }  // namespace ulpgrad

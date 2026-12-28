@@ -127,14 +127,16 @@ and of the golden format: one reduction, both polynomials, and its two outputs a
 guard returns the argument itself and `1` without an fp32 operation, and the `r` pair is never
 subnormal where the polynomials see it.
 
-`tan` reuses the same reduction and `sin_cos_of`, then forms `sin/cos` on the magnitudes with
+`tan` reuses the same reduction and polynomial values, then forms `sin/cos` on the magnitudes with
 `ratio_in_unit`: both operands are hoisted to the normal range on the bits and divided with
-`divide_scaled`, so neither a subnormal operand nor a subnormal intermediate can be flushed; the sign
-is the XOR of the two sign bits, and `|x| < 2^-13` returns the argument itself (the polynomial would
-round to it). The golden sample is the trig sample plus odd multiples of `pi/2` for small odd `k`
-with their neighbours, and the worst bucket is `[2, 4)` at 3 ULP (`0x4017CA70`, `2.37173`), near a
-pole; 70.88 % exactly rounded overall. The poles are finite for every float32 argument, and the two
-infinities return the canonical quiet NaN.
+`divide_scaled` (or with `quotient_normal`, the same round-to-nearest division sequence without
+FCHK, when both operands sit in a moderate normal band), so neither a subnormal operand nor a
+subnormal intermediate can be flushed; the sign is the XOR of the two sign bits and the quadrant
+swap bit, and `|x| < 2^-13` returns the argument itself (the polynomial would round to it). The golden
+sample is the trig sample plus odd multiples of `pi/2` for small odd `k` with their neighbours, and
+the worst bucket is `[2, 4)` at 3 ULP (`0x4017CA70`, `2.37173`), near a pole; 70.88 % exactly rounded
+overall. The poles are finite for every float32 argument, and the two infinities return the canonical
+quiet NaN.
 
 ## `atan`, `atan2`, `asin`, `acos`
 
@@ -151,7 +153,8 @@ is `-0` — and they are a table in `tests/test_inverse_trig.cpp`, not a comment
 correction, and one float32 of `pi` puts its own half ULP into every such result.
 
 `atan` is the same `atan_unit` on `[0, 1]` for `|x| <= 1`; above one the identity `atan(x) =
-pi/2 - atan(1/x)` runs through `divide_scaled` on the reciprocal (FTZ-safe), and the saturation guard
+pi/2 - atan(1/x)` forms the reciprocal on the normal-quotient fast path (`quotient_normal`; the
+reciprocal lies in `[2^-26, 1)` so every operand and intermediate is normal), and the saturation guard
 returns `pi/2_hi` from the generated bit pattern where the correctly rounded answer is `pi/2` (the
 guard is on the magnitude bits). It is odd, `|x| < 2^-13` returns the argument itself so subnormals
 are untouched, `±inf -> ±pi/2`, and a NaN keeps its payload. The worst point is `0xBEDD9229`
@@ -197,9 +200,12 @@ operation takes or produces a subnormal.
 `cosh`. Below 10 they are built on `expm1` — `sinh(a) = (expm1(a) - expm1(-a))/2`, whose linear
 terms cancel analytically and whose roundings stay below the result's scale, and
 `cosh(a) = 1 + (expm1(a) + expm1(-a))/2`, the final add one `ULPGRAD_FMA` so nvcc cannot contract it.
-From 10 to the overflow edge the tail is `exp_times(a, ±0.5)` for `sinh` (the sign in the factor,
-never a final negation) and `exp_times(a, 0.5)` for `cosh`: the neglected `e^{-2a}` term is below
-2^-25 relative from 10 up, so the missing partner is invisible in the rounded result. `sinh` returns
+The pair shares its reduction in `expm1_pair` (one `rint`, the two Cody-Waite FMAs and the
+power-of-two scaling on the exponent bits, two polynomial chains). From 10 to the overflow edge the
+tail is `exp_times_half(a, sign)` for `sinh` (the sign is OR-ed onto the result bits, never a final
+negation) and `exp_times_half(a, 0)` for `cosh`: the same polynomial as `exp_times`, with the exact
+`0.5·y` product folded into the exponent move; the neglected `e^{-2a}` term is below 2^-25 relative
+from 10 up, so the missing partner is invisible in the rounded result. `sinh` returns
 the argument itself below `2^-13` (both zeros and every subnormal included), preserves its sign, and
 both functions return `±inf`/`+inf` from 90 up before any exponential sees an infinite operand; the
 measured overflow edge near `89.4` stays within the bound on either side. `cosh` is even, maps either
@@ -228,9 +234,9 @@ and returns `log1p(t + root)`, which cancels to the exact `sqrt(2(x-1)) - ...` s
 one.
 
 `atanh` is odd on `|x| < 1`: the argument is returned itself below `2^-13` (zeros, subnormals and
-tiny values included), and otherwise the ratio `2a/(1-a)` goes through `divide_scaled` — `1 - a` is
-exact by Sterbenz for `a >= 0.5`, and the quotient is formed where no operand or result is
-subnormal — before `0.5·log1p(ratio)`. `±1` returns `±inf`, every `|x| > 1` and `±inf` is the
+tiny values included), and otherwise the ratio `2a/(1-a)` goes through the normal-quotient fast path
+— `1 - a` is exact by Sterbenz for `a >= 0.5`, and the quotient is formed where no operand or result
+is subnormal — before `0.5·log1p(ratio)`. `±1` returns `±inf`, every `|x| > 1` and `±inf` is the
 canonical quiet NaN, and a NaN keeps its payload. Only `[0, 1)` carries measured points (plus the
 exact `±1` pair in `[1, 2)`); the higher magnitude buckets are empty by domain, and the worst point
 is `0xBEE64919` (`-0.449776`).
@@ -253,10 +259,16 @@ The worst point is `0xC0E65E66` (`-7.19902325`), in `[4, 8)`.
 
 ## `fmod`, `remainder`
 
-`fmod` and `remainder` are 0 ULP: both are exact, 100 % exactly rounded on the sample. They never
-evaluate a floating-point operation at all: the sign, exponent and significand are read from the bit
-patterns, the significand is renormalised to 24 bits in `[2^23, 2^24)` (subnormals included, with
-integer shifts), and the remainder is formed by integer long division on
+`fmod` and `remainder` are 0 ULP: both are exact, 100 % exactly rounded on the sample. For normal
+operands, a normal quotient (one exponent apart at most when `|x| < |y|`, below `2^24` when
+`|x| >= |y|`) and a normal remainder (guards on the exponent fields), the
+remainder is formed in float32: `q = trunc(x/y)` (or `round_to_nearest_even(x/y)` for `remainder`),
+`r = ULPGRAD_FMA(-q, y, x)`, then one exact correction step (`r + y` when `r < 0` for `fmod`; compare
+`2|r|` with `|y|`, ties to the even quotient, for `remainder`). The FMA and corrections are exact on
+that grid, so the fast path returns the same bit pattern as the exact algorithm; everything else
+takes the exact fallback below. The fallback reads the sign, exponent and significand from the bit
+patterns, renormalises the significand to 24 bits in `[2^23, 2^24)` (subnormals included, with
+integer shifts), and forms the remainder by integer long division on
 `(significand_x << (e_x - e_y)) / significand_y`, with the quotient parity tracked for the tie. The
 result is assembled back into a float32 pattern on the bits, so no operand, intermediate or result
 ever reaches an FTZ-flushed fp32 instruction; the quotient is `floor` for `fmod` (nonnegative remainder

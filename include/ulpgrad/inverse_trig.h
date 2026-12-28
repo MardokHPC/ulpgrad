@@ -51,7 +51,7 @@ namespace detail {
     if (magnitude <= inverse_trig_coeffs::atan_split_bits) {
         return atan_poly(t);
     }
-    const float u = (t - 1.0f) / (t + 1.0f);
+    const float u = quotient_normal(t - 1.0f, t + 1.0f);
     return add_compensated(inverse_trig_coeffs::pi_over_four_hi,
                            inverse_trig_coeffs::pi_over_four_lo, atan_poly(u));
 }
@@ -116,38 +116,41 @@ namespace detail {
     const std::uint32_t x_bits = float_to_bit_pattern(x);
     const std::uint32_t y_magnitude = y_bits & 0x7FFFFFFFu;
     const std::uint32_t x_magnitude = x_bits & 0x7FFFFFFFu;
-    if (y_magnitude > 0x7F800000u) {  // NaN keeps its payload, first argument first
-        return y;
-    }
-    if (x_magnitude > 0x7F800000u) {
-        return x;
-    }
-    const bool y_negative = (y_bits & 0x80000000u) != 0u;
-    const bool x_negative = (x_bits & 0x80000000u) != 0u;
-    if (y_magnitude == 0u) {  // atan2(+-0, x): the boundary, not an approximation
-        return x_negative
-                   ? (y_negative ? -inverse_trig_coeffs::pi : inverse_trig_coeffs::pi)
-                   : y;
-    }
-    if (x_magnitude == 0u) {  // atan2(y, +-0) = +-pi/2
-        return y_negative ? -inverse_trig_coeffs::pi_over_two_hi
-                          : inverse_trig_coeffs::pi_over_two_hi;
-    }
-    if (y_magnitude == 0x7F800000u) {
-        if (x_magnitude == 0x7F800000u) {  // atan2(+-inf, +-inf) = +-pi/4 or +-3pi/4
-            const float angle = x_negative ? inverse_trig_coeffs::three_pi_over_four
-                                           : inverse_trig_coeffs::pi_over_four;
-            return y_negative ? negate(angle) : angle;
+    if (y_magnitude - 1u >= 0x7F7FFFFFu || x_magnitude - 1u >= 0x7F7FFFFFu) {
+        if (y_magnitude > 0x7F800000u) {  // NaN keeps its payload, first argument first
+            return y;
         }
-        return y_negative ? -inverse_trig_coeffs::pi_over_two_hi
-                          : inverse_trig_coeffs::pi_over_two_hi;
-    }
-    if (x_magnitude == 0x7F800000u) {  // atan2(+-y, +-inf) = +-0 or +-pi
+        if (x_magnitude > 0x7F800000u) {
+            return x;
+        }
+        const bool y_negative = (y_bits & 0x80000000u) != 0u;
+        const bool x_negative = (x_bits & 0x80000000u) != 0u;
+        if (y_magnitude == 0u) {  // atan2(+-0, x): the boundary, not an approximation
+            return x_negative
+                       ? (y_negative ? -inverse_trig_coeffs::pi : inverse_trig_coeffs::pi)
+                       : y;
+        }
+        if (x_magnitude == 0u) {  // atan2(y, +-0) = +-pi/2
+            return y_negative ? -inverse_trig_coeffs::pi_over_two_hi
+                              : inverse_trig_coeffs::pi_over_two_hi;
+        }
+        if (y_magnitude == 0x7F800000u) {
+            if (x_magnitude == 0x7F800000u) {  // atan2(+-inf, +-inf) = +-pi/4 or +-3pi/4
+                const float angle = x_negative ? inverse_trig_coeffs::three_pi_over_four
+                                               : inverse_trig_coeffs::pi_over_four;
+                return y_negative ? negate(angle) : angle;
+            }
+            return y_negative ? -inverse_trig_coeffs::pi_over_two_hi
+                              : inverse_trig_coeffs::pi_over_two_hi;
+        }
+        // atan2(+-y, +-inf) = +-0 or +-pi
         if (!x_negative) {
             return bit_pattern_to_float(y_bits & 0x80000000u);  // +-0
         }
         return y_negative ? -inverse_trig_coeffs::pi : inverse_trig_coeffs::pi;
     }
+    const bool y_negative = (y_bits & 0x80000000u) != 0u;
+    const bool x_negative = (x_bits & 0x80000000u) != 0u;
 
     // Finite and non-zero. The comparison is on the bit patterns: -ftz=true
     // flushes a subnormal operand of a float compare, and two subnormal
@@ -173,28 +176,27 @@ namespace detail {
 }
 
 // atan on the full input range: odd, subnormals come back unchanged, and above
-// one the reciprocal runs through divide_scaled; the saturation guard is on bits.
+// one the reciprocal uses the normal-quotient fast path; the saturation guard is on bits.
 [[nodiscard]] ULPGRAD_HD inline float atan_impl(float x) noexcept {
     const std::uint32_t bits = float_to_bit_pattern(x);
     const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
-    if (magnitude > 0x7F800000u) {
-        return x;  // NaN keeps its payload
-    }
-    if (magnitude < 0x39000000u) {
-        return x;  // +-0 and |x| < 2^-13: atan(x) rounds to x
+    if (magnitude - 0x39000000u >=
+        inverse_trig_coeffs::atan_saturation_bits - 0x39000000u) {  // tiny, special or saturated
+        if (magnitude > 0x7F800000u) {
+            return x;  // NaN keeps its payload
+        }
+        if (magnitude < 0x39000000u) {
+            return x;  // +-0 and |x| < 2^-13: atan(x) rounds to x
+        }
+        const float angle = inverse_trig_coeffs::pi_over_two_hi;
+        return (bits & 0x80000000u) != 0u ? negate(angle) : angle;  // +-pi/2
     }
     const bool negative = (bits & 0x80000000u) != 0u;
-    if (magnitude == 0x7F800000u) {
-        const float angle = inverse_trig_coeffs::pi_over_two_hi;
-        return negative ? negate(angle) : angle;
-    }
     float angle = 0.0f;
-    if (magnitude >= inverse_trig_coeffs::atan_saturation_bits) {
-        angle = inverse_trig_coeffs::pi_over_two_hi;
-    } else if (magnitude <= 0x3F800000u) {
+    if (magnitude <= 0x3F800000u) {
         angle = atan_unit(bit_pattern_to_float(magnitude));
     } else {
-        const float reciprocal = divide_scaled(1.0f, bit_pattern_to_float(magnitude), 0);
+        const float reciprocal = quotient_normal(1.0f, bit_pattern_to_float(magnitude));
         angle = subtract_compensated(inverse_trig_coeffs::pi_over_two_hi,
                                      inverse_trig_coeffs::pi_over_two_lo,
                                      atan_unit(reciprocal));
