@@ -345,12 +345,12 @@ Two bit-level selection functions in `include/ulpgrad/minmax.h`, both 0 ULP on t
 (100 % exactly rounded). The contract is `std::fmin`/`std::fmax`: with one NaN argument the
 other operand comes back, with two NaNs the first argument's bits come back, and `min(±0)` is
 `-0` while `max(±0)` is `+0` independently of argument order. Every other pair is ordered on
-the bits through `monotone_key`, so subnormals and infinities compare exactly as on the real
-line. The work is integer manipulation on the two patterns — no fp32 operation takes or
-produces a subnormal and `-ftz=true` has nothing to flush. The golden files have 11,863 points
-each (3,500 uniform, 2,500 wide, 4,138 borders, 500 subnormal and 1,225 special pairs), 11,538
-measured, 325 NaN inputs checked bit for bit, all eight buckets populated, on both compilers
-and on the device under both `-ftz` flags.
+the bits through the unsigned `minmax_order_key`, so subnormals and infinities compare
+exactly as on the real line. The work is integer manipulation on the two patterns — no fp32
+operation takes or produces a subnormal and `-ftz=true` has nothing to flush. The golden files
+have 11,863 points each (3,500 uniform, 2,500 wide, 4,138 borders, 500 subnormal and 1,225
+special pairs), 11,538 measured, 325 NaN inputs checked bit for bit, all eight buckets populated,
+on both compilers and on the device under both `-ftz` flags.
 
 ## `complex` (operators and functions)
 

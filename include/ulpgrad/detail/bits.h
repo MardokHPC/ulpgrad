@@ -109,11 +109,11 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline float scale_by_pow2(float y, int k) noexcept {
     const std::uint32_t iy = float_to_bit_pattern(y);
     const int e = static_cast<int>(iy >> 23) + k - 127;
+    if (static_cast<unsigned>(e + 126) < 254u) {
+        return bit_pattern_to_float(iy + (static_cast<std::uint32_t>(k) << 23));
+    }
     if (e > 127) {
         return bit_pattern_to_float(0x7F800000u);  // overflow: +inf
-    }
-    if (e >= -126) {
-        return bit_pattern_to_float(iy + (static_cast<std::uint32_t>(k) << 23));
     }
     const int shift = -126 - e;  // 1 .. 25
     if (shift > 24) {
@@ -135,7 +135,7 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline float hoist_to_normal(float v, int* shift) noexcept {
     const std::uint32_t bits = float_to_bit_pattern(v);
     const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
-    if (magnitude == 0u || magnitude >= 0x00800000u) {  // zero, normal, inf, NaN
+    if (magnitude - 1u >= 0x007FFFFFu) {  // zero, normal, inf, NaN
         *shift = 0;
         return v;
     }
@@ -150,8 +150,21 @@ namespace detail {
 // the bit pattern. A zero operand returns the signed zero of the product. The
 // zero test is on the bits: a compare with a subnormal operand is flushed too.
 [[nodiscard]] ULPGRAD_HD inline float multiply_scaled(float a, float b, int k) noexcept {
-    if ((float_to_bit_pattern(a) & 0x7FFFFFFFu) == 0u ||
-        (float_to_bit_pattern(b) & 0x7FFFFFFFu) == 0u) {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    const std::uint32_t af = (ab >> 23) & 0xFFu;
+    const std::uint32_t bf = (bb >> 23) & 0xFFu;
+    if (af - 1u <= 253u && bf - 1u <= 253u) {  // normal operands
+        const int exponent = static_cast<int>(af) + static_cast<int>(bf) - 254;
+        const int shifted = exponent + k;
+        if (static_cast<unsigned>(exponent + 126) < 253u &&
+            static_cast<unsigned>(shifted + 126) < 253u) {  // normal product and result
+            const float product = a * b;
+            return bit_pattern_to_float(float_to_bit_pattern(product) +
+                                        (static_cast<std::uint32_t>(k) << 23));
+        }
+    }
+    if ((ab & 0x7FFFFFFFu) == 0u || (bb & 0x7FFFFFFFu) == 0u) {
         return a * b;  // +-0
     }
     int shift_a = 0;
@@ -175,13 +188,27 @@ namespace detail {
 // bit pattern, so the subnormal grid is rounded once. The zero test is on the
 // bits: a compare with a subnormal operand is flushed too.
 [[nodiscard]] ULPGRAD_HD inline float divide_scaled(float a, float b, int k) noexcept {
-    if ((float_to_bit_pattern(a) & 0x7FFFFFFFu) == 0u) {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    const std::uint32_t af = (ab >> 23) & 0xFFu;
+    const std::uint32_t bf = (bb >> 23) & 0xFFu;
+    if (af - 1u <= 253u && bf - 1u <= 253u) {  // normal operands
+        const int exponent = static_cast<int>(af) - static_cast<int>(bf);
+        const int shifted = exponent + k;
+        if (static_cast<unsigned>(exponent + 125) < 253u &&
+            static_cast<unsigned>(shifted + 125) < 253u) {  // normal quotient and result
+            const float quotient = a / b;
+            return bit_pattern_to_float(float_to_bit_pattern(quotient) +
+                                        (static_cast<std::uint32_t>(k) << 23));
+        }
+    }
+    if ((ab & 0x7FFFFFFFu) == 0u) {
         return a / b;  // +-0
     }
     int shift = 0;
     const float an = hoist_to_normal(a, &shift);
     const std::uint32_t ia = float_to_bit_pattern(an);
-    const std::uint32_t ib = float_to_bit_pattern(b);
+    const std::uint32_t ib = bb;
     const float ma = bit_pattern_to_float((ia & 0x007FFFFFu) | 0x3F800000u);
     const float mb = bit_pattern_to_float((ib & 0x007FFFFFu) | 0x3F800000u);
     const int ea = static_cast<int>((ia >> 23) & 0xFFu) - 127;
@@ -198,6 +225,11 @@ namespace detail {
 // grid. The ratio can be subnormal when a is far below b, and -ftz=true would
 // otherwise return a zero for it.
 [[nodiscard]] ULPGRAD_HD inline float ratio_in_unit(float a, float b) noexcept {
+    const std::uint32_t ab = float_to_bit_pattern(a);
+    const std::uint32_t bb = float_to_bit_pattern(b);
+    if ((ab - 0x00800000u) < 0x7F000000u && (bb - 0x00800000u) < 0x7F000000u) {
+        return divide_scaled(a, b, 0);  // both normal: hoist is the identity
+    }
     int shift_a = 0;
     int shift_b = 0;
     const float an = hoist_to_normal(a, &shift_a);
@@ -422,6 +454,9 @@ ULPGRAD_HD inline void add_unpack_bits(std::uint32_t magnitude, std::uint32_t* m
     if (bm == 0x7F800000u) {
         return bit_pattern_to_float(sign);
     }
+    if ((bm - 0x00800000u) < 0x7F000000u) {
+        return divide_scaled(a, b, k);  // normal magnitude: hoist is the identity
+    }
     int shift_b = 0;
     const float bn = hoist_to_normal(b, &shift_b);  // normal magnitude, sign kept
     return divide_scaled(a, bn, shift_b + k);
@@ -431,6 +466,14 @@ ULPGRAD_HD inline void add_unpack_bits(std::uint32_t magnitude, std::uint32_t* m
 [[nodiscard]] ULPGRAD_HD inline float scale_value(float x, int k) noexcept {
     const std::uint32_t bits = float_to_bit_pattern(x);
     const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if (k >= -254 && k <= 254 && (magnitude - 0x00800000u) < 0x7F000000u) {
+        // bounded k and normal input/result: the exponent add cannot alias the sign bit
+        const std::uint32_t scaled = bits + (static_cast<std::uint32_t>(k) << 23);
+        if (((scaled ^ bits) & 0x80000000u) == 0u &&
+            ((scaled & 0x7FFFFFFFu) - 0x00800000u) < 0x7F000000u) {
+            return bit_pattern_to_float(scaled);
+        }
+    }
     if (magnitude == 0u || magnitude >= 0x7F800000u) {
         return x;
     }
