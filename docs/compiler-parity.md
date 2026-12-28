@@ -440,8 +440,9 @@ The harness prints 13,943,496 parity comparisons and 408,502 bound comparisons (
 7,110 bit for bit) plus 42,463 exact comparisons on this tree, zero mismatches on either question;
 the committed measurements agree per record again, with `ceil`, `floor`, `trunc` and `round` 0 ULP
 on both compilers (100 % exactly rounded, 8,576 measured points each) and `lround` (8,246 points)
-and `llround` (8,579 points) 0 mismatches. `include/ulpgrad/rounding.h` does no fp32 arithmetic on
-the four binary32 functions and uses integer shifts for the two int64 ones; `round`, `lround`
+and `llround` (8,579 points) 0 mismatches. `include/ulpgrad/rounding.h` rounds the four binary32
+functions with non-FTZ inline PTX `cvt` on the device and integer bit operations on the host, and
+uses integer shifts for the two int64 ones; `round`, `lround`
 and `llround` round halfway away from zero, signed zeros are kept, and out-of-range / `+-inf` /
 NaN returns the minimum of the return type (`LONG_MIN` on a 32-bit `long`, `LLONG_MIN`).
 The `-ftz=true` side is in [`ftz.md`](ftz.md).

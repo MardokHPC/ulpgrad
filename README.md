@@ -269,9 +269,10 @@ A declared bound of 0 ULP means every sampled result was the correctly rounded o
 `copysign` are bit-level operations on the sign; `min` and `max` are bit-level `fmin`/`fmax`
 selections on the pair (one NaN yields the other operand, both NaN the first argument's bits,
 signed zeros pick `-0` for `min` and `+0` for `max`); `ceil`, `floor`, `trunc` and `round` are exact
-bit-level integer rounding; `isnan`, `isinf` and `isfinite` are exact bool comparisons, and
-`lround` and `llround` are exact int64 results (out of range or `+-inf`/NaN returns the minimum
-of the return type, `LONG_MIN`/`LLONG_MIN`), carried as `ExactBound` rows in `tables.h`.
+integer rounding (non-FTZ inline PTX `cvt` on the device, bit-level on the host); `isnan`, `isinf`
+and `isfinite` are exact bool comparisons, and `lround` and `llround` are exact int64 results (out
+of range or `+-inf`/NaN returns the minimum of the return type, `LONG_MIN`/`LLONG_MIN`), carried as
+`ExactBound` rows in `tables.h`.
 A Windows consumer that includes `<windows.h>` without `NOMINMAX` must call `min` and `max` as
 `(ulpgrad::min)(x, y)` and `(ulpgrad::max)(x, y)` or define `NOMINMAX`, as with `std::min`.
 `silu` is `x * sigmoid(x)`; `gelu_tanh` is the tanh approximation, not the exact GELU. Softmax

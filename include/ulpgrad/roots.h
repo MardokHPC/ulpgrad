@@ -13,6 +13,9 @@ namespace ulpgrad {
 [[nodiscard]] ULPGRAD_HD inline float sqrt(float x) noexcept {
     const std::uint32_t bits = detail::float_to_bit_pattern(x);
     const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    if ((bits - 0x00800000u) < 0x7F000000u) {
+        return detail::square_root(x);  // positive normal: correctly rounded hardware sqrt
+    }
     if (magnitude > 0x7F800000u) {
         return x;  // NaN keeps its payload
     }

@@ -356,11 +356,13 @@ the six pair blocks and the `fma` reduced grid remain 0; the five typed outputs 
 plus `lround`/`llround`) add golden points per output (8,546 for each predicate, 8,246 for
 `lround`, 8,579 for `llround`) and 16,777,216 sweep points each with 0 mismatches; 0 host/device
 differences; every `max_ulp` within the declared bound under the flag — `ceil`, `floor`, `trunc`,
-`round` 0, `lround`/`llround` 0 mismatches. The six functions do no fp32 arithmetic: rounding
-works on the exponent and significand bits (no operation can flush a subnormal),
-`round`/`lround`/`llround` round halfway away from zero on magnitudes, and the integer range
-checks are shifts and comparisons before returning the type's minimum. No mismatch on the golden
-sample, the subnormal sweep or any pair block.
+`round` 0, `lround`/`llround` 0 mismatches. The four binary32 functions use the non-FTZ inline PTX
+`cvt.rpi`/`cvt.rmi`/`cvt.rzi.f32.f32` on the device with a bit select for the NaN payload (and, for
+`round`, a bitwise halfway-away select on the exact difference), while the host path and
+`lround`/`llround` work on the exponent and significand bits; no operation takes or produces a
+subnormal where the result depends on it, `round`/`lround`/`llround` round halfway away from zero on
+magnitudes, and the integer range checks are shifts and comparisons before returning the type's
+minimum. No mismatch on the golden sample, the subnormal sweep or any pair block.
 
 ## M14 L3: min, max
 

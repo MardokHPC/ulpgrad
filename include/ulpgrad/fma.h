@@ -189,6 +189,20 @@ ULPGRAD_HD inline std::uint32_t fma_round_bits(const FmaBig& magnitude, int base
     const std::uint32_t x_magnitude = x_bits & 0x7FFFFFFFu;
     const std::uint32_t y_magnitude = y_bits & 0x7FFFFFFFu;
     const std::uint32_t z_magnitude = z_bits & 0x7FFFFFFFu;
+    const std::uint32_t x_field = x_magnitude >> 23;
+    const std::uint32_t y_field = y_magnitude >> 23;
+    const std::uint32_t z_field = z_magnitude >> 23;
+    if (x_field - 1u <= 253u && y_field - 1u <= 253u && z_field - 1u <= 253u) {
+        const int product_exponent =
+            static_cast<int>(x_field) + static_cast<int>(y_field) - 254;
+        if (product_exponent >= -126 && product_exponent <= 125) {
+            const float fast = ULPGRAD_FMA(x, y, z);
+            const std::uint32_t fast_field = detail::float_to_bit_pattern(fast) & 0x7F800000u;
+            if (fast_field != 0u && fast_field != 0x7F800000u) {
+                return fast;  // normal operands, normal result, exact rounding
+            }
+        }
+    }
     const bool x_zero = x_magnitude == 0u;
     const bool y_zero = y_magnitude == 0u;
     const bool x_inf = x_magnitude == 0x7F800000u;
@@ -220,24 +234,6 @@ ULPGRAD_HD inline std::uint32_t fma_round_bits(const FmaBig& magnitude, int base
             return detail::bit_pattern_to_float(product_sign & (z_bits & 0x80000000u));
         }
         return z;
-    }
-    if (z_magnitude != 0u) {
-        const std::uint32_t x_field = x_magnitude >> 23;
-        const std::uint32_t y_field = y_magnitude >> 23;
-        const std::uint32_t z_field = z_magnitude >> 23;
-        if (x_field >= 1u && x_field <= 254u && y_field >= 1u && y_field <= 254u &&
-            z_field >= 1u && z_field <= 254u) {
-            const int product_exponent =
-                static_cast<int>(x_field) - 127 + static_cast<int>(y_field) - 127;
-            if (product_exponent >= -126 && product_exponent <= 125) {
-                const float fast = ULPGRAD_FMA(x, y, z);
-                const std::uint32_t fast_bits = detail::float_to_bit_pattern(fast);
-                const std::uint32_t fast_field = fast_bits & 0x7F800000u;
-                if (fast_field != 0u && fast_field != 0x7F800000u) {
-                    return fast;  // normal operands, normal product range, normal result
-                }
-            }
-        }
     }
     std::uint32_t x_significand = 0u;
     std::uint32_t y_significand = 0u;

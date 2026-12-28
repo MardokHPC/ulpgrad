@@ -182,13 +182,14 @@ is the one place in the library where a payload does not win — `hypot(inf, NaN
 ## `sqrt`
 
 `sqrt` is 0 ULP: it is correctly rounded on the whole sample, 100 % exactly rounded, subnormals
-included. The exponent field is split on the bits so the argument becomes `m * 2^(2k)` with `m` in
-`[1, 4)` and normal — a subnormal is renormalised with integer shifts, never a float scale — and the
-correctly rounded hardware root (`square_root`: `std::sqrt` on the host, `sqrtf` on the device) sees
-only that normal mantissa; `scale_by_pow2` applies the even power of two on the exponent field, and
-the result is always normal (`sqrt(FLT_MAX) ~ 1.84e19`, `sqrt(2^-149) ~ 3.74e-23`), so the scaling is
-exact. `sqrt(±0) = ±0`, `sqrt(+inf) = +inf`, a negative finite argument or `-inf` is the canonical
-quiet NaN, and a NaN keeps its payload. No fp32 operation takes or produces a subnormal.
+included. A positive normal argument goes straight to the correctly rounded hardware root
+(`square_root`: `std::sqrt` on the host, `sqrtf` on the device); a positive subnormal is
+renormalised with integer shifts so the argument becomes `m * 2^(2k)` with `m` in `[1, 4)` and
+normal, the hardware root sees only that normal mantissa, and `scale_by_pow2` applies the even
+power of two on the exponent field. The result is always normal (`sqrt(FLT_MAX) ~ 1.84e19`,
+`sqrt(2^-149) ~ 3.74e-23`), so the scaling is exact. `sqrt(±0) = ±0`, `sqrt(+inf) = +inf`, a
+negative finite argument or `-inf` is the canonical quiet NaN, and a NaN keeps its payload. No fp32
+operation takes or produces a subnormal.
 
 ## `sinh`, `cosh`
 
@@ -323,9 +324,12 @@ column), so the check is exact equality, not a ULP distance.
 Six rounding functions in `include/ulpgrad/rounding.h`, all exact on their samples. `ceil`,
 `floor` and `trunc` round toward positive infinity, negative infinity and zero; `round` rounds
 halfway away from zero; all four return a binary32 integral value, keep the sign of a zero result,
-return an input NaN with its payload and leave infinities unchanged. The work is integer
-manipulation of the exponent and significand fields, so the result does not depend on
-`fesetround` and no fp32 operation can flush a subnormal under `-ftz=true`. `lround` and `llround`
+return an input NaN with its payload and leave infinities unchanged. On the device the four use the
+non-FTZ inline PTX `cvt.rpi`/`cvt.rmi`/`cvt.rzi.f32.f32` with a bit select for the NaN payload, and
+`round` selects halfway away from zero on the exact `x - trunc(x)`; the host and non-CUDA path is
+integer manipulation of the exponent and significand fields. The result does not depend on
+`fesetround` on the host, and no fp32 operation takes or produces a subnormal where the result
+depends on it under `-ftz=true`. `lround` and `llround`
 round halfway away from zero to `long` and `long long` from exact `Fraction` arithmetic; an
 in-range result is exact, and out-of-range, `+-inf` or NaN returns the minimum of the return type
 (`LONG_MIN` or `LLONG_MIN`). `lround`'s golden file stays in the common `[-2^31, 2^31)` range

@@ -16,70 +16,75 @@ static_assert(sizeof(long long) == 8, "llround expects a 64-bit long long");
 
 namespace detail {
 
-// Explicit rounding mode: the float rounding mode and FTZ never reach these bits.
+// Explicit rounding mode; inline PTX stays non-FTZ under -ftz=true.
 enum class RoundMode { kCeil, kFloor, kTrunc, kRound };
 
-ULPGRAD_HD inline std::uint32_t round_integral_bits(std::uint32_t bits, RoundMode mode) noexcept {
+// Portable bit-level fallback, independent of the host floating-point rounding mode.
+template <RoundMode Mode>
+[[nodiscard]] ULPGRAD_HD inline float round_integral_bits_fast(std::uint32_t bits) noexcept {
     const std::uint32_t sign = bits & 0x80000000u;
-    const std::uint32_t field = (bits >> 23) & 0xFFu;
-    const std::uint32_t fraction = bits & 0x007FFFFFu;
-    if (field == 0xFFu) {
-        return bits;  // infinity and NaN: unchanged, payload preserved
-    }
-    if (field == 0u && fraction == 0u) {
-        return bits;  // +-0
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFu;
+    const std::uint32_t field = magnitude >> 23;
+    if (field == 0xFFu || magnitude == 0u || field >= 150u) {
+        return bit_pattern_to_float(bits);  // NaN payload, +-0, already integral
     }
     if (field < 127u) {
-        // Non-zero magnitude below 1: normal [2^-126, 1) or subnormal.
-        if (mode == RoundMode::kRound && field == 126u) {
-            return sign | 0x3F800000u;  // [0.5, 1) rounds away from zero to +-1
+        if constexpr (Mode == RoundMode::kCeil) {
+            return bit_pattern_to_float(sign != 0u ? sign : 0x3F800000u);
+        } else if constexpr (Mode == RoundMode::kFloor) {
+            return bit_pattern_to_float(sign != 0u ? (sign | 0x3F800000u) : 0u);
+        } else if constexpr (Mode == RoundMode::kRound) {
+            return bit_pattern_to_float(field == 126u ? (sign | 0x3F800000u) : sign);
+        } else {
+            return bit_pattern_to_float(sign);
         }
-        switch (mode) {
-            case RoundMode::kCeil:
-                return sign != 0u ? sign : 0x3F800000u;  // (-1, 0) -> -0; (0, 1) -> 1
-            case RoundMode::kFloor:
-                return sign != 0u ? (sign | 0x3F800000u) : 0u;  // (-1, 0) -> -1; (0, 1) -> +0
-            case RoundMode::kTrunc:
-            case RoundMode::kRound:
-                return sign;  // signed zero
-        }
-        return sign;
     }
-    if (field >= 150u) {
-        return bits;  // |x| >= 2^23 is already an integer
-    }
-    const std::uint32_t significand = 0x00800000u | fraction;
-    const int shift = 150 - static_cast<int>(field);  // 1..23
-    const std::uint32_t quotient = significand >> shift;
-    const std::uint32_t remainder = significand & ((1u << shift) - 1u);
+    const std::uint32_t shift = 150u - field;  // 1 .. 23
+    const std::uint32_t low_mask = (1u << shift) - 1u;
+    const std::uint32_t remainder = magnitude & low_mask;
+    std::uint32_t result = magnitude & ~low_mask;
     bool increment = false;
-    switch (mode) {
-        case RoundMode::kCeil:
-            increment = sign == 0u && remainder != 0u;
-            break;
-        case RoundMode::kFloor:
-            increment = sign != 0u && remainder != 0u;
-            break;
-        case RoundMode::kRound:
-            increment = remainder >= (1u << (shift - 1));
-            break;
-        case RoundMode::kTrunc:
-            break;
+    if constexpr (Mode == RoundMode::kCeil) {
+        increment = sign == 0u && remainder != 0u;
+    } else if constexpr (Mode == RoundMode::kFloor) {
+        increment = sign != 0u && remainder != 0u;
+    } else if constexpr (Mode == RoundMode::kRound) {
+        increment = remainder >= (1u << (shift - 1u));
     }
-    const std::uint32_t magnitude = quotient + (increment ? 1u : 0u);
-    if (magnitude == 0u) {
-        return sign;
+    if (increment) {
+        result += 1u << shift;
     }
-    int top = 0;
-    for (int bit = 23; bit >= 0; --bit) {
-        if ((magnitude & (1u << bit)) != 0u) {
-            top = bit;
-            break;
-        }
+    return bit_pattern_to_float(sign | result);
+}
+
+// Hardware rounding on the device, bit-exact fallback on the host; NaN payload kept by bit select.
+template <RoundMode Mode>
+[[nodiscard]] ULPGRAD_HD inline float round_integral_fast(float x) noexcept {
+    const std::uint32_t bits = float_to_bit_pattern(x);
+#ifdef __CUDA_ARCH__
+    float rounded;
+    if constexpr (Mode == RoundMode::kCeil) {
+        asm("cvt.rpi.f32.f32 %0, %1;" : "=f"(rounded) : "f"(x));
+    } else if constexpr (Mode == RoundMode::kFloor) {
+        asm("cvt.rmi.f32.f32 %0, %1;" : "=f"(rounded) : "f"(x));
+    } else {
+        asm("cvt.rzi.f32.f32 %0, %1;" : "=f"(rounded) : "f"(x));
     }
-    const std::uint32_t mantissa =
-        top == 23 ? 0u : ((magnitude << (23 - top)) & 0x007FFFFFu);
-    return sign | (static_cast<std::uint32_t>(top + 127) << 23) | mantissa;
+    std::uint32_t rounded_bits = float_to_bit_pattern(rounded);
+    if constexpr (Mode == RoundMode::kRound) {
+        const float frac = x - rounded;
+        const std::uint32_t frac_bits = float_to_bit_pattern(frac) & 0x7FFFFFFFu;
+        const float away = bit_pattern_to_float((bits & 0x80000000u) | 0x3F800000u);
+        const std::uint32_t adjusted_bits = float_to_bit_pattern(rounded + away);
+        const std::uint32_t mask =
+            static_cast<std::uint32_t>(0u - static_cast<std::uint32_t>(frac_bits >= 0x3F000000u));
+        rounded_bits = (adjusted_bits & mask) | (rounded_bits & ~mask);
+    }
+    const bool nan = (bits & 0x7FFFFFFFu) > 0x7F800000u;
+    return bit_pattern_to_float(nan ? bits : rounded_bits);
+#else
+    return round_integral_bits_fast<Mode>(bits);
+#endif
 }
 
 // Halfway away from zero, the contract shared by round, lround and llround.
@@ -123,26 +128,22 @@ ULPGRAD_HD inline std::int64_t round_to_int64_away(std::uint32_t bits) noexcept 
 
 // Round toward +infinity; signed zero kept, NaN payload and infinities unchanged.
 [[nodiscard]] ULPGRAD_HD inline float ceil(float x) noexcept {
-    return detail::bit_pattern_to_float(
-        detail::round_integral_bits(detail::float_to_bit_pattern(x), detail::RoundMode::kCeil));
+    return detail::round_integral_fast<detail::RoundMode::kCeil>(x);
 }
 
 // Round toward -infinity; signed zero kept.
 [[nodiscard]] ULPGRAD_HD inline float floor(float x) noexcept {
-    return detail::bit_pattern_to_float(
-        detail::round_integral_bits(detail::float_to_bit_pattern(x), detail::RoundMode::kFloor));
+    return detail::round_integral_fast<detail::RoundMode::kFloor>(x);
 }
 
 // Round toward zero; signed zero kept.
 [[nodiscard]] ULPGRAD_HD inline float trunc(float x) noexcept {
-    return detail::bit_pattern_to_float(
-        detail::round_integral_bits(detail::float_to_bit_pattern(x), detail::RoundMode::kTrunc));
+    return detail::round_integral_fast<detail::RoundMode::kTrunc>(x);
 }
 
 // Round to the nearest integer, halfway away from zero; signed zero kept.
 [[nodiscard]] ULPGRAD_HD inline float round(float x) noexcept {
-    return detail::bit_pattern_to_float(
-        detail::round_integral_bits(detail::float_to_bit_pattern(x), detail::RoundMode::kRound));
+    return detail::round_integral_fast<detail::RoundMode::kRound>(x);
 }
 
 // lround: in-range exact; outside long, or +-inf/NaN, returns the minimum of long.
