@@ -169,6 +169,8 @@ jobs:
 
       - name: Install CMake, Ninja and Python
         run: |
+          # the image ships a stale Intel apt list whose .lz4 is gone; start from an empty list
+          rm -rf /var/lib/apt/lists/*
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates cmake ninja-build python3
 
