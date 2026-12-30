@@ -127,13 +127,20 @@ probes; with the 88 extras, all 212 specialisations are checked against the dire
 switch target includes `use.h` in its own translation unit and compares public `alpaka::math::*`
 calls bit for bit.
 
-The measured run is WSL2 (Ubuntu 26.04.1, GCC 15.2.0, CUDA 12.4.131, `sm_75`, RTX 2060 SUPER); a
-`-ftz=true` CUDA build prints the same counts. `ulpgrad` is bit-identical across host and device;
+The adapter ran in WSL2 (Ubuntu 26.04.1, GCC 15.2.0, CUDA 12.4.131) on an `sm_75` GPU, CPU and CUDA
+backends; a `-ftz=true` CUDA build prints the same counts. It also compiled and ran on seven GPU
+architectures, one CUDA build per architecture (image `nvidia/cuda:12.8.1-devel-ubuntu24.04`, nvcc
+12.8, GCC 13.3 host): `sm_75` Tesla T4, `sm_80` NVIDIA A100-SXM4-40GB, `sm_86` NVIDIA A10, `sm_89`
+NVIDIA L4, `sm_90` NVIDIA H200, `sm_100` NVIDIA B200, `sm_120` NVIDIA RTX PRO 6000 Blackwell Server
+Edition. The four targets pass on all seven, the 126 and 88 counters 8/8 each on Host and Cuda, the
+switch 912/912, the CPU parity line PASS. The core device suites pass on the same seven
+(43,886,841 parity comparisons, 0 mismatch; `data/modal-device-check.json`), and the declared
+bounds stay the `sm_75` measurement. `ulpgrad` is bit-identical across host and device;
 `alpaka::math` differs in the last bit.
 
-Status: all targets green on CPU and CUDA in WSL2. Windows does not build because alpaka
-`dev_v3.x` at the pin fails there (MSVC on `#warning`, nvcc on `ssize_t`, `__restrict`,
-`__attribute__` and `__pragma`).
+Status: all targets green on CPU and CUDA in WSL2 and on seven GPU architectures; Windows does
+not build because alpaka `dev_v3.x` at the pin fails there (MSVC on `#warning`, nvcc on `ssize_t`,
+`__restrict`, `__attribute__` and `__pragma`).
 
 Limits: wiring is not a bound check; the mixed, SIMD and complex adapters add no bound and
 dispatch to the measured functions. No binary SIMD functor is claimed, no HIP or SYCL backend was

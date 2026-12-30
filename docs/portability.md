@@ -164,35 +164,43 @@ also ran a binary, in the section that follows.
 
 ## The seven architectures on real GPUs
 
-The four suites are built and run one container per architecture, in
-`nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8): the host half is built inside the container
-with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, and the check reads
-`data/reference` from the mounted tree. This is the one table on this page whose numbers come from
-executing a device binary. The record is committed under `data/`, as a markdown table with the
-per-suite seconds beside it in JSON; all seven rows were measured at `ab8b227` on the
-thirty-four-function tree.
+The six suites and the four alpaka targets are built and run in one container per architecture,
+in `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8): the host half is built inside the container
+with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, the suites read
+`data/reference` and `data/reference64` from the mounted tree, and the alpaka example gets one
+CUDA build per architecture (`-DCMAKE_CUDA_ARCHITECTURES=<cc>`). This is the one table on this
+page whose numbers come from executing a device binary. The record is committed as
+`data/modal-device-check.json` and `data/modal-device-check.md`, with the per-suite seconds and
+the alpaka steps beside the table; all seven rows were measured on 2026-12-30 at `327105d`. The
+previous table, at `ab8b227` on the thirty-four-function tree with four suites, is in git history.
 
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
-| sm_75 | Tesla T4 | 7.5 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 67.6 |
-| sm_80 | NVIDIA A100-SXM4-80GB | 8.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 50.3 |
-| sm_86 | NVIDIA A10 | 8.6 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 34.8 |
-| sm_89 | NVIDIA L4 | 8.9 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 55.0 |
-| sm_90 | NVIDIA H100 80GB HBM3 | 9.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 42.7 |
-| sm_100 | NVIDIA B200 | 10.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 26.9 |
-| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 21.7 |
+| sm_75 | Tesla T4 | 7.5 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 601.3 |
+| sm_80 | NVIDIA A100-SXM4-40GB | 8.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 485.5 |
+| sm_86 | NVIDIA A10 | 8.6 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 433.4 |
+| sm_89 | NVIDIA L4 | 8.9 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 674.9 |
+| sm_90 | NVIDIA H200 | 9.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 617.7 |
+| sm_100 | NVIDIA B200 | 10.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 158.4 |
+| sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 107.2 |
 
-The `sm_80` request for `A100-40GB` is answered with an `NVIDIA A100-SXM4-80GB`.
+The `sm_80` request for `A100-40GB` came back as an `NVIDIA A100-SXM4-40GB` in this pass (the
+17/12 pass had received an `A100-SXM4-80GB`), and the `sm_90` request for `H100` was answered
+with an `NVIDIA H200`.
 
-Every row is green on every suite: `exp_smoke` 34 of 34 functions,
-`harness_selfcheck` 2 of 2 (pair and triple), `fp64_smoke` 2 of 2, and `ftz_check` ending in
-`Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound,
-atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok`. The two counts are the ones
-`docs/compiler-parity.md` quotes, identical on all seven architectures because
-they are the same 347,384 golden points and 356,912 bound comparisons. The `container s` column
-is the measured body, compile and the four suites; two passes produced the seven rows, `sm_100`
-and `sm_120` first and the other five after, and the twenty-function rows at `718f5d5` that this
-table replaces are in git history.
+Every row is green on every suite: `exp_smoke` 80 of 80 functions, `harness_selfcheck` 4 of 4
+(pair, triple and typed), `fp64_smoke` 52 of 52, `fp64_selfcheck` 1 of 1, `fp64_complex_smoke`
+20 of 20, and `ftz_check` ending in `Totals: 0 golden + 0 sweep mismatching points, 0 host
+mismatches, 0 points outside the bound, atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok,
+copysign ok, min ok, max ok, typed ok (golden 0, sweep 0), complex ok (golden 1019632 pts/0
+failures, sweep 134217728 inputs/0)`. The parity and bound columns are the `exp_smoke` line,
+identical on all seven architectures because they are the same 997,543 golden points (the 80
+float32 files) and 1,408,668 bound comparisons; the fp64 suites add 1,142,821 golden points,
+31,852,146 parity comparisons and 1,479,362 bound comparisons (52 slots 20,771,706 / 847,562,
+20 analytic 11,080,440 / 631,800). The four alpaka targets pass 4/4 on all seven, 126 and 88
+counters at 8/8 on Host and Cuda, the switch at 912/912 and the CPU parity line PASS; see
+[`alpaka.md`](alpaka.md#seven-architectures). The `container s` column is the measured body, the
+six suites plus the alpaka configure, build and four runs; one pass produced the seven rows.
 
 ### nvcc 12.8 rewrites the sign xor for Blackwell
 

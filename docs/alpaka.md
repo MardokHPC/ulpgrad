@@ -47,6 +47,7 @@ alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
 | Host compiler | GCC 15.2.0, both for the build and as the host compiler nvcc invokes (`/usr/bin/gcc` is `x86_64-linux-gnu-gcc-15`); `--gnu_version=130400` is only the version `cicc` is told to emulate |
 | CUDA | 12.4.131, Ubuntu's `nvidia-cuda-toolkit`, `-arch=sm_75`; Windows floor is still 12.4 |
 | GPU | RTX 2060 SUPER 8 GiB, Windows driver 610.88 passed through to WSL, no Linux driver installed |
+| Seven-architecture run | image `nvidia/cuda:12.8.1-devel-ubuntu24.04`, nvcc 12.8.93, host GCC 13.3.0, cmake 3.28.3 and ninja 1.11.1, one container per GPU, `sm_75` to `sm_120`, 2026-12-30 |
 | CMake | 4.2.3 on the measured run; the example requires 3.28+, the core still 3.18 |
 
 The pin is a commit and not a branch on purpose: `dev_v3.x` moves, and everything below was read and
@@ -67,6 +68,7 @@ measured against this one.
 | CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
 | CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
 | CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
+| Seven-architecture run (seven architectures) | green on 2026-12-30: image `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8.93, host GCC 13.3.0), one CUDA build per architecture, `sm_75` to `sm_120`; four targets, 126 and 88 counters 8/8 on Host and Cuda, switch 912/912, CPU parity PASS; `data/modal-device-check.json` |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
 The adapter is header-only, so `find_package(ulpgrad)` installs it whether or not alpaka is present; a
@@ -162,6 +164,21 @@ older parity snapshot bit for bit across them (recorded in `docs/portability.md`
 covers 39 of alpaka's 41 functors, and the two complex adapters claim the 23 complex functors each
 (float32 and fp64). The `extras` and `switch` targets also run under every enabled executor on the
 CPU and CUDA backends; their checks are computed inside the kernels like the original counters.
+
+### Seven architectures
+
+The four targets also build and run on seven GPU architectures, one container per architecture, each
+with its own CUDA build (`-DCMAKE_CUDA_ARCHITECTURES=<cc>`), the six core device suites in the same
+container.
+
+The run of 2026-12-30 at `327105d` covered `sm_75` to `sm_120` (Tesla T4, NVIDIA A100-SXM4-40GB,
+NVIDIA A10, NVIDIA L4, NVIDIA H200, NVIDIA B200, NVIDIA RTX PRO 6000 Blackwell Server Edition; the
+`sm_90` request was answered with an H200): configure 6.4-11.3 s, build
+56.4-417.8 s, four runs 0.8-4.0 s per arch, container 107.2-674.9 s; four targets 4/4 PASS on all
+seven, 126 and 88 counters at 8/8 and the switch at 912/912 on Host and Cuda, CPU parity PASS. The
+image installs cmake 3.28.3 and ninja 1.11.1 from Ubuntu 24.04 and the container fetches the pinned
+alpaka
+archive with FetchContent. Results in `data/modal-device-check.json` and `data/modal-device-check.md`.
 
 ## What it proves
 
