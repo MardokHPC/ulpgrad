@@ -20,7 +20,7 @@ M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fm
 M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2 (`ceil`,
 `floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
 cover sixty golden files — the forty-seven float32 functions and the complex layer — 672,867 golden
-points, 18,277,025 parity comparisons and 813,643 bound comparisons, all quoted in `README.md`; the
+points, 18,277,025 parity comparisons and 813,643 bound comparisons; the
 `docs/compiler-parity.md` pair run is the one of the 0.9.0 tree. The d2 addition brings a
 fifth suite, `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
 functions in their own translation unit, 20 slots; `fp64_smoke.cu` stays at 52 slots), so
@@ -188,7 +188,7 @@ Every row is green on every suite: `exp_smoke` 34 of 34 functions,
 `harness_selfcheck` 2 of 2 (pair and triple), `fp64_smoke` 2 of 2, and `ftz_check` ending in
 `Totals: 0 golden + 0 sweep mismatching points, 0 host mismatches, 0 points outside the bound,
 atan2 ok, hypot ok, pow ok, fmod ok, remainder ok, fma ok`. The two counts are the ones
-`README.md` and `docs/compiler-parity.md` quote, identical on all seven architectures because
+`docs/compiler-parity.md` quotes, identical on all seven architectures because
 they are the same 347,384 golden points and 356,912 bound comparisons. The `container s` column
 is the measured body, compile and the four suites; two passes produced the seven rows, `sm_100`
 and `sm_120` first and the other five after, and the twenty-function rows at `718f5d5` that this

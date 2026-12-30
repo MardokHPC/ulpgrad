@@ -371,6 +371,14 @@ have 11,863 points each (3,500 uniform, 2,500 wide, 4,138 borders, 500 subnormal
 special pairs), 11,538 measured, 325 NaN inputs checked bit for bit, all eight buckets populated,
 on both compilers and on the device under both `-ftz` flags.
 
+A Windows consumer that includes `<windows.h>` without `NOMINMAX` must call `min` and `max` as
+`(ulpgrad::min)(x, y)` and `(ulpgrad::max)(x, y)` or define `NOMINMAX`, as with `std::min`.
+
+## Softmax
+
+Softmax needs no function: per element it is `exp2((x - max) * log2 e)`, with the max subtraction
+left to the caller.
+
 ## `complex` (operators and functions)
 
 `include/ulpgrad/complex.h` adds a `float32` complex layer: `ulpgrad::complex` is a plain aggregate

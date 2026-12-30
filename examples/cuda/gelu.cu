@@ -3,7 +3,7 @@
 //
 // GELU rather than softmax because softmax needs no function of this library: it
 // is exp2((x - max) * log2 e) with the max subtraction and the one multiply left
-// to the caller (`README.md`, "When to use it"), so the example would teach a
+// to the caller (`docs/functions.md`, "Softmax"), so the example would teach a
 // reduction. `gelu_tanh` is one call per element, and its 4 ULP is the hardest
 // bound in the library to hold: in the negative tail an absolute error of the
 // argument is a relative error of the result.

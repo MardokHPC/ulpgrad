@@ -16,7 +16,7 @@ two files and 54,202.
 
 | host | device | result |
 |---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc, CUDA 12.6, `sm_75` | 0 mismatch on 112,813 points: the run `README.md` cites from the device check, taken before this page |
+| MSVC 35229, `/O2`, x64 | nvcc, CUDA 12.6, `sm_75` | 0 mismatch on 112,813 points: the device-check run on the thirteen-function sample of [`ftz.md`](ftz.md), taken before this page |
 | **GCC 15.2.0, `-O3 -march=native -ffp-contract=off`** | **nvcc 12.4.131, `sm_75`, `-ftz=false -fmad=true`** | **0 mismatch on 112,813 points, below** |
 | GCC 15.2.0, same flags | MSVC 35229 (host against host) | 0 mismatch on 112,813 points |
 
