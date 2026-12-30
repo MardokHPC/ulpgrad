@@ -169,7 +169,7 @@ CPU and CUDA backends; their checks are computed inside the kernels like the ori
 
 The four targets also build and run on seven GPU architectures, one container per architecture, each
 with its own CUDA build (`-DCMAKE_CUDA_ARCHITECTURES=<cc>`), the six core device suites in the same
-container.
+container. The six core suites and these targets run in one container per architecture.
 
 The run of 2026-12-30 at `327105d` covered `sm_75` to `sm_120` (Tesla T4, NVIDIA A100-SXM4-40GB,
 NVIDIA A10, NVIDIA L4, NVIDIA H200, NVIDIA B200, NVIDIA RTX PRO 6000 Blackwell Server Edition; the
@@ -177,8 +177,8 @@ NVIDIA A10, NVIDIA L4, NVIDIA H200, NVIDIA B200, NVIDIA RTX PRO 6000 Blackwell S
 56.4-417.8 s, four runs 0.8-4.0 s per arch, container 107.2-674.9 s; four targets 4/4 PASS on all
 seven, 126 and 88 counters at 8/8 and the switch at 912/912 on Host and Cuda, CPU parity PASS. The
 image installs cmake 3.28.3 and ninja 1.11.1 from Ubuntu 24.04 and the container fetches the pinned
-alpaka
-archive with FetchContent. Results in `data/modal-device-check.json` and `data/modal-device-check.md`.
+alpaka archive with FetchContent. Results in `data/modal-device-check.json` and
+`data/modal-device-check.md`.
 
 ## What it proves
 
