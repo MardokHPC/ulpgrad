@@ -158,9 +158,8 @@ namespace detail {
 }
 
 [[nodiscard]] ULPGRAD_HD inline complex pow(complex z, complex w) noexcept {
-    complex result{0.0f, 0.0f};
-    detail::complex_pow_impl(z.re, z.im, w.re, w.im, &result.re, &result.im);
-    return result;
+    const detail::complex_value value = detail::complex_pow_impl(z.re, z.im, w.re, w.im);
+    return complex{value.re, value.im};
 }
 
 [[nodiscard]] ULPGRAD_HD inline complex sin(complex z) noexcept {

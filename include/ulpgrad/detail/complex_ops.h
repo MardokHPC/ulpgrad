@@ -39,14 +39,16 @@ namespace detail {
     return float_to_bit_pattern(x) & 0x7FFFFFFFu;
 }
 
-// The magnitude as a float; the empty asm keeps nvcc 12.8 for sm_100 and sm_120 from
-// folding the sign-cleared pattern into an f32 compare that -ftz=true flushes.
+// Magnitude as a float; nvcc 12.8 lowers the plain mask to abs.ftz.f32 on sm_100 and sm_120.
 [[nodiscard]] ULPGRAD_HD inline float complex_magnitude_float(float x) noexcept {
-    float magnitude = bit_pattern_to_float(complex_magnitude(x));
 #ifdef __CUDA_ARCH__
-    asm("" : "+f"(magnitude));
+    // ptx: the and.b32 must be an instruction; an empty asm leaves abs.ftz.f32 in place
+    std::uint32_t bits = float_to_bit_pattern(x);
+    asm("and.b32 %0, %0, 0x7fffffff;" : "+r"(bits));
+    return bit_pattern_to_float(bits);
+#else
+    return bit_pattern_to_float(complex_magnitude(x));
 #endif
-    return magnitude;
 }
 
 // First NaN in (a, b, c, d) order, payload kept.

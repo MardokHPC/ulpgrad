@@ -1282,10 +1282,15 @@ constexpr int kComplexPowExponentCap = 100000;
     return complex_pow_normalize(result);
 }
 
+// Two components returned by value: no local out pointers survive the inlining.
+struct complex_value {
+    float re;
+    float im;
+};
+
 // Complex power with the P1-P8 rule order: NaN/zero early rules, integer powers,
 // real-base rules, then the general double-double exponent and phase path.
-ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, float* out_re,
-                                        float* out_im) noexcept {
+ULPGRAD_HD inline complex_value complex_pow_impl(float x, float y, float a, float b) noexcept {
     const std::uint32_t x_bits = float_to_bit_pattern(x);
     const std::uint32_t y_bits = float_to_bit_pattern(y);
     const std::uint32_t a_bits = float_to_bit_pattern(a);
@@ -1297,39 +1302,27 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
     const std::uint32_t sign = 0x80000000u;
     // P1: w = +-0 +- i0 gives 1 + 0i even for a NaN base.
     if (a_mag == 0u && b_mag == 0u) {
-        *out_re = 1.0f;
-        *out_im = complex_signed_zero(0u);
-        return;
+        return complex_value{1.0f, complex_signed_zero(0u)};
     }
     // P2: z = 1 +- i0 gives 1 + 0i even for a NaN or infinite exponent.
     if (x_bits == 0x3F800000u && y_mag == 0u) {
-        *out_re = 1.0f;
-        *out_im = complex_signed_zero(0u);
-        return;
+        return complex_value{1.0f, complex_signed_zero(0u)};
     }
     // P3: any NaN input poisons both components with the first payload.
     float nan_value = 0.0f;
     if (complex_first_nan(x, y, a, b, &nan_value)) {
-        *out_re = nan_value;
-        *out_im = nan_value;
-        return;
+        return complex_value{nan_value, nan_value};
     }
     // P4: a zero base.
     if (x_mag == 0u && y_mag == 0u) {
         if (b_mag == 0u) {
             if ((a_bits & sign) == 0u) {
-                *out_re = complex_signed_zero(0u);
-                *out_im = complex_signed_zero(0u);
-            } else {
-                *out_re = bit_pattern_to_float(0x7F800000u);
-                *out_im = complex_signed_zero(0u);
+                return complex_value{complex_signed_zero(0u), complex_signed_zero(0u)};
             }
-            return;
+            return complex_value{bit_pattern_to_float(0x7F800000u), complex_signed_zero(0u)};
         }
         const float q = bit_pattern_to_float(0x7FC00000u);
-        *out_re = q;
-        *out_im = q;
-        return;
+        return complex_value{q, q};
     }
     // P5: w real finite integer, exponentiation by squaring with block rescaling.
     if (b_mag == 0u && pow_is_integer_bits(a_bits)) {
@@ -1369,18 +1362,15 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
                 base = complex_pow_block_mul(base, base);
             }
         }
-        *out_re = scale_value(accumulator.re, accumulator.exponent);
-        *out_im = scale_value(accumulator.im, accumulator.exponent);
-        return;
+        return complex_value{scale_value(accumulator.re, accumulator.exponent),
+                             scale_value(accumulator.im, accumulator.exponent)};
     }
     // P6: z real, w real finite non-integer.
     if (y_mag == 0u && b_mag == 0u && a_mag < 0x7F800000u) {
         const float magnitude = bit_pattern_to_float(x_mag);
         const float r = ulpgrad::pow(magnitude, a);
         if ((x_bits & sign) == 0u) {
-            *out_re = r;
-            *out_im = complex_signed_zero((y_bits ^ a_bits) & sign);
-            return;
+            return complex_value{r, complex_signed_zero((y_bits ^ a_bits) & sign)};
         }
         float sine = 0.0f;
         float cosine = 0.0f;
@@ -1388,16 +1378,12 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
         if ((y_bits & sign) != 0u) {
             sine = negate(sine);
         }
-        *out_re = complex_guard_zero(r, cosine);
-        *out_im = complex_guard_zero(r, sine);
-        return;
+        return complex_value{complex_guard_zero(r, cosine), complex_guard_zero(r, sine)};
     }
     // P7: z real positive finite or +inf, w real +-inf.
     if (y_mag == 0u && b_mag == 0u && a_mag == 0x7F800000u && (x_bits & sign) == 0u &&
         x_mag != 0u) {
-        *out_re = ulpgrad::pow(x, a);
-        *out_im = complex_signed_zero((y_bits ^ a_bits) & sign);
-        return;
+        return complex_value{ulpgrad::pow(x, a), complex_signed_zero((y_bits ^ a_bits) & sign)};
     }
     // P8: general path.
     const float L = complex_log_abs(x, y);
@@ -1419,9 +1405,7 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
         float sine = 0.0f;
         float cosine = 0.0f;
         ulpgrad::sincos(B, &sine, &cosine);
-        *out_re = complex_guard_zero(e, cosine);
-        *out_im = complex_guard_zero(e, sine);
-        return;
+        return complex_value{complex_guard_zero(e, cosine), complex_guard_zero(e, sine)};
     }
     const double ad = complex_float_to_double(a);
     const double bd = complex_float_to_double(b);
@@ -1450,9 +1434,8 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
             ULPGRAD_FMA64(b2, ULPGRAD_FMA64(b2, 1.0 / 40320.0, -1.0 / 720.0), 1.0 / 24.0);
         const double sine = ULPGRAD_FMA64(B_d, sin_series, 0.0);
         const double cosine = ULPGRAD_FMA64(b2, ULPGRAD_FMA64(b2, cos_series, -0.5), 1.0);
-        *out_re = complex_scaled_product_double(magnitude, cosine);
-        *out_im = complex_scaled_product_double(magnitude, sine);
-        return;
+        return complex_value{complex_scaled_product_double(magnitude, cosine),
+                             complex_scaled_product_double(magnitude, sine)};
     }
     float B_hi = 0.0f;
     float B_lo = 0.0f;
@@ -1465,8 +1448,8 @@ ULPGRAD_HD inline void complex_pow_impl(float x, float y, float a, float b, floa
     ulpgrad::sincos(B_lo, &s2, &c2);
     const float cB = add_ieee(multiply_ieee(c1, c2, 0), negate(multiply_ieee(s1, s2, 0)));
     const float sB = add_ieee(multiply_ieee(s1, c2, 0), multiply_ieee(c1, s2, 0));
-    *out_re = complex_scaled_product(magnitude, cB);
-    *out_im = complex_scaled_product(magnitude, sB);
+    return complex_value{complex_scaled_product(magnitude, cB),
+                         complex_scaled_product(magnitude, sB)};
 }
 
 }  // namespace detail

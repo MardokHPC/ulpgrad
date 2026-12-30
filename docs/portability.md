@@ -215,10 +215,13 @@ Two further 12.8 folds on the same two architectures, both fixed in the complex 
 xor on a binary64 pattern is rewritten into `neg.f64` (a `DADD` with `-0` in SASS), which
 canonicalises a NaN and drops its payload: `complex_negate` in
 `include/ulpgrad/fp64/detail/complex_ops.h` writes `xor.b64` as inline ptx under `__CUDA_ARCH__`,
-the fp64 twin of `detail::negate` above. Under `-ftz=true`, the bit-level zero test on a
-sign-cleared magnitude folds into an f32 compare that flushes a subnormal numerator:
-`complex_magnitude_float` in `include/ulpgrad/detail/complex_ops.h` passes the magnitude through
-an empty asm (`"+f"`) on the device and `complex_sqrt_impl` uses it at its three call sites.
+the fp64 twin of `detail::negate` above. Under `-ftz=true`, a sign clear on a float pattern is
+lowered to `abs.ftz.f32`, which flushes a subnormal magnitude to zero:
+`complex_magnitude_float` in `include/ulpgrad/detail/complex_ops.h` writes `and.b32` as inline
+ptx under `__CUDA_ARCH__`, like `detail::negate` above, and `complex_sqrt_impl` uses it at its
+three call sites. An empty asm (`"+f"`) is no barrier: NVVM emits `abs.ftz.f32` from the bit
+mask and the asm carries no instruction, so the subnormal numerator of `complex_sqrt` reached
+`divide_ieee` as zero.
 
 ## CI and the local script
 
