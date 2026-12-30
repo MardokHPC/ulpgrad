@@ -74,7 +74,14 @@ namespace detail {
 
 // Sign flip on the bit pattern, NaN payload included: operands only.
 [[nodiscard]] ULPGRAD_HD inline double complex_negate(double x) noexcept {
+#ifdef __CUDA_ARCH__
+    // ptx: nvcc turns this xor into neg.f64 for sm_100 and sm_120, and that op canonicalises a NaN
+    std::uint64_t bits = double_to_bit_pattern(x);
+    asm("xor.b64 %0, %0, 0x8000000000000000;" : "+l"(bits));
+    return bit_pattern_to_double(bits);
+#else
     return bit_pattern_to_double(double_to_bit_pattern(x) ^ 0x8000000000000000ull);
+#endif
 }
 
 // Sign flip of a computed result, leaving a NaN sign alone.

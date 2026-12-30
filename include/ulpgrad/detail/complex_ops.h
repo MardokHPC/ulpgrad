@@ -39,6 +39,16 @@ namespace detail {
     return float_to_bit_pattern(x) & 0x7FFFFFFFu;
 }
 
+// The magnitude as a float; the empty asm keeps nvcc 12.8 for sm_100 and sm_120 from
+// folding the sign-cleared pattern into an f32 compare that -ftz=true flushes.
+[[nodiscard]] ULPGRAD_HD inline float complex_magnitude_float(float x) noexcept {
+    float magnitude = bit_pattern_to_float(complex_magnitude(x));
+#ifdef __CUDA_ARCH__
+    asm("" : "+f"(magnitude));
+#endif
+    return magnitude;
+}
+
 // First NaN in (a, b, c, d) order, payload kept.
 [[nodiscard]] ULPGRAD_HD inline bool complex_first_nan(float a, float b, float c, float d,
                                                        float* value) noexcept {
@@ -487,7 +497,7 @@ ULPGRAD_HD inline void complex_sqrt_impl(float x, float y, float* out_re, float*
     const float xs = scale_value(x, -2 * k);
     const float ys = scale_value(y, -2 * k);
     const float u = ulpgrad::hypot(xs, ys);
-    const float ax = bit_pattern_to_float(complex_magnitude(xs));
+    const float ax = complex_magnitude_float(xs);
     const float w = ulpgrad::sqrt(add_ieee(scale_value(u, -1), scale_value(ax, -1)));
     float re = 0.0f;
     float im = 0.0f;
@@ -505,7 +515,7 @@ ULPGRAD_HD inline void complex_sqrt_impl(float x, float y, float* out_re, float*
             *out_re = scaled_w;
             *out_im = divide_ieee(y, scaled_two_w, 0);
         } else {
-            *out_re = divide_ieee(bit_pattern_to_float(y_mag), scaled_two_w, 0);
+            *out_re = divide_ieee(complex_magnitude_float(y), scaled_two_w, 0);
             *out_im = bit_pattern_to_float(float_to_bit_pattern(scaled_w) |
                                            (y_bits & 0x80000000u));
         }
@@ -515,7 +525,7 @@ ULPGRAD_HD inline void complex_sqrt_impl(float x, float y, float* out_re, float*
         re = w;
         im = divide_ieee(ys, two_w, 0);
     } else {
-        re = divide_ieee(bit_pattern_to_float(complex_magnitude(ys)), two_w, 0);
+        re = divide_ieee(complex_magnitude_float(ys), two_w, 0);
         im = bit_pattern_to_float(float_to_bit_pattern(w) |
                                   (float_to_bit_pattern(ys) & 0x80000000u));
     }

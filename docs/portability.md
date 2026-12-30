@@ -175,12 +175,14 @@ thirty-four-function tree.
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
 | sm_75 | Tesla T4 | 7.5 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 67.6 |
-| sm_80 | NVIDIA A100-SXM4-40GB | 8.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 50.3 |
+| sm_80 | NVIDIA A100-SXM4-80GB | 8.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 50.3 |
 | sm_86 | NVIDIA A10 | 8.6 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 34.8 |
 | sm_89 | NVIDIA L4 | 8.9 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 55.0 |
 | sm_90 | NVIDIA H100 80GB HBM3 | 9.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 42.7 |
 | sm_100 | NVIDIA B200 | 10.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 26.9 |
 | sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.10 | 4/4 PASS | 7,899,040 | 356,912 | 21.7 |
+
+The `sm_80` request for `A100-40GB` is answered with an `NVIDIA A100-SXM4-80GB`.
 
 Every row is green on every suite: `exp_smoke` 34 of 34 functions,
 `harness_selfcheck` 2 of 2 (pair and triple), `fp64_smoke` 2 of 2, and `ftz_check` ending in
@@ -208,6 +210,15 @@ into a float negate, and the host path keeps the plain xor. Nothing else moved: 
 `sm_90` answered the same bits before and after, and the seven rows above are measured with
 the patch. A consumer of 12.8 building for `sm_100` or `sm_120` gets the ptx path without
 asking.
+
+Two further 12.8 folds on the same two architectures, both fixed in the complex headers. A sign
+xor on a binary64 pattern is rewritten into `neg.f64` (a `DADD` with `-0` in SASS), which
+canonicalises a NaN and drops its payload: `complex_negate` in
+`include/ulpgrad/fp64/detail/complex_ops.h` writes `xor.b64` as inline ptx under `__CUDA_ARCH__`,
+the fp64 twin of `detail::negate` above. Under `-ftz=true`, the bit-level zero test on a
+sign-cleared magnitude folds into an f32 compare that flushes a subnormal numerator:
+`complex_magnitude_float` in `include/ulpgrad/detail/complex_ops.h` passes the magnitude through
+an empty asm (`"+f"`) on the device and `complex_sqrt_impl` uses it at its three call sites.
 
 ## CI and the local script
 
