@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.1] - 2026-12-30
+
+- `complex_pow_impl` returns its `complex_value` by value instead of writing through two local out
+  pointers: ptxas 12.4/12.8 for `sm_80`, `sm_86` and `sm_89` kept those pointers in uniform
+  registers, and a divergent P8 return subtracted the local base twice and wrote `STL [0]`, an
+  illegal memory access. `apply_complex_binary` goes from 26 `STL [UR]` and a 48-byte frame to 0
+  and 32 bytes. Host bits and bounds unchanged.
+- `complex_magnitude_float` writes `and.b32` as inline ptx under `__CUDA_ARCH__`: nvcc 12.8
+  lowered the plain sign mask to `abs.ftz.f32` on `sm_100` and `sm_120`, flushing the subnormal
+  numerator of `complex_sqrt` and `complex_rsqrt` under `-ftz=true`. The fp64 `complex_negate`
+  writes `xor.b64` as inline ptx: the plain sign xor folded into `neg.f64`, which canonicalises a
+  NaN and drops its payload on the same two architectures. `docs/portability.md` records all
+  three folds. Bounds unchanged.
+- The device run script covers `fp64_complex_smoke` beside `fp64_smoke`, compiles with two
+  nvcc workers and adds `--diagnose <arch>` for a failing `ftz_check` (focused repro,
+  compute-sanitizer, `-Xptxas -O1` A/B). `data/modal-device-check.json` and `.md` record the
+  2026-12-30 run at `45a8108` on seven GPUs: 6/6 suites PASS on `sm_75` through `sm_120` with
+  driver 620.70.10, `ftz_check` complex ok at 1019632 points / 0 failures.
+
 ## [0.12.0] - 2026-12-28
 
 - The opt-in alpaka adapter is complete: no function is added, no bound moves, and the golden
