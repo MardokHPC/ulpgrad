@@ -1,6 +1,6 @@
 # What runs where.
 #
-# Four active jobs:
+# Five active jobs:
 #   host-only      — the gate: configure, build and ctest with GCC on Linux and MSVC on
 #                    Windows. Fast feedback (~1 min) and the one that must stay green. It
 #                    also builds and runs examples/minimal.cpp, the block the README quotes.
@@ -14,7 +14,16 @@
 #                    FTZ/DAZ, reassociation and approximate operations by default, so the
 #                    probe documents that default while the gate configures the suites
 #                    with -fno-fast-math (MXCSR 0x00001f80, FTZ=0, DAZ=0, the same probe
-#                    output as -fp-model=precise).
+#                    output as -fp-model=precise); the SYCL steps carry -fno-fast-math too
+#                    because the fast model applies in device code as well. It also
+#                    configures and builds only the four object files of the alpaka
+#                    example for the oneAPI backend (compile-only, +2.5-4 min): the
+#                    device link runs opencl-aot, which does not finish on a CPU-only
+#                    runner.
+#   hip-compile    — configures and builds all four targets of the alpaka example in the
+#                    rocm/dev-ubuntu-24.04:6.4.2 container for gfx906, warnings fatal.
+#                    There is no AMD GPU: the targets compile and link (under a second
+#                    each here) and are not run.
 #
 # No caching, by choice. Toolkit caches go stale across CUDA versions often enough that a
 # slower honest job is cheaper than a fast lying one. If caching returns, it comes back with
@@ -25,8 +34,8 @@
 # the headers compile for sm_75, not that a binary ran. The run is local
 # (tests/device/run.bat), and the seven other architectures were run on real GPUs;
 # docs/portability.md is the record of both. oneapi compiles the SYCL kernel and runs it
-# on the CPU runtime when the image ships one. A HIP job appears only when someone has
-# the compiler and the device that say what it measures.
+# on the CPU runtime when the image ships one; hip-compile only compiles the example for
+# HIP. No job here measures a bound on an AMD or Intel GPU.
 
 name: CI
 
@@ -206,19 +215,76 @@ jobs:
       - name: Compile the SYCL kernel (no GPU on the runner)
         run: |
           mkdir -p build
-          icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+          icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include \
             -c tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke.o
+          icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include \
+            -c tests/oneapi/sycl_broad.cpp -o build/sycl_broad.o
 
       - name: Run the SYCL kernel on the CPU runtime when the image has one
         run: |
           if sycl-ls 2>/dev/null | grep -q "opencl:cpu"; then
-            icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include \
+            icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include \
               tests/oneapi/sycl_smoke.cpp -o build/sycl_smoke
             ./build/sycl_smoke
           else
             echo "no SYCL CPU device in this container: compile-only"
           fi
 
+      - name: Compile the alpaka example for oneAPI (objects only, +2.5-4 min)
+        # icpx's device link runs opencl-aot and does not finish on the CPU-only runner;
+        # the four objects compile in ~146 s with -j4 and are the check that the headers
+        # build for SYCL. Same fatal warnings and -fno-fast-math as the steps above.
+        run: |
+          cmake -S examples/alpaka -B build-oneapi-example -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=icpx \
+            -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Werror -fno-fast-math" \
+            -DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON
+          cmake --build build-oneapi-example --target \
+            CMakeFiles/ulpgrad_alpaka_example.dir/src/main.cpp.o \
+            CMakeFiles/ulpgrad_alpaka_all_functions.dir/src/all_functions.cpp.o \
+            CMakeFiles/ulpgrad_alpaka_extras.dir/src/extras.cpp.o \
+            CMakeFiles/ulpgrad_alpaka_switch.dir/src/switch.cpp.o
+
       - name: Run ctest (icpx with -fno-fast-math)
         run: ctest --test-dir build --output-on-failure
+
+  hip-compile:
+    # No AMD GPU on the runner: the job compiles and links the four example targets for
+    # gfx906 and does not run them. The image ships no CMake/Ninja; installing them takes
+    # ~40 s. alpaka arrives through FetchContent at the pin.
+    name: hip-compile (ubuntu-latest, ROCm 6.4.2, gfx906)
+    runs-on: ubuntu-latest
+    container:
+      image: rocm/dev-ubuntu-24.04:6.4.2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install CMake and Ninja
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Check toolchain (hipcc, CMake, Ninja)
+        run: |
+          hipcc --version || true
+          cmake --version
+          ninja --version
+
+      - name: Configure (HIP backend, gfx906, warnings fatal)
+        run: >
+          cmake -S examples/alpaka -B build-hip -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON
+          -DCMAKE_PREFIX_PATH=/opt/rocm
+          -DCMAKE_HIP_ARCHITECTURES=gfx906
+          -DGPU_TARGETS=gfx906
+          -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Werror"
+          -DCMAKE_HIP_FLAGS="-Wall -Wextra -Wpedantic -Werror"
+
+      - name: Build (compile and link, do not run)
+        run: cmake --build build-hip
 

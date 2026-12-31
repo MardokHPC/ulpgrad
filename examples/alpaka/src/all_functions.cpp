@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+#undef printf  // alpaka's SYCL header defines printf as a device macro; host output uses std::printf
+
 namespace {
 
 // Twenty-one functions, but sincos carries two outputs, so twenty-two numbers per
@@ -46,7 +48,7 @@ auto bits_of(float v) -> std::uint32_t
 
 // Every function the library ships, on one (x, y) pair. Hand-written so a new
 // public function shows up as a missing row instead of silently not existing.
-void compute_all(float x, float y, float* out)
+ALPAKA_FN_ACC void compute_all(float x, float y, float* out)
 {
     out[0] = ulpgrad::exp(x);
     out[1] = ulpgrad::expm1(x);

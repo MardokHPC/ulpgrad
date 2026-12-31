@@ -47,6 +47,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline double complex_square_root_double(double x) noexcept {
 #ifdef __CUDA_ARCH__
     return ::sqrt(x);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_sqrt(x);
 #else
     return std::sqrt(x);
 #endif

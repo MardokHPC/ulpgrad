@@ -48,7 +48,9 @@ alpaka, and the core stays C++17 with `cmake_minimum_required(VERSION 3.18)`.
 | CUDA | 12.4.131, Ubuntu's `nvidia-cuda-toolkit`, `-arch=sm_75`; Windows floor is still 12.4 |
 | GPU | RTX 2060 SUPER 8 GiB, Windows driver 610.88 passed through to WSL, no Linux driver installed |
 | Seven-architecture run | image `nvidia/cuda:12.8.1-devel-ubuntu24.04`, nvcc 12.8.93, host GCC 13.3.0, cmake 3.28.3 and ninja 1.11.1, one container per GPU, `sm_75` to `sm_120`, 2026-12-30 |
-| CMake | 4.2.3 on the measured run; the example requires 3.28+, the core still 3.18 |
+| oneAPI compile-only | container `intel/oneapi:2026.0.0-devel-ubuntu24.04`, icpx 2026.0.0, 2026-12-31 |
+| HIP compile-only | container `rocm/dev-ubuntu-24.04:6.4.2`, `hipcc` 6.4.43484 (AMD clang 19), cmake 3.28.3, ninja 1.11.1, `gfx906`, 2026-12-31 |
+| CMake | 4.2.3 on the measured run; the example requires 3.28+, the core still 3.18; the two containers used cmake 3.28.3 |
 
 The pin is a commit and not a branch on purpose: `dev_v3.x` moves, and everything below was read and
 measured against this one.
@@ -64,11 +66,13 @@ measured against this one.
 | `include/ulpgrad/alpaka/math_impl_simd.h` | compiles and dispatches the 29 unary SIMD functors lane by lane to `ulpgrad::*` for `alpaka::Simd<float, W, S>`, on the host and in device code |
 | `include/ulpgrad/alpaka/math_impl_fp64_simd.h` | compiles and dispatches the 29 unary SIMD functors lane by lane to `ulpgrad::fp64::*` for `alpaka::Simd<double, W, S>`, on the host and in device code |
 | `include/ulpgrad/alpaka/use.h` | opt-in translation-unit switch: normal `alpaka::math::*` calls on float, double, our complex types and Simd types dispatch to `MathImpl` when included in every translation unit of the program before any alpaka header |
-| `examples/alpaka/` | compiles and runs four targets, CPU backend and CUDA backend, on WSL2 |
+| `examples/alpaka/` | compiles and runs four targets, CPU backend and CUDA backend, on WSL2; compiles for oneAPI (objects) and HIP (four targets linked), not run |
 | CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
 | CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
 | CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
 | Seven-architecture run (seven architectures) | green on 2026-12-30: image `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8.93, host GCC 13.3.0), one CUDA build per architecture, `sm_75` to `sm_120`; four targets, 126 and 88 counters 8/8 on Host and Cuda, switch 912/912, CPU parity PASS; `data/modal-device-check.json` |
+| oneAPI backend (compile-only) | four targets' objects compile with icpx 2026.0.0, `-fno-fast-math`, `-Werror`: 0 warnings, 146 s with `-j4`; the link (`opencl-aot --device=cpu`) did not finish in 420 s; not run, no Intel GPU |
+| HIP backend (compile-only) | four targets compile and link (4/4, under 1 s each) with ROCm 6.4.2, `gfx906`, `-Werror`: 0 warnings; not run, no AMD GPU |
 | Windows | does not build, and the reason is in alpaka: see [Windows](#windows) |
 
 The adapter is header-only, so `find_package(ulpgrad)` installs it whether or not alpaka is present; a
@@ -153,6 +157,8 @@ Flags the example sets on its own, with the reason:
 | `alpaka_DEP_CUDA=ON\|OFF` | the only switch that decides whether the CUDA backend is compiled in |
 | `ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=OFF` | sets `alpaka_DEP_OMP`; the default keeps the CPU side at `exec::cpuSerial`, because with an MSVC host compiler alpaka passes `-Xcompiler -fopenmp` to nvcc and `cl.exe` rejects it |
 | `ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=OFF` | sets `alpaka_DEP_TBB`; not needed for the default run, and off is alpaka's default anyway |
+| `ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=OFF` | sets `alpaka_DEP_ONEAPI`; needs the SYCL compiler (`-DCMAKE_CXX_COMPILER=icpx`, `IntelLLVM` checked at configure) and turns the CUDA backend off, because alpaka links one GPU API per target; measured with `-fno-fast-math` and compile-only (the link runs `opencl-aot`) |
+| `ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=OFF` | sets `alpaka_DEP_HIP`; finds `hipcc` or a HIP-capable `clang++` (`-DCMAKE_PREFIX_PATH=/opt/rocm`, `-DCMAKE_HIP_ARCHITECTURES=gfx906`) and turns the CUDA backend off; the two GPU options cannot both be `ON` |
 | `CMAKE_CUDA_ARCHITECTURES=native` | the default in `run.bat`; one machine, one GPU. On Linux pass `75` explicitly |
 | `EXCLUDE_FROM_ALL` on the alpaka FetchContent | keeps alpaka's headers out of this project's install tree; it needs CMake 3.28 and the example refuses to configure below that |
 
@@ -179,6 +185,54 @@ seven, 126 and 88 counters at 8/8 and the switch at 912/912 on Host and Cuda, CP
 image installs cmake 3.28.3 and ninja 1.11.1 from Ubuntu 24.04 and the container fetches the pinned
 alpaka archive with FetchContent. Results in `data/modal-device-check.json` and
 `data/modal-device-check.md`.
+
+### oneAPI and HIP (compile-only)
+
+Both options are off by default, turn the CUDA backend off when enabled and cannot both be `ON`.
+No AMD or Intel GPU was available: the targets were compiled, not run, and no bound is claimed on
+those devices.
+
+```bash
+# oneAPI backend, objects only (icpx 2026.0.0 container; the device link runs opencl-aot)
+cmake -S examples/alpaka -B build-oneapi-example -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_CXX_COMPILER=icpx \
+      -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Werror -fno-fast-math" \
+      -DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON
+cmake --build build-oneapi-example --target \
+  CMakeFiles/ulpgrad_alpaka_example.dir/src/main.cpp.o \
+  CMakeFiles/ulpgrad_alpaka_all_functions.dir/src/all_functions.cpp.o \
+  CMakeFiles/ulpgrad_alpaka_extras.dir/src/extras.cpp.o \
+  CMakeFiles/ulpgrad_alpaka_switch.dir/src/switch.cpp.o
+
+# HIP backend, compile and link (rocm/dev-ubuntu-24.04:6.4.2 container)
+cmake -S examples/alpaka -B build-hip -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON \
+      -DCMAKE_PREFIX_PATH=/opt/rocm \
+      -DCMAKE_HIP_ARCHITECTURES=gfx906 \
+      -DGPU_TARGETS=gfx906 \
+      -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Werror" \
+      -DCMAKE_HIP_FLAGS="-Wall -Wextra -Wpedantic -Werror"
+cmake --build build-hip
+```
+
+| step | oneAPI (icpx 2026.0.0) | HIP (ROCm 6.4.2, `gfx906`) |
+|---|---|---|
+| toolchain install | in the image (cmake, ninja, python3 apt) | cmake 3.28.3 + ninja 1.11.1, 42 s |
+| configure | 4.0 s | 8 s |
+| objects, sequential | 47.7 / 43.2 / 47.3 / 21.2 s = 159 s | 49 / 22 / 37 / 46 s = 154 s (107 s with `-Werror`) |
+| objects, `-j4` | 146 s | not measured |
+| link | not finished in 420 s (`opencl-aot --device=cpu`) | 4/4 rc 0, under 1 s each |
+| warnings with `-Werror` | 0 | 0 |
+| run | not run | not run |
+| CPU default unaffected | OMP OFF 5.0 / 25.4 s, OMP ON 4.2 / 20.4, TBB ON 3.8 / 25.4; 126 / 88 counters 8/8, switch 912/912, `all_functions` PASS | default CPU/CUDA configuration unchanged |
+
+icpx's device pass has two limits, recorded in
+[`portability.md`](portability.md#hip-and-sycl-compile-only): a call to any function named `sqrt`
+(or `/`) is rewritten to `llvm.fpbuiltin.sqrt.f32` (`fdiv.f32`), and the default fast model
+(FTZ/DAZ, reassociation) applies in device code, which is why the example and the CI SYCL steps
+use `-fno-fast-math`.
 
 ## What it proves
 
@@ -887,10 +941,13 @@ switch wiring on the device, 8 points
 - **No binary SIMD functors.** At the pin `alpaka/simd/math.hpp` defines only the 29 unary
   functors; the SIMD adapter claims those and no binary operation. The SIMD specializations are
   lane-by-lane scalar calls, not a new vectorized kernel and not a speed claim.
-- **No HIP, no SYCL.** `MathImpl` is one type; the switch names `api::Host`, `api::Cuda`,
-  `api::Hip` and `api::OneApi` and compiles in the host-only and CUDA builds, but neither the HIP
-  nor the SYCL toolchain is installed on the machine this was written on, so neither backend was
-  compiled or run.
+- **HIP and SYCL are compile-only.** `MathImpl` is one type; the switch names `api::Host`,
+  `api::Cuda`, `api::Hip` and `api::OneApi`. With `-DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON` the
+  four targets compile and link for `gfx906` (ROCm 6.4.2, 4/4); with
+  `-DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON` the four objects compile with icpx 2026.0.0 and
+  the device link does not finish on the CPU-only container. Neither backend ran on a device:
+  there is no AMD or Intel GPU here, so no counter and no bound is claimed on them; the icpx
+  device-pass limits are in [`portability.md`](portability.md#hip-and-sycl-compile-only).
 - **Not a speed claim.** No benchmark was run, and none of this makes `exp` faster than libdevice.
 - **Not that the example's counters exercise subnormals.** The default build uses nvcc's default
   flags, so `-ftz=false`. A build with `-DCMAKE_CUDA_FLAGS=-ftz=true` in `build-cuda-ftz` prints
@@ -1197,6 +1254,8 @@ download), on WSL2:
 | First build, host only | 9.0 s on the four-kernel tree (four build steps, two translation units); the current tree adds the extras and switch targets (two more translation units). Measured run of the current tree: configure 3.0 s, eight build steps. A warm rebuild after touching `src/main.cpp`: 8.4 s |
 | First configure, CUDA | 7.6 s on the four-kernel tree, most of it CMake's CUDA compiler detection; current tree measured configure 8.3 s. Warm: 1.9 s |
 | First build, CUDA | 186.3 s on the four-kernel tree (`main.cpp` alone occupies the 186.0 s; `all_functions.cpp` 13.8 s in parallel, link 0.3 s; the current tree adds `extras.cpp` and `switch.cpp`). Warm rebuild: 185.3 s |
+| First configure and build, oneAPI (objects only) | 4.0 s configure, four objects 47.7 / 43.2 / 47.3 / 21.2 s (159 s sequential, 146 s `-j4`); the link did not finish in 420 s |
+| First configure and build, HIP | 8 s configure, four objects 49 / 22 / 37 / 46 s (154 s sequential, 107 s with `-Werror`), link 4/4 under 1 s each |
 | Boost | not needed. It is only a fallback for `std::atomic_ref`, which both MSVC 19.44 and GCC 15 have |
 | oneTBB | not needed, `alpaka_DEP_TBB=OFF` by default |
 | hwloc | optional via pkg-config; absent on both machines, so `deviceKind::numaCpu` is simply unavailable |

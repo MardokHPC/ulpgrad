@@ -55,6 +55,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#undef printf  // alpaka's SYCL header defines printf as a device macro; host output uses std::printf
+
 namespace probe {
 
 struct TaggedFloat

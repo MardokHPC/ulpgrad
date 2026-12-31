@@ -25,6 +25,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#undef printf  // alpaka's SYCL header defines printf as a device macro; host output uses std::printf
+
 namespace {
 
 constexpr std::uint32_t kCount = 8;

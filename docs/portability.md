@@ -353,6 +353,60 @@ Two binaries ran:
 claim: the parallel executors do not change a single bit, NaN payloads and subnormals
 included, and the numbers are the same ones the scalar loop produces.
 
+## HIP and SYCL (compile-only)
+
+The core headers build in the device pass of three toolchains: nvcc, HIP clang and icpx
+(SYCL). The 2026-12-31 tree was compiled in the oneAPI 2026.0.0 container and the ROCm
+6.4.2 container under WSL2 Docker, with no AMD or Intel GPU: the binaries were compiled,
+not run, and no bound is claimed for those device targets. What was checked is that the
+device pass reaches no `std::` call, uses only builtins the compiler defines, and that the
+existing backends are unchanged (WSL2 GCC ctest 47/47 in 29.1 s, Windows MSVC local CI
+47/47 in 9.3 s; `tools/check_release.py` exit 0, `tools/gen_table.py --self-test` ok).
+
+### Device guards
+
+| piece | nvcc | HIP | SYCL |
+|---|---|---|---|
+| device pass macro | `__CUDA_ARCH__` | `__HIP_DEVICE_COMPILE__` | `__SYCL_DEVICE_ONLY__` |
+| `ULPGRAD_HD` | `__host__ __device__` under `__CUDACC__` | `__attribute__((host)) __attribute__((device))` under `__HIP__`, `__HIPCC__` or `__HIP_DEVICE_COMPILE__` | empty |
+| `ULPGRAD_FMA` / `ULPGRAD_FMA64` | `__fmaf_rn` / `__fma_rn` | `__builtin_fmaf` / `__builtin_fma` in the device pass | `__builtin_fmaf` / `__builtin_fma` in the device pass |
+| bit cast, 32 and 64 bits | `__uint_as_float`, `__float_as_uint`, `__longlong_as_double`, `__double_as_longlong` | `__builtin_bit_cast` | `__builtin_bit_cast` |
+| rounding and roots | `rintf`, `rint`, `sqrtf`, `__dsqrt_rn`, `::sqrt` | `__builtin_rintf`, `__builtin_rint`, `__builtin_sqrtf`, `__builtin_sqrt` | `__builtin_rintf`, `__builtin_rint`, `__builtin_sqrtf`, `__builtin_sqrt` |
+| compile flags measured | `-arch=sm_75 -std=c++17 -O2` | `hipcc --offload-arch=gfx906`; example `-DCMAKE_PREFIX_PATH=/opt/rocm -DCMAKE_HIP_ARCHITECTURES=gfx906 -DGPU_TARGETS=gfx906` | `icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I include` (CI adds `-fno-fast-math`) |
+
+On the host every macro falls back to `std::` and `std::memcpy` as before; the device guards
+live in `include/ulpgrad/config.h`, `detail/bits.h`, `detail/complex_math.h`, `pow.h`,
+`fp64/detail/fp64_bits.h` and `fp64/roots.h`.
+
+### What was measured
+
+| check | result |
+|---|---|
+| SYCL core probe (`sycl_smoke`, 5 points x 215 checks) on `opencl:cpu`, oneAPI 2026.0.0 | 0 mismatches; compile 9.9 s + run 51.1 s (compile-only 9.5 s) |
+| SYCL core probe with `-fno-fast-math` | 0 mismatches; compile 9.5 s + run 58.5 s |
+| `sycl_broad.cpp` compile | 7.0 s |
+| device pass and `std::` | 0 tokens in the device preprocess of the headers, 0 `_ZSt` in the device bitcode |
+| CUDA after the guards (RTX 2060 SUPER, `sm_75`, nvcc 12.6) | `exp_smoke` 43,886,841 parity comparisons 0 mismatch (80/80), `fp64_smoke` 20,771,706 0 mismatch (52/52), `fp64_complex_smoke` 11,080,440 0 mismatch (20/20); host preprocess and canonical PTX of the three suites identical to `4bc8ee4` |
+| SYCL example (`-DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON`, default OFF) | configure 4.0 s; four objects 47.7 / 43.2 / 47.3 / 21.2 s (159 s sequential, 146 s `-j4`), 0 warnings with `-Werror`; the link runs `opencl-aot --device=cpu` and did not finish in 420 s, so compile-only |
+| CPU default after the option | OMP OFF 5.0 s configure / 25.4 s build, OMP ON 4.2 / 20.4, TBB ON 3.8 / 25.4; binaries 126 counters 8/8, extras 88 8/8, switch 912/912, `all_functions` PASS |
+| HIP core probe (`hipcc` 6.4.43484, AMD clang 19, `--offload-arch=gfx906`) | host+device 33 s, device-only 34 s, 0 errors, 0 warnings |
+| HIP example (`-DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON`, default OFF) | cmake 3.28.3 and ninja 1.11.1 installed in 42 s, configure 8 s, four objects 49 / 22 / 37 / 46 s (154 s sequential, 107 s with `-Werror`), 0 warnings, link 4/4 rc 0 under 1 s; not run (no AMD GPU). The single CMake `GPU_TARGETS` warning disappears with `-DGPU_TARGETS=gfx906` |
+| default CPU/CUDA configurations of the example | unchanged |
+
+### What is not verified, and the icpx limits
+
+- **No AMD GPU and no Intel GPU.** gfx906 and the SYCL CPU runtime compiled the headers and
+  the example; no device binary ran on AMD or Intel hardware, and no ULP bound is declared
+  on those devices. The HIP example links (4/4) and the SYCL example stops after the four
+  objects because the device link does not finish on the CPU-only container.
+- **icpx rewrites any call to a function named `sqrt`** into `llvm.fpbuiltin.sqrt.f32`, even
+  `ulpgrad::sqrt`: in the device pass `sqrt(-x)` returns `-NaN` instead of the canonical
+  `+NaN`, and the declared max error on that path is 3 ULP. The same rewrite sends `/` to
+  `llvm.fpbuiltin.fdiv.f32` (declared max error 2.5).
+- **icpx's default fast model applies in device code too.** MXCSR FTZ/DAZ, reassociation
+  and approximate operations are on by default in the SYCL device pass as on the host, so
+  the SYCL steps in CI run with `-fno-fast-math` like the host suites.
+
 ## What is not verifiable on this machine
 
 - **No Ampere, Ada or Hopper device here.** `sm_80`–`sm_90` are compile-only on this
@@ -364,8 +418,11 @@ included, and the numbers are the same ones the scalar loop produces.
   object-code-only, and no clang-built binary was executed.
 - **icpx is container-only here.** The oneAPI runs happen inside the
   `intel/oneapi:2026.0.0-devel-ubuntu24.04` container through WSL2's Docker, not from a
-  host installation. The job covers host code and a CPU SYCL smoke run; no Intel GPU
-  device was exercised.
+  host installation. The job covers host code, a CPU SYCL smoke run and a compile-only
+  build of the alpaka example objects; no Intel GPU device was exercised.
+- **No AMD GPU here.** The HIP runs happen inside the `rocm/dev-ubuntu-24.04:6.4.2`
+  container through WSL2's Docker. The core probe and the four example targets compile and
+  link for `gfx906`; nothing was executed on an AMD device and no bound is claimed there.
 - **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
   lines are exercised here with 12.6 at the same `sm_75`.
 - **MSVC 14.51 (VS 18) is not tested.** `find_toolchain.bat` pins VS 2022 by path; the
@@ -392,3 +449,11 @@ page at `ab8b227`; no other file.
 The oneAPI addition brought `tests/oneapi/denormal_probe.cpp`, `tests/oneapi/sycl_smoke.cpp`, the
 `oneapi` job in `.github/workflows/ci.yml`, `IntelLLVM` in the `CMakeLists.txt` warning list, and
 the icpx section in `docs/ftz.md`; nothing under `include/`.
+The HIP/SYCL addition (2026-12-31) brought device guards in six core headers (`config.h`,
+`detail/bits.h`, `detail/complex_math.h`, `pow.h`, `fp64/detail/fp64_bits.h`, `fp64/roots.h`),
+the extended `tests/oneapi/sycl_smoke.cpp` and the new `tests/oneapi/sycl_broad.cpp`,
+`ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI` and `ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP` in
+`examples/alpaka/CMakeLists.txt` with `#undef printf` in the four example sources, the SYCL
+`-fno-fast-math` flags, the compile-only oneAPI example step and the `hip-compile` job in
+`.github/workflows/ci.yml`, this section, `docs/alpaka.md`, `README.md`,
+`examples/alpaka/README.md` and `CHANGELOG.md`. No bound, golden file or table changed.

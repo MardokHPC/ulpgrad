@@ -21,6 +21,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline double bit_pattern_to_double(std::uint64_t bits) noexcept {
 #ifdef __CUDA_ARCH__
     return __longlong_as_double(static_cast<long long>(bits));
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_bit_cast(double, bits);
 #else
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof value);
@@ -32,6 +34,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline std::uint64_t double_to_bit_pattern(double value) noexcept {
 #ifdef __CUDA_ARCH__
     return static_cast<std::uint64_t>(__double_as_longlong(value));
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_bit_cast(std::uint64_t, value);
 #else
     std::uint64_t bits = 0u;
     std::memcpy(&bits, &value, sizeof bits);
@@ -43,6 +47,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline double round_to_nearest_even(double x) noexcept {
 #ifdef __CUDA_ARCH__
     return rint(x);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_rint(x);
 #else
     return std::rint(x);
 #endif

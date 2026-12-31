@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+- HIP and SYCL device guards in the core headers: `config.h` adds the HIP `__attribute__((host))
+  __attribute__((device))` spelling of `ULPGRAD_HD` and `__builtin_fmaf` / `__builtin_fma` for
+  `ULPGRAD_FMA` / `ULPGRAD_FMA64` under `__HIP_DEVICE_COMPILE__` or `__SYCL_DEVICE_ONLY__`;
+  `detail/bits.h`, `detail/complex_math.h`, `pow.h`, `fp64/detail/fp64_bits.h` and
+  `fp64/roots.h` use `__builtin_bit_cast`, `__builtin_rintf`, `__builtin_rint`,
+  `__builtin_sqrtf` and `__builtin_sqrt` in the HIP and SYCL device passes. No bound, golden
+  file or table changes; CUDA device output (host preprocess and canonical PTX of the three
+  suites) is identical to `4bc8ee4`, and WSL2 GCC ctest 47/47, MSVC local CI 47/47.
+- `tests/oneapi/sycl_smoke.cpp` grows to 5 points x 215 checks (0 mismatches on `opencl:cpu`,
+  with and without `-fno-fast-math`) and `tests/oneapi/sycl_broad.cpp` is new (compiles in 7.0 s
+  with icpx); the device preprocess of the headers reaches no `std::` token and the device
+  bitcode no `_ZSt`.
+- The alpaka example gains `ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI` and
+  `ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP` (both default `OFF`, each turns CUDA off, not both on) plus
+  `#undef printf` in the four sources for alpaka's SYCL device macro. oneAPI compiles the four
+  objects in 146 s with `-j4` and `-Werror` (link via `opencl-aot` did not finish in 420 s:
+  compile-only); HIP compiles and links 4/4 (ROCm 6.4.2, `gfx906`, 0 warnings). Neither ran on
+  a GPU: no AMD or Intel device, no bound claimed there.
+- CI: the `oneapi` job runs the SYCL steps with `-fno-fast-math` (the fast model applies in
+  device code) and adds a compile-only step for the alpaka example objects; a new `hip-compile`
+  job builds all four example targets in `rocm/dev-ubuntu-24.04:6.4.2` for `gfx906`. Docs:
+  `docs/portability.md` gains the HIP/SYCL compile-only section (device-guard table, measured
+  numbers, the icpx `sqrt`/`fdiv` fpbuiltin and fast-model limits); `docs/alpaka.md`,
+  `README.md` and `examples/alpaka/README.md` updated.
+
 ## [0.12.1] - 2026-12-30
 
 - `complex_pow_impl` returns its `complex_value` by value instead of writing through two local out

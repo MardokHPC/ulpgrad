@@ -55,6 +55,17 @@ run.bat cuda    rem the same binaries compiled with the CUDA backend, then run o
 Both scripts build into `build-cpu` and `build-cuda` and install nothing. alpaka is fetched at the
 commit pinned in `CMakeLists.txt`; the first configure downloads a 2.4 MB archive.
 
+Two more options are off by default, turn the CUDA backend off when enabled and cannot both be
+`ON`: `-DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON` needs `-DCMAKE_CXX_COMPILER=icpx` (oneAPI 2026.0.0,
+measured compile-only: the four objects compile in 146 s with `-j4`, `-fno-fast-math` and
+`-Werror`, and the device link through `opencl-aot` did not finish in 420 s) and
+`-DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON` needs ROCm (`-DCMAKE_PREFIX_PATH=/opt/rocm
+-DCMAKE_HIP_ARCHITECTURES=gfx906 -DGPU_TARGETS=gfx906`; ROCm 6.4.2, four targets compile and link
+in 154 s sequential, 107 s with `-Werror`). Neither ran on a device: no AMD or Intel GPU here, no
+bound claimed on them. The icpx limits and the numbers are in
+[`docs/portability.md`](../../docs/portability.md#hip-and-sycl-compile-only) and
+[`docs/alpaka.md`](../../docs/alpaka.md#oneapi-and-hip-compile-only).
+
 On Windows both fail inside alpaka, which has no Windows support at that commit. The configuration was
 measured on WSL2 Ubuntu, where it builds and runs; the commands, the versions and the output are in
 [`docs/alpaka.md`](../../docs/alpaka.md), together with the mechanism, what the example proves and what

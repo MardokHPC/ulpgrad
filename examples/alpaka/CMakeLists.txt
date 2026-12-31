@@ -44,10 +44,46 @@ set(alpaka_CLANG_TIDY OFF CACHE BOOL "" FORCE)
 # hands -fopenmp to nvcc and cl.exe rejects it, so Windows stays CpuSerial-only.
 option(ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP "Build alpaka's cpuOmpBlocks executor" OFF)
 option(ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB "Build alpaka's cpuTbbBlocks executor" OFF)
+option(ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI "Build the example on the oneAPI SYCL backend (needs icpx)" OFF)
+option(ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP "Build the example on the HIP backend (needs ROCm)" OFF)
 set(alpaka_DEP_OMP ${ULPGRAD_ALPAKA_EXAMPLE_WITH_OMP} CACHE BOOL "" FORCE)
 set(alpaka_DEP_TBB ${ULPGRAD_ALPAKA_EXAMPLE_WITH_TBB} CACHE BOOL "" FORCE)
-set(alpaka_DEP_HIP OFF CACHE BOOL "" FORCE)
-set(alpaka_DEP_ONEAPI OFF CACHE BOOL "" FORCE)
+set(alpaka_DEP_HIP ${ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP} CACHE BOOL "" FORCE)
+set(alpaka_DEP_ONEAPI ${ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI} CACHE BOOL "" FORCE)
+if(ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+        message(FATAL_ERROR "ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI needs the SYCL compiler: "
+            "configure with -DCMAKE_CXX_COMPILER=icpx")
+    endif()
+    # alpaka links one GPU API into alpaka::alpaka, so the SYCL backend turns CUDA off.
+    if(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA)
+        message(STATUS "ulpgrad alpaka example: oneAPI backend selected, CUDA backend off")
+        set(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA OFF)
+    endif()
+endif()
+if(ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP)
+    if(ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI)
+        message(FATAL_ERROR "ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP and ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI "
+            "cannot both be ON: alpaka links one GPU API per target")
+    endif()
+    if(NOT CMAKE_HIP_COMPILER)
+        find_program(_ulpgrad_hip_hipcc hipcc HINTS ENV ROCM_PATH ENV HIP_PATH PATHS /opt/rocm/bin PATH_SUFFIXES bin)
+        find_program(_ulpgrad_hip_clang NAMES amdclang++ clang++
+            HINTS ENV ROCM_PATH ENV HIP_PATH ENV HIP_CLANG_PATH
+            PATHS /opt/rocm/llvm/bin PATH_SUFFIXES bin)
+        if(NOT _ulpgrad_hip_hipcc AND NOT _ulpgrad_hip_clang)
+            message(FATAL_ERROR "ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP needs the HIP compiler: "
+                "neither hipcc nor a HIP-capable clang++ was found; configure with "
+                "-DCMAKE_HIP_COMPILER=/opt/rocm/llvm/bin/clang++ (or another HIP clang++), "
+                "and add -DCMAKE_PREFIX_PATH=/opt/rocm when ROCm is not in a default prefix")
+        endif()
+    endif()
+    # alpaka links one GPU API into alpaka::alpaka, so the HIP backend turns CUDA off.
+    if(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA)
+        message(STATUS "ulpgrad alpaka example: HIP backend selected, CUDA backend off")
+        set(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA OFF)
+    endif()
+endif()
 if(ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA)
     set(alpaka_DEP_CUDA ON CACHE BOOL "" FORCE)
 else()
@@ -105,3 +141,5 @@ alpaka_finalize(ulpgrad_alpaka_switch)
 
 message(STATUS "ulpgrad alpaka example: alpaka ${_alpaka_sha}")
 message(STATUS "ulpgrad alpaka example: CUDA backend ${ULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA}")
+message(STATUS "ulpgrad alpaka example: oneAPI backend ${ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI}")
+message(STATUS "ulpgrad alpaka example: HIP backend ${ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP}")

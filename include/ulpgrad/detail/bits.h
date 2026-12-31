@@ -13,6 +13,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline float bit_pattern_to_float(std::uint32_t bits) noexcept {
 #ifdef __CUDA_ARCH__
     return __uint_as_float(bits);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_bit_cast(float, bits);
 #else
     float value = 0.0f;
     std::memcpy(&value, &bits, sizeof value);
@@ -24,6 +26,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline std::uint32_t float_to_bit_pattern(float value) noexcept {
 #ifdef __CUDA_ARCH__
     return __float_as_uint(value);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_bit_cast(std::uint32_t, value);
 #else
     std::uint32_t bits = 0u;
     std::memcpy(&bits, &value, sizeof bits);
@@ -35,6 +39,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline float round_to_nearest_even(float x) noexcept {
 #ifdef __CUDA_ARCH__
     return rintf(x);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_rintf(x);
 #else
     return std::rint(x);
 #endif
@@ -46,6 +52,8 @@ namespace detail {
 [[nodiscard]] ULPGRAD_HD inline float square_root(float x) noexcept {
 #ifdef __CUDA_ARCH__
     return sqrtf(x);
+#elif defined(__HIP_DEVICE_COMPILE__) || defined(__SYCL_DEVICE_ONLY__)
+    return __builtin_sqrtf(x);
 #else
     return std::sqrt(x);
 #endif

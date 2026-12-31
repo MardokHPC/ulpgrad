@@ -20,6 +20,8 @@
 #include <cstdlib>
 #include <type_traits>
 
+#undef printf  // alpaka's SYCL header defines printf as a device macro; host output uses std::printf
+
 namespace {
 
 static_assert(std::is_same_v<decltype(alpaka::trait::getMathImpl(alpaka::api::Host{})),

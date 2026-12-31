@@ -143,8 +143,9 @@ not build because alpaka `dev_v3.x` at the pin fails there (MSVC on `#warning`, 
 `__restrict`, `__attribute__` and `__pragma`).
 
 Limits: wiring is not a bound check; the mixed, SIMD and complex adapters add no bound and
-dispatch to the measured functions. No binary SIMD functor is claimed, no HIP or SYCL backend was
-compiled, and none of this is a speed claim; subnormal immunity is the core FTZ check's job.
+dispatch to the measured functions. No binary SIMD functor is claimed, the HIP and SYCL backends
+were compiled only (no AMD or Intel GPU), and none of this is a speed claim; subnormal immunity is
+the core FTZ check's job.
 Details: [`docs/alpaka.md`](docs/alpaka.md).
 
 ## Using it in a project
@@ -270,7 +271,8 @@ the difference is small, and the scalar L2 ring is an artificial instruction-iss
   [`docs/functions.md`](docs/functions.md).
 - **`float32` is the product.** `fp64` and the alpaka adapters are opt-in; the fp64 line has no
   `expm1`, `log1p`, vectors or `half`. The adapter is verified on Linux/WSL2 only: Windows fails
-  inside alpaka at the pin, and no HIP or SYCL backend was compiled.
+  inside alpaka at the pin, and the HIP and SYCL backends were compiled only, not run (no AMD or
+  Intel GPU).
 - **The CPU is not where it wins.** Platform `expf` is already accurate on this sample; ulpgrad
   wins on the flat bound, identical host/device bits and the FTZ guarantee, not on speed.
 - **Not the whole market.** AMD and Intel GPU devices are unverified; clang compiles device
