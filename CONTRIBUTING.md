@@ -60,3 +60,29 @@ against a reference you can name.
 A report from a backend the project does not measure — AMD with `hipcc`, Intel with `icpx` — is a
 useful contribution, not noise: [the README](README.md#limitations) says what is and is not measured,
 and that output is the only way this repository learns about it.
+
+## Running the device check on your GPU
+
+On an AMD GPU (ROCm, `hipcc`) or an Intel GPU (oneAPI, `icpx`, SYCL), the same float32 golden check
+as `tests/device/` is `tests/contrib/run.sh`: the eighty slots, the committed files in
+`data/reference/`, host against device bit for bit, and the declared bound from `tables.h`.
+
+```bash
+tests/contrib/run.sh --hip                  # AMD GPU, needs hipcc (ROCm)
+tests/contrib/run.sh --sycl                 # Intel GPU, needs icpx (oneAPI)
+tests/contrib/run.sh --hip --docker         # rocm/dev-ubuntu-24.04:6.4.2
+tests/contrib/run.sh --sycl --docker        # intel/oneapi:2026.0.0-devel-ubuntu24.04
+```
+
+With no backend flag the script picks `hipcc` when present, `icpx` otherwise. `--docker` needs no
+local toolchain and installs nothing: both images already carry the compiler, and the check is one
+translation unit compiled directly. `--arch gfxNNNN` overrides the detected AMD architecture (it is
+required for `--build-only` on a machine without an AMD GPU); `--json path` writes the per-slot
+numbers; `--device cpu` runs the SYCL path on the SYCL CPU device as a diagnostic, the default is
+the GPU. The script prints the environment, the compact result and a block ready to paste into an
+issue. Exit code 0 is a pass, 1 a failure, 77 no device.
+
+The SYCL build uses `-fno-fast-math` on purpose: icpx's default fast model applies in device code
+too, and its `sqrt` rewrite returns `-NaN` for negative input where the library returns the
+canonical `+NaN` (see `docs/portability.md`). If the container lists only CPU devices, run the
+script natively with the host's oneAPI toolkit instead of `--docker`.

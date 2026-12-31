@@ -22,6 +22,7 @@
 // Build and run: tests\device\run.bat (Windows) or bash tests/device/run.sh.
 
 #include "harness.h"
+#include "harness_cuda.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -124,12 +125,14 @@ int main(int argc, char** argv) {
         std::printf("[ SKIPPED ] no CUDA device available\n");
         return 77;
     }
-    const int rc = ulpgrad_harness::check(argv[1], kSlots, kSlotCount, launch);
+    const int rc = ulpgrad_harness::check(argv[1], kSlots, kSlotCount, launch,
+                                          ulpgrad_harness::cuda_backend());
     if (rc != 0) {
         return rc;
     }
     std::vector<ulpgrad_harness::SlotTally> tallies;
-    if (!ulpgrad_harness::run(argv[1], kSlots, kSlotCount, launch_damaged, &tallies)) {
+    if (!ulpgrad_harness::run(argv[1], kSlots, kSlotCount, launch_damaged,
+                              ulpgrad_harness::cuda_backend(), &tallies)) {
         std::printf("mutation control: FAIL: damaged run could not prepare\n");
         return 1;
     }

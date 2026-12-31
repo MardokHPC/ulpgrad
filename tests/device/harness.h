@@ -26,6 +26,13 @@
 // reader of one schema diverges, and the one that diverges is always the one
 // nobody runs.
 //
+// This file owns the comparison and the report, not the device runtime: the
+// allocation, the copies and the synchronisation arrive in a `DeviceBackend`
+// supplied by the suite (`harness_cuda.h` for the CUDA suites, the HIP and SYCL
+// drivers under tests/contrib for the contributor check). One comparison shared
+// by every backend means a backend report cannot disagree with the CUDA one about
+// what a mismatch is.
+//
 // Exit codes follow the convention of the rest of these suites: 0 pass, 1
 // failure, 77 skipped because there is no device. `main` of each suite owns 77.
 
@@ -35,8 +42,7 @@
 
 #include "ulpgrad/detail/bits.h"
 
-#include <cuda_runtime.h>
-
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -76,6 +82,18 @@ struct Slot {
 // file carries so a two-argument slot does not read a second column that was
 // never uploaded.
 using Launch = void (*)(const float* x, float* y, std::uint64_t* raw, int n, int arity);
+
+// The device runtime calls the driver supplies: allocation, deallocation, the two
+// copies, synchronisation and the last error string. A failure comes back as a
+// null pointer or false, never as an exception out of `run`.
+struct DeviceBackend {
+    void* (*allocate)(std::size_t bytes);
+    void (*deallocate)(void* pointer);
+    bool (*copy_to_device)(void* device, const void* host, std::size_t bytes);
+    bool (*copy_to_host)(void* host, const void* device, std::size_t bytes);
+    bool (*synchronize)();
+    const char* (*last_error)();
+};
 
 // What one output of one slot accumulated, split by the question it answers.
 struct OutputTally {
@@ -158,14 +176,29 @@ inline bool prepare(const std::string& directory, const Slot* slots, int slot_co
 }
 
 // Runs every slot that the file's arity allows and fills `report` with what it saw.
+// `golden_points_out`, when not null, receives the point count read from the
+// files; `print_limit` caps the per-point mismatch lines (negative is unlimited,
+// the CUDA default) so a device that disagrees everywhere cannot drown a report,
+// while the tallies stay complete.
 inline bool run(const std::string& directory, const Slot* slots, int slot_count, Launch launch,
-                std::vector<SlotTally>* report) {
+                const DeviceBackend& backend, std::vector<SlotTally>* report,
+                long long* golden_points_out = nullptr, long long print_limit = -1) {
     std::vector<ulpgrad_reference::File> files;
     if (!prepare(directory, slots, slot_count, &files)) {
         return false;
     }
     report->assign(static_cast<std::size_t>(slot_count), SlotTally());
     long long golden_points = 0;
+    long long printed_lines = 0;
+    long long suppressed_lines = 0;
+    const auto detail_allowed = [&]() {
+        if (print_limit >= 0 && printed_lines >= print_limit) {
+            ++suppressed_lines;
+            return false;
+        }
+        ++printed_lines;
+        return true;
+    };
     bool any_exact = false;
     for (int s = 0; s < slot_count; ++s) {
         for (int o = 0; o < slots[s].outputs; ++o) {
@@ -194,56 +227,69 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
         const std::size_t input_bytes = inputs.size() * sizeof(float);
         const std::size_t output_count =
             static_cast<std::size_t>(slot_count) * kMaxOutputs * static_cast<std::size_t>(n);
-        float* device_x = nullptr;
-        float* device_y = nullptr;
+        float* device_x = static_cast<float*>(backend.allocate(input_bytes));
+        float* device_y =
+            static_cast<float*>(backend.allocate(output_count * sizeof(float)));
         std::uint64_t* device_raw = nullptr;
-        bool allocated = cudaMalloc(&device_x, input_bytes) == cudaSuccess &&
-                         cudaMalloc(&device_y, output_count * sizeof(float)) == cudaSuccess;
+        bool allocated = device_x != nullptr && device_y != nullptr;
         if (allocated && any_exact) {
-            allocated = cudaMalloc(&device_raw, output_count * sizeof(std::uint64_t)) == cudaSuccess;
+            device_raw = static_cast<std::uint64_t*>(
+                backend.allocate(output_count * sizeof(std::uint64_t)));
+            allocated = device_raw != nullptr;
         }
         if (!allocated) {
-            std::fprintf(stderr, "error: cudaMalloc failed\n");
-            cudaFree(device_x);
-            cudaFree(device_y);
-            cudaFree(device_raw);
+            std::fprintf(stderr, "error: device allocation failed\n");
+            if (device_x != nullptr) {
+                backend.deallocate(device_x);
+            }
+            if (device_y != nullptr) {
+                backend.deallocate(device_y);
+            }
+            if (device_raw != nullptr) {
+                backend.deallocate(device_raw);
+            }
             return false;
         }
-        if (cudaMemcpy(device_x, inputs.data(), input_bytes, cudaMemcpyHostToDevice) !=
-            cudaSuccess) {
-            std::fprintf(stderr, "error: cudaMemcpy to device failed\n");
-            cudaFree(device_x);
-            cudaFree(device_y);
-            cudaFree(device_raw);
+        if (!backend.copy_to_device(device_x, inputs.data(), input_bytes)) {
+            std::fprintf(stderr, "error: copy to device failed\n");
+            backend.deallocate(device_x);
+            backend.deallocate(device_y);
+            if (device_raw != nullptr) {
+                backend.deallocate(device_raw);
+            }
             return false;
         }
         launch(device_x, device_y, device_raw, n, arity);
-        if (cudaDeviceSynchronize() != cudaSuccess) {
-            std::fprintf(stderr, "error: kernel failed: %s\n", cudaGetErrorString(cudaGetLastError()));
-            cudaFree(device_x);
-            cudaFree(device_y);
-            cudaFree(device_raw);
+        if (!backend.synchronize()) {
+            std::fprintf(stderr, "error: kernel failed: %s\n", backend.last_error());
+            backend.deallocate(device_x);
+            backend.deallocate(device_y);
+            if (device_raw != nullptr) {
+                backend.deallocate(device_raw);
+            }
             return false;
         }
         std::vector<float> results(output_count);
         std::vector<std::uint64_t> raw_results(any_exact ? output_count : 0u);
-        bool copied = cudaMemcpy(results.data(), device_y, output_count * sizeof(float),
-                                 cudaMemcpyDeviceToHost) == cudaSuccess;
+        bool copied = backend.copy_to_host(results.data(), device_y, output_count * sizeof(float));
         if (copied && any_exact) {
-            copied = cudaMemcpy(raw_results.data(), device_raw,
-                                output_count * sizeof(std::uint64_t),
-                                cudaMemcpyDeviceToHost) == cudaSuccess;
+            copied = backend.copy_to_host(raw_results.data(), device_raw,
+                                          output_count * sizeof(std::uint64_t));
         }
         if (!copied) {
-            std::fprintf(stderr, "error: cudaMemcpy to host failed\n");
-            cudaFree(device_x);
-            cudaFree(device_y);
-            cudaFree(device_raw);
+            std::fprintf(stderr, "error: copy to host failed\n");
+            backend.deallocate(device_x);
+            backend.deallocate(device_y);
+            if (device_raw != nullptr) {
+                backend.deallocate(device_raw);
+            }
             return false;
         }
-        cudaFree(device_x);
-        cudaFree(device_y);
-        cudaFree(device_raw);
+        backend.deallocate(device_x);
+        backend.deallocate(device_y);
+        if (device_raw != nullptr) {
+            backend.deallocate(device_raw);
+        }
 
         for (int s = 0; s < slot_count; ++s) {
             if (slots[s].arity != arity) {
@@ -287,9 +333,11 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                         const std::uint32_t device_bits = float_to_bit_pattern(results[at]);
                         if (host_bits != device_bits) {
                             ++tally.parity_mismatches;
-                            std::printf(
-                                "PARITY  %-9s output %d row %d host=0x%08X device=0x%08X\n",
-                                slots[s].name, o, row, host_bits, device_bits);
+                            if (detail_allowed()) {
+                                std::printf(
+                                    "PARITY  %-9s output %d row %d host=0x%08X device=0x%08X\n",
+                                    slots[s].name, o, row, host_bits, device_bits);
+                            }
                         }
                     } else {
                         const std::uint64_t host_bits = host_raw[o];
@@ -297,11 +345,14 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                             raw_results.empty() ? 0u : raw_results[at];
                         if (host_bits != device_bits) {
                             ++tally.parity_mismatches;
-                            std::printf(
-                                "PARITY  %-9s output %d row %d host=0x%016llX device=0x%016llX\n",
-                                slots[s].name, o, row,
-                                static_cast<unsigned long long>(host_bits),
-                                static_cast<unsigned long long>(device_bits));
+                            if (detail_allowed()) {
+                                std::printf(
+                                    "PARITY  %-9s output %d row %d host=0x%016llX"
+                                    " device=0x%016llX\n",
+                                    slots[s].name, o, row,
+                                    static_cast<unsigned long long>(host_bits),
+                                    static_cast<unsigned long long>(device_bits));
+                            }
                         }
                     }
                 }
@@ -340,8 +391,12 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
                         ++output.bit_points;
                         if (got_bits != expected_bits) {
                             ++output.bit_mismatches;
-                            std::printf("BOUND   %-9s output %d row %d got=0x%08X reference=0x%08X (NaN)\n",
-                                        slots[s].name, o, row, got_bits, expected_bits);
+                            if (detail_allowed()) {
+                                std::printf(
+                                    "BOUND   %-9s output %d row %d got=0x%08X"
+                                    " reference=0x%08X (NaN)\n",
+                                    slots[s].name, o, row, got_bits, expected_bits);
+                            }
                         }
                         continue;
                     }
@@ -361,11 +416,58 @@ inline bool run(const std::string& directory, const Slot* slots, int slot_count,
         }
     }
 
+    if (golden_points_out != nullptr) {
+        *golden_points_out = golden_points;
+    }
+    if (suppressed_lines != 0) {
+        std::printf("... %lld mismatch lines suppressed\n", suppressed_lines);
+    }
     std::printf("reference: %s, %lld points in %d golden files\n", directory.c_str(),
                 golden_points, slot_count);
     std::printf("parity: host against device, bit for bit, every function on every point\n");
     std::printf("bound: device against the mpmath reference, declared bound from tables.h\n");
     return true;
+}
+
+// One slot's verdict: it ran on at least one file, host and device agree bit for
+// bit on every point, and every output is within its declared bound. The one
+// definition, used by the verbose report and by the contributor summary.
+inline bool slot_ok(const Slot& slot, const SlotTally& tally) {
+    if (tally.files <= 0 || tally.parity_mismatches != 0) {
+        return false;
+    }
+    for (int o = 0; o < slot.outputs; ++o) {
+        const OutputTally& output = tally.output[o];
+        if (slot.output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
+            if (output.max_ulp > static_cast<unsigned>(slot.bounds[o]) ||
+                output.bit_mismatches != 0) {
+                return false;
+            }
+        } else if (output.exact_mismatches > slot.bounds[o]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The worst-point lines printed under a failed output: one format for the verbose
+// report and the contributor summary.
+inline void print_worst_binary32(const Slot& slot, const OutputTally& output) {
+    std::printf("       worst input");
+    for (int a = 0; a < slot.arity; ++a) {
+        std::printf(" 0x%08X", output.worst_inputs[a]);
+    }
+    std::printf(" got=0x%08X reference=0x%08X\n", output.worst_got, output.worst_expected);
+}
+
+inline void print_worst_typed(const Slot& slot, const OutputTally& output) {
+    std::printf("       worst input");
+    for (int a = 0; a < slot.arity; ++a) {
+        std::printf(" 0x%08X", output.worst_inputs[a]);
+    }
+    std::printf(" got=0x%016llX reference=0x%016llX\n",
+                static_cast<unsigned long long>(output.exact_worst_got),
+                static_cast<unsigned long long>(output.exact_worst_expected));
 }
 
 // Prints the per-slot verdict and returns the number of slots that failed. A slot
@@ -382,18 +484,15 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
         const SlotTally& tally = tallies[static_cast<std::size_t>(s)];
         parity_points += tally.parity_points;
         parity_mismatches += tally.parity_mismatches;
-        bool ok = tally.files > 0 && tally.parity_mismatches == 0;
+        const bool ok = slot_ok(slots[s], tally);
         for (int o = 0; o < slots[s].outputs; ++o) {
             const OutputTally& output = tally.output[o];
             if (slots[s].output_types[o] == ulpgrad_reference::OutputType::kBinary32) {
                 bound_points += output.bound_points;
                 bound_bit_points += output.bit_points;
-                ok = ok && output.max_ulp <= static_cast<unsigned>(slots[s].bounds[o]) &&
-                     output.bit_mismatches == 0;
             } else {
                 exact_points += output.exact_points;
                 exact_mismatches += output.exact_mismatches;
-                ok = ok && output.exact_mismatches <= slots[s].bounds[o];
             }
         }
         if (!ok) {
@@ -414,12 +513,7 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
                     (ok ? "ok" : "FAIL"));
                 if (output.max_ulp > static_cast<unsigned>(slots[s].bounds[o]) ||
                     output.bit_mismatches != 0) {
-                    std::printf("       worst input");
-                    for (int a = 0; a < slots[s].arity; ++a) {
-                        std::printf(" 0x%08X", output.worst_inputs[a]);
-                    }
-                    std::printf(" got=0x%08X reference=0x%08X\n", output.worst_got,
-                                output.worst_expected);
+                    print_worst_binary32(slots[s], output);
                 }
             } else {
                 std::printf(
@@ -429,13 +523,7 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
                     output.exact_points, output.exact_mismatches, slots[s].bounds[o],
                     (ok ? "ok" : "FAIL"));
                 if (output.exact_mismatches > slots[s].bounds[o]) {
-                    std::printf("       worst input");
-                    for (int a = 0; a < slots[s].arity; ++a) {
-                        std::printf(" 0x%08X", output.worst_inputs[a]);
-                    }
-                    std::printf(" got=0x%016llX reference=0x%016llX\n",
-                                static_cast<unsigned long long>(output.exact_worst_got),
-                                static_cast<unsigned long long>(output.exact_worst_expected));
+                    print_worst_typed(slots[s], output);
                 }
             }
         }
@@ -460,9 +548,10 @@ inline int report(const Slot* slots, int slot_count, const std::vector<SlotTally
 // The whole check in one call: prepare, run, print, and the exit code the caller
 // should return. 77 is not decided here: a suite with no device returns it before
 // calling this.
-inline int check(const std::string& directory, const Slot* slots, int slot_count, Launch launch) {
+inline int check(const std::string& directory, const Slot* slots, int slot_count, Launch launch,
+                 const DeviceBackend& backend) {
     std::vector<SlotTally> tallies;
-    if (!run(directory, slots, slot_count, launch, &tallies)) {
+    if (!run(directory, slots, slot_count, launch, backend, &tallies)) {
         return 1;
     }
     return report(slots, slot_count, tallies) == 0 ? 0 : 1;

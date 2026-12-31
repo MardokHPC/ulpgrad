@@ -28,6 +28,8 @@
 #include "harness.h"
 #include "measurement.h"  // the bucket split is the same one error-bounds.json uses
 
+#include <cuda_runtime.h>
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
