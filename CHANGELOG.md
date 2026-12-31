@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.13.0] - 2026-12-31
 
 - HIP and SYCL device guards in the core headers: `config.h` adds the HIP `__attribute__((host))
   __attribute__((device))` spelling of `ULPGRAD_HD` and `__builtin_fmaf` / `__builtin_fma` for
@@ -26,6 +26,16 @@
   `docs/portability.md` gains the HIP/SYCL compile-only section (device-guard table, measured
   numbers, the icpx `sqrt`/`fdiv` fpbuiltin and fast-model limits); `docs/alpaka.md`,
   `README.md` and `examples/alpaka/README.md` updated.
+- The contributor device check runs the committed float32 golden files on AMD (HIP) and Intel
+  (SYCL) GPUs: `tests/contrib/run.sh` (`--hip`, `--sycl`, `--docker`, `--arch`, `--device cpu`,
+  `--build-only`, `--json`; exit 0 pass, 1 failure, 77 no device), the shared report in
+  `tests/contrib/device_check.h` and one driver per backend (`device_check_hip.hip`,
+  `device_check_sycl.cpp`). `tests/device/harness.h` takes an abstract device backend
+  (`tests/device/harness_cuda.h` supplies the CUDA one) and the 80 float32 slots move to
+  `tests/device/float32_slots.h`; `exp_smoke.cu` is byte-identical to `42b679f`. On SYCL
+  `opencl:cpu` 79 of 80 slots pass, the `sqrt` slot failing from icpx's `sqrt` rewrite
+  (`sqrt(-x)` returns `-NaN`); HIP compiles with 0 warnings and exits 77 with no device.
+  `CONTRIBUTING.md` documents the script.
 
 ## [0.12.1] - 2026-12-30
 

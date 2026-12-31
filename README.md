@@ -20,7 +20,7 @@ an alpaka kernel gets them.
 | Bound comparisons | 1,494,323 `float32` and 1,621,563 `fp64` |
 | Verified on | seven GPUs, `sm_75` to `sm_120`: 43,886,841 parity comparisons, 0 mismatch |
 
-Status: **v0.12.1**. Every bound is generated into `include/ulpgrad/tables.h` from the committed
+Status: **v0.13.0**. Every bound is generated into `include/ulpgrad/tables.h` from the committed
 measurements, and the tests fail when code, measurement and table disagree.
 
 ## Minimal example
@@ -159,7 +159,7 @@ it:
 include(FetchContent)
 FetchContent_Declare(ulpgrad
     GIT_REPOSITORY https://github.com/MardokHPC/ulpgrad.git
-    GIT_TAG v0.12.1)
+    GIT_TAG v0.13.0)
 FetchContent_MakeAvailable(ulpgrad)
 target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)
 ```
