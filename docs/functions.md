@@ -467,6 +467,12 @@ and matches the hardware bit for bit on every pair. The device-side `-ftz=true` 
 complex files and subnormal placements lives in `tests/device/ftz_check.cu`; the measured device
 table is recorded in [`docs/ftz.md`](ftz.md) by the device run.
 
+**Computed qNaN sign in C1.** `complex_mul` and `complex_div` return the negative quiet NaN
+`0xFFC00000` on 328 and 228 rows of their committed golden files where no input is NaN
+(`data/reference/complex_mul.csv`, `data/reference/complex_div.csv`): a negation of a qNaN flips
+its sign. The float32 C1 layer keeps these bits; the C2-C4 functions and the fp64 layer return
+the positive canonical qNaN.
+
 ### Complex analytic functions (C2-C4)
 
 The twenty functions in `include/ulpgrad/complex.h` are `exp`, `log`, `log2`, `log10`, `sqrt`,

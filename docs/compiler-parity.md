@@ -11,8 +11,8 @@ that the answer depends on.
 
 The rows below are the M4 run on the thirteen functions of that milestone; the
 M7, M8, M9, M10, M12, M13 and M14 sections at the end carry the same two pairs to
-forty-seven float32 functions and 465,163 points, and the fp64 line to its own
-two files and 54,202.
+forty-seven float32 functions and 465,163 points, and the fp64 line at M10 to its
+own two files and 54,202 points; the page stops there.
 
 | host | device | result |
 |---|---|---|

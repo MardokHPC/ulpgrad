@@ -443,7 +443,7 @@ def main():
         "judged against that formula point by point."
     )
     para(
-        "`__tanf` is absent on purpose: the library ships no `tan`, so no golden file has a "
+        "`__tanf` is absent on purpose: this run predates the library's `tan`, so no golden file has a "
         "tangent as its reference, and measuring the intrinsic against `tanh`'s sample would "
         "describe a different function."
     )

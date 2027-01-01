@@ -16,7 +16,7 @@ Two device translation units include the same kernel header, `tests/device/ftz_o
 compiled with `-ftz=false` and `ftz_on.cu` with `-ftz=true`; `tests/device/ftz_check.cu`
 runs both in one process and compares the bits. Nothing but the flag can differ.
 Every one of the 13 functions runs on the union of the golden inputs — 112,813
-points, the same sample `exp_smoke` uses — and then on **every float32 subnormal
+points, the union of the thirteen committed files — and then on **every float32 subnormal
 argument**, both signs and the two zeros: 16,777,216 points.
 
 Each mismatching point is classified by which end of the function is subnormal:
@@ -508,7 +508,7 @@ same function in the CUDA 12.6 Programming Guide, appendix *Mathematical Functio
 The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`; the `libdevice`
 column is documented, not measured here: check it against your toolkit's table. The functions
 added after this table — the hyperbolic family, `sqrt`, `cbrt`, `log10`, `atan`, `tan`, the
-remainder pair and `fma` — have no row in it.
+remainder pair, `fma` and the M14 service functions — have no row in it.
 
 | Function | ulpgrad | `libdevice` | |
 |---|---:|---:|---|
@@ -627,11 +627,11 @@ because it separates the flush from the rest of the fast model.
 
 ### SYCL
 
-The SYCL half compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl -std=c++17
--O2 -Wall -Wextra -Wpedantic -Werror -I include -c` (exit 0), and the same file
-linked and ran on the container's `opencl:cpu` device (`Intel(R) OpenCL, Intel(R)
-Core(TM) i7-8700K CPU`), comparing four functions on five points including the
-subnormal `0x1p-149` bit for bit against the host: 0 mismatches on 20 results.
+The SYCL half compiles `tests/oneapi/sycl_smoke.cpp` and `tests/oneapi/sycl_broad.cpp` with
+`icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include -c`;
+`sycl_smoke` links and runs on the container's `opencl:cpu` device (`Intel(R) OpenCL, Intel(R)
+Core(TM) i7-8700K CPU`): 5 points x 215 checks, including the subnormal `0x1p-149`, bit for bit
+against the host, 0 mismatches (compile 9.5 s + run 58.5 s with `-fno-fast-math`).
 
 ## What this does not prove
 

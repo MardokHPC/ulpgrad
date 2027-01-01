@@ -232,7 +232,8 @@ bash tests/device/run.sh --ftz      # -ftz=false vs -ftz=true
 
 Device checks need a CUDA toolkit and a GPU and skip without one. `--ftz` compiles the same headers
 with `-ftz=false` and `-ftz=true` and requires the same bits on the golden sample and on every
-`float32` subnormal argument.
+`float32` subnormal argument. On an AMD or Intel GPU, `tests/contrib/run.sh` runs the 80-slot
+`float32` golden check for `hipcc` or `icpx`; see [`CONTRIBUTING.md`](CONTRIBUTING.md#running-the-device-check-on-your-gpu).
 
 The golden reference is 80 files and 997,543 `float32` points plus 72 files and 1,142,821 `fp64`
 points; `tools/measure_bounds.cpp` writes 111 records across 1,494,323 bound comparisons and
@@ -242,8 +243,9 @@ The seven-GPU record ([`data/modal-device-check.json`](data/modal-device-check.j
 `sm_75` to `sm_120` with 43,886,841 parity comparisons, 0 mismatch; the declared bounds stay the
 `sm_75` measurement.
 
-CI runs four jobs (Ubuntu and Windows host, CUDA 11.8 compile, icpx 2026.0) and has no GPU. Matrix
-and records: [`docs/portability.md`](docs/portability.md), [`docs/ftz.md`](docs/ftz.md),
+CI runs five jobs: host-only on Ubuntu and Windows, device-compile (CUDA 11.8), oneapi (icpx
+2026.0) and hip-compile (ROCm 6.4.2, `gfx906`); none has a GPU. Matrix and records:
+[`docs/portability.md`](docs/portability.md), [`docs/ftz.md`](docs/ftz.md),
 [`docs/compiler-parity.md`](docs/compiler-parity.md); the version, tag, counts and structure are
 checked by `python tools/check_release.py`.
 
@@ -310,7 +312,7 @@ ulpgrad/
 ├── docs/                      # alpaka.md, error-tables.md, functions.md, ftz.md,
 │                              # compiler-parity.md, fp64.md, portability.md
 ├── examples/                  # minimal.cpp, all_functions.cpp, cuda/gelu.cu, alpaka/
-├── tests/                     # host suites; oneapi/; device/ (three smoke scripts)
+├── tests/                     # host suites; oneapi/; contrib/; device/
 ├── tools/                     # check_release.py, measure_bounds*.cpp, gen_table.py, local-ci.bat
 ├── experiments/               # reports and coefficient generators
 ├── .github/workflows/ci.yml

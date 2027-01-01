@@ -4,25 +4,25 @@ Where the device translation units compile, what a newer toolkit would add, whet
 device suites ran on seven real GPUs, and whether the alpaka example can prove bit
 parity on CPU executors. Every number here was measured, and nothing in this page was
 estimated: the Windows, clang and alpaka runs on 2026-12-11 from a worktree of `fbf3c52`; the
-12.8 rows after the rebase onto `3a579b8`; the first seven-GPU rows at `718f5d5` on the
-twenty-function tree; the seven-GPU rows of the 0.7.0 tree at `ab8b227` on 2026-12-17. The
+12.8 rows after the rebase onto `3a579b8`; the earlier seven-GPU rows at `718f5d5` on the
+twenty-function tree and at `ab8b227` on the 0.7.0 tree on 2026-12-17; the seven-GPU table
+below from the 2026-12-30 run at `327105d`. The
 ptx sign xor in `detail/bits.h` is the fix the first seven-GPU pass needed on `sm_100` and
 `sm_120`, and no compile matrix, executor measurement or bound depends on it.
-The subject is the five device suites under `tests/device/`: `exp_smoke.cu`,
-`harness_selfcheck.cu`, `fp64_smoke.cu`, `fp64_complex_smoke.cu`, `ftz_check.cu`, where
-`ftz_check` is three translation units built with different `-ftz` flags plus a link, the
-way `run.bat` builds it. The compile matrices below were compiled, not run; the section on
-the seven GPUs is the one that
-runs the binaries, on hardware this machine does not have. The measurements in the seven-GPU
-section are from the thirty-four-function tree at `ab8b227`; the compile matrices are from the
+The subject is the six device suites under `tests/device/`: `exp_smoke.cu`,
+`harness_selfcheck.cu`, `fp64_smoke.cu`, `fp64_selfcheck.cu`, `fp64_complex_smoke.cu`,
+`ftz_check.cu`, where `ftz_check` is three translation units built with different `-ftz` flags
+plus a link, the way `run.bat` builds it. The compile matrices below were compiled, not run;
+the seven-GPU section is the one that
+runs the binaries, on hardware this machine does not have. The compile matrices are from the
 twenty-function tree at `718f5d5`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
 M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`),
 M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2 (`ceil`,
 `floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
-cover sixty golden files — the forty-seven float32 functions and the complex layer — 672,867 golden
-points, 18,277,025 parity comparisons and 813,643 bound comparisons; the
-`docs/compiler-parity.md` pair run is the one of the 0.9.0 tree. The d2 addition brings a
-fifth suite, `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
+cover eighty golden files — the forty-seven float32 functions and the thirty-three complex
+files — 997,543 golden points, 43,886,841 parity comparisons and 1,408,668 bound comparisons; the
+`docs/compiler-parity.md` pair run is the 47-function scalar one (465,163 points). The d2 addition
+brought `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
 functions in their own translation unit, 20 slots; `fp64_smoke.cu` stays at 52 slots), so
 the current tree has 72 fp64 slots across two TUs. On the RTX 2060 SUPER with nvcc 12.6
 and `sm_75` the plain run of `run.bat` passed `fp64_complex_smoke` 20/20 on 301,388
@@ -68,7 +68,7 @@ Two neighbouring data points, measured the same way:
 
 | case | seconds | note |
 |---|---|---|
-| `exp_smoke`, `sm_70`, nvcc 12.6 | 6.26 | the architecture CI builds, with a newer toolkit |
+| `exp_smoke`, `sm_70`, nvcc 12.6 | 6.26 | the CI target before the move to `sm_75`, with a newer toolkit |
 | `exp_smoke`, `sm_75`, nvcc 12.4.131 | 7.87 | first use of 12.4 in the session; it compiles the same TU |
 | `exp_smoke`, `sm_75`, nvcc 12.1.66 | 4.22 | fails, see below |
 
@@ -106,7 +106,7 @@ Weight, measured as HTTP `Content-Length` on the NVIDIA download server on the s
 | CUDA 12.8.0 Linux runfile | 5,412,604,598 | 5.04 |
 | CUDA 12.9.0 Linux runfile | 5,839,691,742 | 5.44 |
 
-For WSL2 the compiler subset alone is enough for these five suites. The package closure
+For WSL2 the compiler subset alone is enough for these device suites. The package closure
 measured from NVIDIA's `wsl-ubuntu` index is 328 MiB installed: `cuda-nvcc-12-8` 170 MiB,
 `cuda-nvvm-12-8` 136 MiB, `cuda-cccl-12-8` 12 MiB, `cuda-cudart-dev-12-8` 7.7 MiB,
 `cuda-cudart-12-8` 0.8 MiB, and `cuda-crt-12-8` plus `cuda-driver-dev-12-8` under 1 MiB
@@ -241,6 +241,11 @@ units compiled to objects (`harness_selfcheck`, `fp64_smoke`, `fp64_complex_smok
 move. The compile matrices above were recorded on the earlier trees before the d2
 `fp64_complex_smoke.cu`; the new translation unit compiles with the same `nvcc` flags.
 
+The workflow has five jobs: `host-only` on `ubuntu-22.04` and `windows-2022`, `device-compile`,
+`oneapi` and `hip-compile`; none has a GPU. `hip-compile` configures and builds the four alpaka
+example targets for `gfx906` in `rocm/dev-ubuntu-24.04:6.4.2` with warnings fatal, and links them;
+it does not run them (no AMD GPU).
+
 The remaining gap is a device. CI still never runs a binary (the run step exits 77), so
 the bound in `data/error-bounds.json` is a device measurement at `sm_75` that CI
 recompiles but never re-derives.
@@ -253,8 +258,10 @@ bytes compressed). It installs Ninja and refreshes the image's CMake/Python, pri
 default denormal mode with `tests/oneapi/denormal_probe.cpp`, configures the host suites
 with `-DCMAKE_CXX_COMPILER=icpx` and `-DCMAKE_CXX_FLAGS=-fno-fast-math` plus the same
 fatal warnings as GCC/Clang (plus `IntelLLVM` in `CMakeLists.txt`), builds and runs
-`ctest`, and compiles `tests/oneapi/sycl_smoke.cpp` with `icpx -fsycl`. The runner has no
-GPU; the kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
+`ctest`, compiles `tests/oneapi/sycl_smoke.cpp` and `tests/oneapi/sycl_broad.cpp` with
+`icpx -fsycl -fno-fast-math`, and compiles the four alpaka example objects for the oneAPI
+backend (compile-only: `opencl-aot` does not finish on the CPU-only runner). The runner has no
+GPU; the smoke kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
 
 Measured inside that container on 2026-12-17 on the 0.7.0 tree (25 suites, 28 ctest targets):
 icpx 2026.0.0 defaults to its fast floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation,
@@ -265,8 +272,8 @@ ctest targets fail; the job's gate runs `-fno-fast-math` and passes 28 of 28 tar
 the compile lines. A separate run with `-fp-model=precise` and
 `-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
 test passing but still fails 12 of 28 targets in subnormal-specific harness tests; it is
-not a clean suite and not the gate. The SYCL kernel compiles, links and runs on the CPU
-runtime with 0 mismatches on 20 results. [`ftz.md`](ftz.md) has the per-target failures
+not a clean suite and not the gate. The SYCL smoke compiles, links and runs on the CPU
+runtime with 0 mismatches on 5 points x 215 checks. [`ftz.md`](ftz.md) has the per-target failures
 and the probe output.
 
 ## clang++ in CUDA mode
@@ -333,10 +340,11 @@ Two binaries ran:
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target
   recorded here. At the time of this run it carried twenty functions and twenty-one numbers
   per point (`sincos` carries two); M12 added `pow`, so the source carries twenty-one
-  functions and twenty-two outputs, 65,536 points per output, 1,376,256 float values per
-  executor, compared bit for bit against the `CpuSerial` executor and against the same calls
-  in a plain host loop. M13's and M14's new functions are exercised by the adapter wiring
-  counters in `main.cpp`; this older parity target was not widened for them.
+  functions and twenty-two outputs (1,441,792 float values per executor at 65,536 points),
+  compared bit for bit against the `CpuSerial` executor and against the same calls in a plain
+  host loop; the table below is the earlier 21-output run, 1,376,256 values per executor.
+  M13's and M14's new functions are exercised by the adapter wiring counters in `main.cpp`;
+  this older parity target was not widened for them.
   The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
   infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit
   patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`. The target
@@ -362,6 +370,10 @@ not run, and no bound is claimed for those device targets. What was checked is t
 device pass reaches no `std::` call, uses only builtins the compiler defines, and that the
 existing backends are unchanged (WSL2 GCC ctest 47/47 in 29.1 s, Windows MSVC local CI
 47/47 in 9.3 s; `tools/check_release.py` exit 0, `tools/gen_table.py --self-test` ok).
+The contributor-facing version of the 80-slot float32 check on AMD (HIP) and Intel (SYCL) GPUs
+is `tests/contrib/run.sh` ([`CONTRIBUTING.md`](../CONTRIBUTING.md)); the 0.13.0 CHANGELOG
+records the SYCL `opencl:cpu` run (79 of 80 slots, the `sqrt` slot from the icpx rewrite) and
+the HIP compile.
 
 ### Device guards
 

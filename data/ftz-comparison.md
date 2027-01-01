@@ -52,9 +52,9 @@ ULP, which is why `__logf` shows tens of millions in the unflagged column while 
 stays at zero. `__expf` is the only intrinsic with a full-range ULP formula,
 `2+floor(abs(1.173x))`, and it is judged against that formula point by point.
 
-`__tanf` is absent on purpose: the library ships no `tan`, so no golden file has a tangent
-as its reference, and measuring the intrinsic against `tanh`'s sample would describe a
-different function.
+`__tanf` is absent on purpose: this run predates the library's `tan`, so no golden file has
+a tangent as its reference, and measuring the intrinsic against `tanh`'s sample would
+describe a different function.
 
 ## What the numbers say
 
