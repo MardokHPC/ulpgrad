@@ -68,7 +68,7 @@ measured against this one.
 | `include/ulpgrad/alpaka/use.h` | opt-in translation-unit switch: normal `alpaka::math::*` calls on float, double, our complex types and Simd types dispatch to `MathImpl` when included in every translation unit of the program before any alpaka header |
 | `examples/alpaka/` | compiles and runs four targets, CPU backend and CUDA backend, on WSL2; compiles for oneAPI (objects) and HIP (four targets linked), not run |
 | CPU backend run | green: `api Host, device Cpu, executor alpaka::exec::CpuSerial`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
-| CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 8/8 each on the four counters of that run and 0 bit mismatches over 1,376,256 values; see `docs/portability.md` |
+| CPU executor parity | green: `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial`, 126 counters 8/8, 88 extras 8/8, switch 912/912, 0 bit mismatches over the 3,145,728 values of `ulpgrad_alpaka_all_functions` (47 functions, 48 outputs); see `docs/portability.md` |
 | CUDA backend run | green: `api Cuda, device NvidiaGpu, executor alpaka::exec::GpuCuda`, 8/8 on all 126 original counters, 8/8 on all 88 extras counters, switch 912/912 |
 | Seven-architecture run (seven architectures) | green on 2026-12-30: image `nvidia/cuda:12.8.1-devel-ubuntu24.04` (nvcc 12.8.93, host GCC 13.3.0), one CUDA build per architecture, `sm_75` to `sm_120`; four targets, 126 and 88 counters 8/8 on Host and Cuda, switch 912/912, CPU parity PASS; `data/modal-device-check.json` |
 | oneAPI backend (compile-only) | four targets' objects compile with icpx 2026.0.0, `-fno-fast-math`, `-Werror`: 0 warnings, 146 s with `-j4`; the link (`opencl-aot --device=cpu`) did not finish in 420 s; not run, no Intel GPU |
@@ -165,11 +165,12 @@ Flags the example sets on its own, with the reason:
 On a Linux host compiler the two executor options can be turned on with
 `-DULPGRAD_ALPAKA_EXAMPLE_WITH_OMP=ON -DULPGRAD_ALPAKA_EXAMPLE_WITH_TBB=ON`: the existing
 example then prints its `exp` / `log` tables and wiring checks under every enabled executor, and
-`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares the twenty-one functions of its
-older parity snapshot bit for bit across them (recorded in `docs/portability.md`); the float adapter
-covers 39 of alpaka's 41 functors, and the two complex adapters claim the 23 complex functors each
-(float32 and fp64). The `extras` and `switch` targets also run under every enabled executor on the
-CPU and CUDA backends; their checks are computed inside the kernels like the original counters.
+`ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) compares all forty-seven float32 scalar
+functions (forty-eight outputs, complex layer excluded) bit for bit across them (recorded in
+`docs/portability.md`); the float adapter covers 39 of alpaka's 41 functors, and the two complex
+adapters claim the 23 complex functors each (float32 and fp64). The `extras` and `switch` targets
+also run under every enabled executor on the CPU and CUDA backends; their checks are computed
+inside the kernels like the original counters.
 
 ### Seven architectures
 

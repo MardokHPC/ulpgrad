@@ -338,18 +338,17 @@ Two binaries ran:
   answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
   across the three. Wall under 0.01 s.
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target
-  recorded here. At the time of this run it carried twenty functions and twenty-one numbers
-  per point (`sincos` carries two); M12 added `pow`, so the source carries twenty-one
-  functions and twenty-two outputs (1,441,792 float values per executor at 65,536 points),
-  compared bit for bit against the `CpuSerial` executor and against the same calls in a plain
-  host loop; the table below is the earlier 21-output run, 1,376,256 values per executor.
-  M13's and M14's new functions are exercised by the adapter wiring counters in `main.cpp`;
-  this older parity target was not widened for them.
+  recorded here. The source carries forty-seven float32 scalar functions and forty-eight
+  outputs (3,145,728 output values per executor at 65,536 points: forty-three float outputs,
+  the three bool predicates and the two int64 roundings), compared bit for bit against the
+  `CpuSerial` executor and against the same calls in a plain host loop; the complex layer is
+  not part of this target. The table below is the earlier 21-output run, 1,376,256 values
+  per executor.
   The grid is built from sixteen special bit patterns (zeros, both subnormal bounds,
   infinities, a quiet NaN, ±1, ±2, 1e30), a uniform band over `[-32, 32]`, random bit
-  patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`. The target
-  compiles with `-ffp-contract=off`, so a contraction difference cannot pass for an
-  executor difference.
+  patterns, powers of two from `2^-149` to `2^127`, and a tiny band around `2^-20`, with a
+  third input column for the three-argument `fma`. The target compiles with
+  `-ffp-contract=off`, so a contraction difference cannot pass for an executor difference.
 
 | executor | points per output | values compared | mismatches vs CpuSerial | mismatches vs scalar loop | kernel ms, median of 3 runs | range |
 |---|---|---|---|---|---|---|

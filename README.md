@@ -118,7 +118,7 @@ header 3.1.0, dated 2026-12-07) and fetches it with FetchContent: one 2.4 MB zip
 | Target | What it checks | Counters |
 |---|---|---:|
 | `ulpgrad_alpaka_example` | 39 float, 39 fp64, 23 complex, 23 fp64 complex plus 2 ADL probes | 126/126 |
-| `ulpgrad_alpaka_all_functions` | 21 functions under every enabled CPU executor, bit for bit | parity |
+| `ulpgrad_alpaka_all_functions` | 47 functions, 48 outputs under every enabled CPU executor, bit for bit | parity |
 | `ulpgrad_alpaka_extras` | 58 SIMD, 20 mixed real, 10 mixed complex `Pow` | 88/88 |
 | `ulpgrad_alpaka_switch` | 8 groups, 114 checks per point, 8 points through `use.h` | 912/912 |
 

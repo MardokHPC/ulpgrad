@@ -1,18 +1,28 @@
-// CPU parity: all twenty-one functions, under every enabled CPU executor, compared
-// bit for bit against CpuSerial and against a plain host loop. Accuracy is the
-// golden files' job; this checks that a parallel executor replicates the scalar answer.
+// CPU parity: all forty-seven float32 scalar functions, under every enabled CPU
+// executor, compared bit for bit against CpuSerial and against a plain host loop.
+// Accuracy is the golden files' job; this checks that a parallel executor replicates
+// the scalar answer. The complex layer is not part of this target.
 
 #include <alpaka/alpaka.hpp>
 
 #include <ulpgrad/erf.h>
 #include <ulpgrad/exp.h>
+#include <ulpgrad/fma.h>
 #include <ulpgrad/gelu.h>
+#include <ulpgrad/hyperbolic.h>
 #include <ulpgrad/hypot.h>
+#include <ulpgrad/inverse_hyperbolic.h>
 #include <ulpgrad/inverse_trig.h>
 #include <ulpgrad/log.h>
+#include <ulpgrad/minmax.h>
 #include <ulpgrad/pow.h>
+#include <ulpgrad/predicates.h>
+#include <ulpgrad/remainder.h>
+#include <ulpgrad/roots.h>
+#include <ulpgrad/rounding.h>
 #include <ulpgrad/rsqrt.h>
 #include <ulpgrad/sigmoid.h>
+#include <ulpgrad/sign.h>
 #include <ulpgrad/silu.h>
 #include <ulpgrad/tanh.h>
 #include <ulpgrad/trig.h>
@@ -31,24 +41,32 @@
 
 namespace {
 
-// Twenty-one functions, but sincos carries two outputs, so twenty-two numbers per
-// point and twenty-two names here.
-constexpr std::uint32_t kOutputs = 22;
+// Forty-seven functions: sincos carries two outputs, and the five service results
+// (three bool, two int64) travel raw, so forty-eight outputs per point in all.
+constexpr std::uint32_t kFunctions = 47;
+constexpr std::uint32_t kFloatOutputs = 43;
+constexpr std::uint32_t kRawOutputs = 5;
+constexpr std::uint32_t kOutputs = kFloatOutputs + kRawOutputs;
 constexpr std::uint32_t kPoints = 65536;
 
 constexpr char const* kOutputNames[kOutputs] = {
-    "exp",     "expm1",  "exp2",  "log",     "log2",   "log1p",    "erf",
-    "erfc",    "gelu_tanh", "hypot", "atan2", "asin",   "acos",     "rsqrt",
-    "sigmoid", "silu",   "tanh",  "sin",     "cos",    "sincos.sin", "sincos.cos", "pow"};
+    "exp",      "expm1",  "exp2",  "log",     "log2",     "log1p",   "erf",
+    "erfc",     "gelu_tanh", "hypot", "atan2", "asin",    "acos",    "rsqrt",
+    "sigmoid",  "silu",   "tanh",  "sin",     "cos",      "sincos.sin", "sincos.cos",
+    "pow",      "atan",   "log10", "sqrt",    "tan",      "acosh",   "asinh",
+    "atanh",    "cosh",   "sinh",  "cbrt",    "fmod",     "remainder", "fma",
+    "abs",      "copysign", "ceil", "floor",  "trunc",    "round",   "min",
+    "max",      "isnan",  "isinf", "isfinite", "lround",  "llround"};
 
 auto bits_of(float v) -> std::uint32_t
 {
     return std::bit_cast<std::uint32_t>(v);
 }
 
-// Every function the library ships, on one (x, y) pair. Hand-written so a new
-// public function shows up as a missing row instead of silently not existing.
-ALPAKA_FN_ACC void compute_all(float x, float y, float* out)
+// Every scalar float32 function the library ships, on one (x, y, z) triple.
+// Hand-written so a new public function shows up as a missing row instead of
+// silently not existing.
+ALPAKA_FN_ACC void compute_all(float x, float y, float z, float* out, std::uint64_t* raw)
 {
     out[0] = ulpgrad::exp(x);
     out[1] = ulpgrad::expm1(x);
@@ -75,6 +93,32 @@ ALPAKA_FN_ACC void compute_all(float x, float y, float* out)
     out[19] = sine;
     out[20] = cosine;
     out[21] = ulpgrad::pow(x, y);
+    out[22] = ulpgrad::atan(x);
+    out[23] = ulpgrad::log10(x);
+    out[24] = ulpgrad::sqrt(x);
+    out[25] = ulpgrad::tan(x);
+    out[26] = ulpgrad::acosh(x);
+    out[27] = ulpgrad::asinh(x);
+    out[28] = ulpgrad::atanh(x);
+    out[29] = ulpgrad::cosh(x);
+    out[30] = ulpgrad::sinh(x);
+    out[31] = ulpgrad::cbrt(x);
+    out[32] = ulpgrad::fmod(x, y);
+    out[33] = ulpgrad::remainder(x, y);
+    out[34] = ulpgrad::fma(x, y, z);
+    out[35] = ulpgrad::abs(x);
+    out[36] = ulpgrad::copysign(x, y);
+    out[37] = ulpgrad::ceil(x);
+    out[38] = ulpgrad::floor(x);
+    out[39] = ulpgrad::trunc(x);
+    out[40] = ulpgrad::round(x);
+    out[41] = ulpgrad::min(x, y);
+    out[42] = ulpgrad::max(x, y);
+    raw[0] = ulpgrad::isnan(x) ? 1u : 0u;
+    raw[1] = ulpgrad::isinf(x) ? 1u : 0u;
+    raw[2] = ulpgrad::isfinite(x) ? 1u : 0u;
+    raw[3] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::lround(x)));
+    raw[4] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ulpgrad::llround(x)));
 }
 
 struct AllFunctionsKernel
@@ -84,17 +128,23 @@ struct AllFunctionsKernel
         T_Acc const& acc,
         alpaka::concepts::IDataSource auto const& inX,
         alpaka::concepts::IDataSource auto const& inY,
-        alpaka::concepts::IMdSpan auto out,
+        alpaka::concepts::IDataSource auto const& inZ,
+        alpaka::concepts::IMdSpan auto outFloat,
+        alpaka::concepts::IMdSpan auto outRaw,
         std::uint32_t size) const
     {
         for(auto [i] :
             alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::threadsInGrid, alpaka::IdxRange{size}))
         {
-            float values[kOutputs];
-            compute_all(inX[i], inY[i], values);
-            std::uint32_t const base = i * kOutputs;
-            for(std::uint32_t f = 0; f < kOutputs; ++f)
-                out[base + f] = values[f];
+            float values[kFloatOutputs];
+            std::uint64_t raw_values[kRawOutputs];
+            compute_all(inX[i], inY[i], inZ[i], values, raw_values);
+            std::uint32_t const base = i * kFloatOutputs;
+            for(std::uint32_t f = 0; f < kFloatOutputs; ++f)
+                outFloat[base + f] = values[f];
+            std::uint32_t const raw_base = i * kRawOutputs;
+            for(std::uint32_t f = 0; f < kRawOutputs; ++f)
+                outRaw[raw_base + f] = raw_values[f];
         }
     }
 };
@@ -135,7 +185,7 @@ constexpr std::uint32_t kSpecials[16] = {
     0xD01502F9u,  // -1e30
 };
 
-void fill_inputs(std::vector<float>& x, std::vector<float>& y)
+void fill_inputs(std::vector<float>& x, std::vector<float>& y, std::vector<float>& z)
 {
     std::uint32_t const specials = 16;
     std::uint32_t const uniform = kPoints * 40 / 100;
@@ -145,25 +195,30 @@ void fill_inputs(std::vector<float>& x, std::vector<float>& y)
 
     std::uint32_t stateX = 0x5EED0001u;
     std::uint32_t stateY = 0x5EED0002u;
+    std::uint32_t stateZ = 0x5EED0003u;
     for(std::uint32_t i = 0; i < kPoints; ++i)
     {
         float vx = 0.0f;
         float vy = 0.0f;
+        float vz = 0.0f;
         if(i < specials)
         {
             vx = std::bit_cast<float>(kSpecials[i]);
             vy = std::bit_cast<float>(kSpecials[(i * 7u + 3u) % 16u]);
+            vz = std::bit_cast<float>(kSpecials[(i * 11u + 5u) % 16u]);
         }
         else if(i < specials + uniform)
         {
             float const t = static_cast<float>(i - specials) / static_cast<float>(uniform);
             vx = -32.0f + 64.0f * t;
             vy = 32.0f - 64.0f * t;
+            vz = 16.0f - 32.0f * t;
         }
         else if(i < specials + uniform + random)
         {
             vx = random_float(stateX);
             vy = random_float(stateY);
+            vz = random_float(stateZ);
         }
         else if(i < specials + uniform + random + pow2)
         {
@@ -172,15 +227,18 @@ void fill_inputs(std::vector<float>& x, std::vector<float>& y)
             float const magnitude = std::ldexp(1.0f, exponent);
             vx = (k & 1u) ? -magnitude : magnitude;
             vy = (k & 2u) ? -magnitude : magnitude;
+            vz = (k & 4u) ? -magnitude : magnitude;
         }
         else
         {
             float const t = static_cast<float>(i) / static_cast<float>(tiny);
             vx = (t - 0.5f) * std::ldexp(1.0f, -20);
             vy = (0.5f - t) * std::ldexp(1.0f, -18);
+            vz = (t - 0.75f) * std::ldexp(1.0f, -17);
         }
         x[i] = vx;
         y[i] = vy;
+        z[i] = vz;
     }
 }
 
@@ -195,12 +253,17 @@ struct RunResult
     std::string name;
     std::string device;
     std::vector<float> values;
+    std::vector<std::uint64_t> raw;
     double milliseconds = 0.0;
     bool available = false;
 };
 
-auto run_backend(auto const& deviceSpec, auto const& computeExec, std::vector<float> const& x, std::vector<float> const& y)
-    -> RunResult
+auto run_backend(
+    auto const& deviceSpec,
+    auto const& computeExec,
+    std::vector<float> const& x,
+    std::vector<float> const& y,
+    std::vector<float> const& z) -> RunResult
 {
     using namespace alpaka;
     RunResult result;
@@ -214,36 +277,46 @@ auto run_backend(auto const& deviceSpec, auto const& computeExec, std::vector<fl
 
     auto xH = onHost::allocHost<float>(kPoints);
     auto yH = onHost::allocHost<float>(kPoints);
-    auto outH = onHost::allocHost<float>(kPoints * kOutputs);
+    auto zH = onHost::allocHost<float>(kPoints);
+    auto outH = onHost::allocHost<float>(kPoints * kFloatOutputs);
+    auto rawH = onHost::allocHost<std::uint64_t>(kPoints * kRawOutputs);
     for(std::uint32_t i = 0; i < kPoints; ++i)
     {
         xH[i] = x[i];
         yH[i] = y[i];
+        zH[i] = z[i];
     }
 
     auto xD = onHost::allocLike(device, xH);
     auto yD = onHost::allocLike(device, yH);
+    auto zD = onHost::allocLike(device, zH);
     auto outD = onHost::allocLike(device, outH);
+    auto rawD = onHost::allocLike(device, rawH);
     onHost::memcpy(queue, xD, xH);
     onHost::memcpy(queue, yD, yH);
+    onHost::memcpy(queue, zD, zH);
 
     auto const frameSpec = onHost::FrameSpec{kPoints, 1u, computeExec};
     auto const start = std::chrono::steady_clock::now();
-    queue.enqueue(frameSpec, AllFunctionsKernel{}, xD, yD, outD, kPoints);
+    queue.enqueue(frameSpec, AllFunctionsKernel{}, xD, yD, zD, outD, rawD, kPoints);
     onHost::wait(queue);
     auto const stop = std::chrono::steady_clock::now();
     result.milliseconds = std::chrono::duration<double, std::milli>(stop - start).count();
 
     onHost::memcpy(queue, outH, outD);
+    onHost::memcpy(queue, rawH, rawD);
     onHost::wait(queue);
-    result.values.resize(kPoints * kOutputs);
-    for(std::uint32_t i = 0; i < kPoints * kOutputs; ++i)
+    result.values.resize(kPoints * kFloatOutputs);
+    for(std::uint32_t i = 0; i < kPoints * kFloatOutputs; ++i)
         result.values[i] = outH[i];
+    result.raw.resize(kPoints * kRawOutputs);
+    for(std::uint32_t i = 0; i < kPoints * kRawOutputs; ++i)
+        result.raw[i] = rawH[i];
     result.available = true;
     return result;
 }
 
-auto count_mismatches(std::vector<float> const& a, std::vector<float> const& b) -> std::uint64_t
+auto float_mismatches(std::vector<float> const& a, std::vector<float> const& b) -> std::uint64_t
 {
     std::uint64_t mismatches = 0;
     for(std::size_t i = 0; i < a.size(); ++i)
@@ -252,19 +325,32 @@ auto count_mismatches(std::vector<float> const& a, std::vector<float> const& b) 
     return mismatches;
 }
 
+auto raw_mismatches(
+    std::vector<std::uint64_t> const& a,
+    std::vector<std::uint64_t> const& b) -> std::uint64_t
+{
+    std::uint64_t mismatches = 0;
+    for(std::size_t i = 0; i < a.size(); ++i)
+        if(a[i] != b[i])
+            ++mismatches;
+    return mismatches;
+}
+
 void print_mismatch_rows(
     std::vector<float> const& reference,
     std::vector<float> const& other,
+    std::vector<std::uint64_t> const& reference_raw,
+    std::vector<std::uint64_t> const& other_raw,
     std::string const& label)
 {
-    auto const per_output = kPoints * kOutputs;
+    auto const per_float = kPoints * kFloatOutputs;
     std::uint32_t printed = 0;
-    for(std::size_t i = 0; i < per_output && printed < 10; ++i)
+    for(std::size_t i = 0; i < per_float && printed < 10; ++i)
     {
         if(bits_of(reference[i]) != bits_of(other[i]))
         {
-            std::uint32_t const point = static_cast<std::uint32_t>(i) / kOutputs;
-            std::uint32_t const output = static_cast<std::uint32_t>(i) % kOutputs;
+            std::uint32_t const point = static_cast<std::uint32_t>(i) / kFloatOutputs;
+            std::uint32_t const output = static_cast<std::uint32_t>(i) % kFloatOutputs;
             std::printf(
                 "    %s: %s point %u expected 0x%08x got 0x%08x\n",
                 label.c_str(),
@@ -272,6 +358,24 @@ void print_mismatch_rows(
                 point,
                 bits_of(reference[i]),
                 bits_of(other[i]));
+            ++printed;
+        }
+    }
+    auto const per_raw = kPoints * kRawOutputs;
+    for(std::size_t i = 0; i < per_raw && printed < 10; ++i)
+    {
+        if(reference_raw[i] != other_raw[i])
+        {
+            std::uint32_t const point = static_cast<std::uint32_t>(i) / kRawOutputs;
+            std::uint32_t const output =
+                kFloatOutputs + static_cast<std::uint32_t>(i) % kRawOutputs;
+            std::printf(
+                "    %s: %s point %u expected 0x%016llx got 0x%016llx\n",
+                label.c_str(),
+                kOutputNames[output],
+                point,
+                static_cast<unsigned long long>(reference_raw[i]),
+                static_cast<unsigned long long>(other_raw[i]));
             ++printed;
         }
     }
@@ -285,11 +389,14 @@ auto main() -> int
 
     std::vector<float> x(kPoints);
     std::vector<float> y(kPoints);
-    fill_inputs(x, y);
+    std::vector<float> z(kPoints);
+    fill_inputs(x, y, z);
 
-    std::vector<float> scalar(kPoints * kOutputs);
+    std::vector<float> scalar_floats(kPoints * kFloatOutputs);
+    std::vector<std::uint64_t> scalar_raw(kPoints * kRawOutputs);
     for(std::uint32_t i = 0; i < kPoints; ++i)
-        compute_all(x[i], y[i], &scalar[i * kOutputs]);
+        compute_all(
+            x[i], y[i], z[i], &scalar_floats[i * kFloatOutputs], &scalar_raw[i * kRawOutputs]);
 
     std::vector<RunResult> results;
     auto const status = onHost::executeForEach(
@@ -300,12 +407,17 @@ auto main() -> int
                 return EXIT_SUCCESS;
             if(!onHost::makeDeviceSelector(deviceSpec).isAvailable())
                 return EXIT_SUCCESS;
-            results.push_back(run_backend(deviceSpec, alpaka::getExecutor(backend), x, y));
+            results.push_back(run_backend(deviceSpec, alpaka::getExecutor(backend), x, y, z));
             return EXIT_SUCCESS;
         },
         onHost::allBackends(onHost::enabledDeviceSpecs, exec::enabledExecutors));
 
-    std::printf("cpu parity: %u functions, %u outputs, %u points per output\n", 21u, kOutputs, kPoints);
+    std::printf(
+        "cpu parity: %u functions, %u outputs, %u points per output, %llu values per executor\n",
+        kFunctions,
+        kOutputs,
+        kPoints,
+        static_cast<unsigned long long>(kPoints) * kOutputs);
     std::printf(
         "input grid: %u specials, uniform band, random bit patterns, powers of two 2^-149..2^127, tiny band\n\n",
         16u);
@@ -338,8 +450,11 @@ auto main() -> int
     std::uint64_t total_vs_scalar = 0;
     for(auto const& result : results)
     {
-        auto const vs_serial = count_mismatches(reference.values, result.values);
-        auto const vs_scalar = count_mismatches(scalar, result.values);
+        auto const vs_serial =
+            float_mismatches(reference.values, result.values)
+            + raw_mismatches(reference.raw, result.raw);
+        auto const vs_scalar =
+            float_mismatches(scalar_floats, result.values) + raw_mismatches(scalar_raw, result.raw);
         total_mismatches += vs_serial;
         total_vs_scalar += vs_scalar;
         std::printf(
@@ -351,9 +466,15 @@ auto main() -> int
             static_cast<unsigned long long>(vs_scalar),
             result.milliseconds);
         if(vs_serial != 0)
-            print_mismatch_rows(reference.values, result.values, result.name + " vs serial");
+            print_mismatch_rows(
+                reference.values,
+                result.values,
+                reference.raw,
+                result.raw,
+                result.name + " vs serial");
         if(vs_scalar != 0)
-            print_mismatch_rows(scalar, result.values, result.name + " vs scalar");
+            print_mismatch_rows(
+                scalar_floats, result.values, scalar_raw, result.raw, result.name + " vs scalar");
     }
 
     bool const parity_ok = serial && total_mismatches == 0 && total_vs_scalar == 0;

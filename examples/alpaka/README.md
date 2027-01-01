@@ -46,6 +46,9 @@ header and checks representative calls of all six argument categories through no
 `alpaka::math::*` functions (8 groups, 114 checks per point, 8 points, 912/912); a program that
 includes `use.h` must include it in every translation unit, because mixing translation units with
 and without the switch violates the ODR on the `alpaka::math::*` instantiations.
+`ulpgrad_alpaka_all_functions` compares all forty-seven float32 scalar functions (forty-eight
+outputs) bit for bit across every enabled CPU executor; the complex layer is not part of that
+target.
 
 ```bat
 run.bat cpu     rem host-only build, no CUDA language
