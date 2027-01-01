@@ -30,7 +30,7 @@ ERROR_TABLES_URL = DOCS_URL + "error-tables.md"
 FUNCTIONS_URL = DOCS_URL + "functions.md"
 LICENSE_URL = REPO_URL + "/blob/main/LICENSE"
 SITE_URL = "https://mardokhpc.github.io/"
-ASSET_VERSION = "0.2.0"
+ASSET_VERSION = "0.2.1"
 
 
 def esc(value):
@@ -1047,6 +1047,10 @@ HTML_TEMPLATE = """<!doctype html>
 </style>
 </head>
 <body class="page-ulpgrad">
+<div class="bg-stage" id="bgStage" aria-hidden="true">
+  <video id="adVideo" muted loop playsinline preload="none" poster="../assets/img/clockwork-poster.jpg?v=0.2.0" src="../assets/img/clockwork-loop.mp4?v=0.2.0" aria-hidden="true" tabindex="-1"></video>
+  <span class="bg-veil"></span>
+</div>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="site-header">
@@ -1056,12 +1060,21 @@ HTML_TEMPLATE = """<!doctype html>
       <span class="brand-sub">MEASURED FLOAT32</span>
     </a>
     <a class="btn btn--ghost btn--sm nav-gh" href="@@REPO_URL@@" aria-label="Open ulpgrad on GitHub">GitHub <span aria-hidden="true">&#8599;</span></a>
+    <details class="page-menu">
+      <summary class="btn btn--ghost btn--sm nav-gh page-menu-btn" aria-label="Switch page (current: ulpgrad)">
+        <span class="page-menu-label">ulpgrad</span>
+        <svg class="page-menu-chev" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </summary>
+      <ul class="page-menu-list" role="list">
+        <li><a href="/">Q-PROTOKOL</a></li>
+        <li><a href="/ontopunk/">ontopunk</a></li>
+      </ul>
+    </details>
     <nav class="nav-nav" aria-label="Primary">
       <ul class="nav-links" role="list">
         <li><a href="#what">What</a></li>
         <li><a href="#viewer">Viewer</a></li>
         <li><a href="#quickstart">Quickstart</a></li>
-        <li><a href="/">Q-PROTOKOL</a></li>
       </ul>
     </nav>
   </div>
@@ -1313,10 +1326,73 @@ bash tests/device/run.sh --ftz      <span class="c"># -ftz=false vs -ftz=true</s
   </div>
 </footer>
 
+<div class="stage-dock" id="stageDock" role="group" aria-label="Background video">
+  <button class="dock-btn dock-pause" id="adPause" type="button" aria-label="Play background video">
+    <svg class="dock-icon dock-icon--play" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1.4 10.2 6 3 10.6Z"/></svg>
+    <svg class="dock-icon dock-icon--pause" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.6 1.8h2.4v8.4H2.6zM7 1.8h2.4v8.4H7z"/></svg>
+    <span class="dock-text">Play</span>
+  </button>
+</div>
+
 <div id="tooltip" class="tooltip" hidden></div>
 <script id="viewer-data" type="application/json">@@DATA@@</script>
 <script>
 @@JS@@
+</script>
+<script>
+(function () {
+  "use strict";
+  var VIDEO_SRC = "../assets/img/clockwork-loop.mp4?v=0.2.0";
+  var adVideo = document.getElementById("adVideo");
+  var adDock = document.getElementById("stageDock");
+  var adBtn = document.getElementById("adPause");
+  var reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  var still = function () { return !!(reduce && reduce.matches); };
+
+  if (!adVideo || !adBtn) return;
+  var adText = adBtn.querySelector(".dock-text");
+  var adFallback = false;
+  var adFailed = false;
+
+  function syncDock() {
+    var playing = !adVideo.paused && !adVideo.ended;
+    adBtn.setAttribute("aria-label", playing ? "Pause background video" : "Play background video");
+    adBtn.classList.toggle("is-playing", playing);
+    if (adText) adText.textContent = playing ? "Pause" : "Play";
+    if (adDock) adDock.classList.toggle("is-fallback", (adFallback || adFailed) && !playing);
+  }
+
+  function requestBgPlay() {
+    var attempt = adVideo.play();
+    if (attempt && attempt.catch) {
+      attempt.catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        adFallback = true;
+        syncDock();
+      });
+    }
+  }
+
+  adBtn.addEventListener("click", function () {
+    if (adVideo.paused) {
+      if (adFailed || !adVideo.getAttribute("src")) {
+        adFailed = false;
+        adFallback = false;
+        adVideo.setAttribute("src", VIDEO_SRC);
+      }
+      adVideo.muted = true;
+      requestBgPlay();
+    } else {
+      adVideo.pause();
+    }
+    syncDock();
+  });
+  adVideo.addEventListener("play", syncDock);
+  adVideo.addEventListener("pause", syncDock);
+  adVideo.addEventListener("error", function () { adFailed = true; syncDock(); });
+  syncDock();
+  if (!still()) requestBgPlay();
+})();
 </script>
 </body>
 </html>
