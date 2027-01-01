@@ -428,75 +428,130 @@ the sample maximum, not a global `|w|` guarantee.
 Every table above compares the library with itself. The question a consumer asks is what
 the flag does to what it calls today — libdevice's own functions and the `__` intrinsics.
 `tests/device/ftz_libdevice.cu` answers it on the same golden sample: every point of the
-fourteen committed files named below, 142,810 of them, nothing subsampled, read by
-`tools/reference_csv.h` and measured with `ulp_distance`, the two pieces `harness.h`
+44 float32 scalar golden files that have a counterpart, 442,013 points, nothing subsampled,
+read by `tools/reference_csv.h` and measured with `ulp_distance`, the two pieces `harness.h`
 already uses. One translation unit, two binaries, nothing but the flag apart, and the flag
 each one ran with is read back from a kernel and printed instead of trusted from the
-command line. The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`,
-one per function and therefore repeated on the intrinsic row. The `documented` column is
-the figure the CUDA 12.6 Programming Guide appendix gives for that row's implementation —
-libdevice's on the libdevice rows, the intrinsic's on the intrinsic ones — and it is where
-the side-by-side table below takes its `libdevice` column from.
+command line. Rows are one per implementation and output: 50 binary32 rows — 40 libdevice
+rows over 39 functions (`sincos` has two outputs) and 10 intrinsic rows over 9 intrinsics —
+and 5 typed rows for the `bool`/`int64` service functions, compared exact against the
+golden. `gelu_tanh`, `sigmoid` and `silu` have no libdevice counterpart, so no row measures
+them; the complex layer has none either and stays out.
+
+The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`, one per function
+and therefore repeated on the intrinsic row. The `documented` column is the figure the
+CUDA 12.6 Programming Guide appendix gives for that row's implementation — Table 13 for
+libdevice, the Intrinsic Functions section for the `__` intrinsics — and it is where the
+side-by-side table below takes its `libdevice` column from. `no ULP figure` means the appendix
+lists none for that function; `__expf` carries a formula, while `__logf`, `__log2f`,
+`__log10f` and the trig intrinsics carry an absolute error on an interval instead of a
+full-range ULP figure.
 
 | function | measured on | `ulpgrad`, bound | documented | points | max ULP `-ftz=false` | max ULP `-ftz=true` | differing | over bound, `-ftz=true` |
 |---|---|---:|---|---:|---:|---:|---:|---:|
-| `exp` | `expf` | 1 | 2 (full range) | 9,334 | 1 | 8,388,582 | 479 | 423 |
-| `exp` | `__expf` | 1 | `2 + floor(abs(1.173 x))` | 9,334 | 63 | 8,388,518 | 477 | 316 |
-| `log` | `logf` | 1 | 1 (full range) | 8,213 | 1 | 1,020,351,408 | 511 | 271 |
-| `log` | `__logf` | 1 | `2^-21.41` absolute on `[0.5, 2]`, 3 outside it | 8,213 | 24,321,578 | 1,020,351,408 | 511 | 271 |
-| `log2` | `log2f` | 1 | 1 (full range) | 8,213 | 1 | 1,015,283,712 | 511 | 271 |
-| `log2` | `__log2f` | 1 | `2^-22` absolute on `[0.5, 2]`, 2 outside it | 8,213 | 23,947,836 | 1,015,283,712 | 511 | 271 |
-| `sin` | `sinf` | 1 | 2 (full range) | 9,528 | 1 | 8,386,774 | 504 | 502 |
-| `sin` | `__sinf` | 1 | `2^-21.41` absolute on `[-pi, pi]` | 9,528 | 2,120,236,319 | 2,120,236,319 | 0 | 0 |
+| `abs` | `fabsf` | 0 | no ULP figure in the appendix | 8,546 | 0 | 8,386,774 | 502 | 0 |
+| `acos` | `acosf` | 1 | 2 (full range) | 10,033 | 1 | 1 | 0 | 0 |
+| `acosh` | `acoshf` | 2 | 4 (full range) | 11,091 | 2 | 2 | 0 | 0 |
+| `asin` | `asinf` | 2 | 2 (full range) | 10,033 | 1 | 8,386,774 | 526 | 520 |
+| `asinh` | `asinhf` | 2 | 3 (full range) | 10,691 | 1 | 8,388,607 | 530 | 522 |
+| `atan` | `atanf` | 2 | 2 (full range) | 10,164 | 1 | 8,386,774 | 529 | 523 |
+| `atanh` | `atanhf` | 2 | 3 (full range) | 8,374 | 2 | 8,388,607 | 530 | 522 |
+| `cbrt` | `cbrtf` | 1 | 1 (full range) | 11,210 | 1 | 713,031,679 | 703 | 703 |
+| `ceil` | `ceilf` | 0 | 0 (full range) | 8,579 | 0 | 1,065,353,216 | 272 | 272 |
 | `cos` | `cosf` | 1 | 2 (full range) | 9,528 | 1 | 1 | 0 | 0 |
-| `cos` | `__cosf` | 1 | `2^-21.19` absolute on `[-pi, pi]` | 9,528 | 2,130,706,432 | 2,130,706,432 | 0 | 0 |
-| `tanh` | `tanhf` | 2 | 2 (full range) | 7,233 | 2 | 8,386,774 | 522 | 516 |
-| `expm1` | `expm1f` | 1 | 1 (full range) | 10,649 | 1 | 8,386,774 | 518 | 514 |
-| `log1p` | `log1pf` | 1 | 1 (full range) | 7,012 | 1 | 8,388,607 | 523 | 519 |
-| `rsqrt` | `rsqrtf` | 1 | 2 (full range) | 8,073 | 1 | 545,259,519 | 511 | 271 |
+| `cos` | `__cosf` | 1 | 2^-21.19 absolute on [-pi, pi], larger otherwise | 9,528 | 2,130,706,432 | 2,130,706,432 | 0 | 0 |
+| `cosh` | `coshf` | 1 | 2 (full range) | 7,363 | 2 | 2 | 0 | 0 |
 | `erf` | `erff` | 2 | 2 (full range) | 10,959 | 1 | 9,463,461 | 525 | 519 |
 | `erfc` | `erfcf` | 3 | 4 (full range) | 12,057 | 3 | 8,388,591 | 1,714 | 1,459 |
-| `asin` | `asinf` | 2 | 2 (full range) | 10,033 | 1 | 8,386,774 | 526 | 520 |
+| `exp` | `expf` | 1 | 2 (full range) | 9,334 | 1 | 8,388,582 | 479 | 423 |
+| `exp` | `__expf` | 1 | 2 + floor(abs(1.173 x)) | 9,334 | 63 | 8,388,518 | 477 | 316 |
+| `exp2` | `exp2f` | 1 | 2 (full range) | 7,920 | 2 | 8,388,564 | 351 | 318 |
+| `expm1` | `expm1f` | 1 | 1 (full range) | 10,649 | 1 | 8,386,774 | 518 | 514 |
+| `floor` | `floorf` | 0 | 0 (full range) | 8,579 | 0 | 1,065,353,216 | 250 | 250 |
+| `log` | `logf` | 1 | 1 (full range) | 8,213 | 1 | 1,020,351,408 | 511 | 271 |
+| `log` | `__logf` | 1 | 2^-21.41 absolute on [0.5, 2], 3 ULP otherwise | 8,213 | 24,321,578 | 1,020,351,408 | 511 | 271 |
+| `log10` | `log10f` | 1 | 2 (full range) | 8,213 | 2 | 1,030,244,328 | 511 | 271 |
+| `log10` | `__log10f` | 1 | 2^-24 absolute on [0.5, 2], 3 ULP otherwise | 8,213 | 23,699,219 | 1,030,244,328 | 511 | 271 |
+| `log1p` | `log1pf` | 1 | 1 (full range) | 7,012 | 1 | 8,388,607 | 523 | 519 |
+| `log2` | `log2f` | 1 | 1 (full range) | 8,213 | 1 | 1,015,283,712 | 511 | 271 |
+| `log2` | `__log2f` | 1 | 2^-22 absolute on [0.5, 2], 2 ULP otherwise | 8,213 | 23,947,836 | 1,015,283,712 | 511 | 271 |
+| `round` | `roundf` | 0 | 0 (full range) | 8,579 | 0 | 0 | 0 | 0 |
+| `rsqrt` | `rsqrtf` | 1 | 2 (full range) | 8,073 | 1 | 545,259,519 | 511 | 271 |
+| `sin` | `sinf` | 1 | 2 (full range) | 9,528 | 1 | 8,386,774 | 504 | 502 |
+| `sin` | `__sinf` | 1 | 2^-21.41 absolute on [-pi, pi], larger otherwise | 9,528 | 2,120,236,319 | 2,120,236,319 | 0 | 0 |
+| `sincos` (out 1) | `sincosf` | 1 / 1 | 2 (full range) | 9,528 | 1 | 8,386,774 | 504 | 502 |
+| `sincos` (out 2) | `sincosf` | 1 / 1 | 2 (full range) | 9,528 | 1 | 1 | 0 | 0 |
+| `sincos` (out 1) | `__sincosf` | 1 / 1 | same as __sinf: 2^-21.41 absolute on [-pi, pi] | 9,528 | 2,120,236,319 | 2,120,236,319 | 0 | 0 |
+| `sincos` (out 2) | `__sincosf` | 1 / 1 | same as __cosf: 2^-21.19 absolute on [-pi, pi] | 9,528 | 2,130,706,432 | 2,130,706,432 | 0 | 0 |
+| `sinh` | `sinhf` | 1 | 3 (full range) | 7,363 | 2 | 8,388,607 | 530 | 522 |
+| `sqrt` | `sqrtf` | 0 | 0 (-prec-sqrt=true default; 1 on sm_5.2+ otherwise) | 8,373 | 0 | 536,870,911 | 511 | 271 |
+| `tan` | `tanf` | 3 | 4 (full range) | 14,528 | 2 | 8,386,774 | 504 | 502 |
+| `tan` | `__tanf` | 3 | derived from __sinf(x) * (1/__cosf(x)), no figure | 14,528 | 3,408,824,906 | 3,408,824,906 | 0 | 0 |
+| `tanh` | `tanhf` | 2 | 2 (full range) | 7,233 | 2 | 8,386,774 | 522 | 516 |
+| `trunc` | `truncf` | 0 | 0 (full range) | 8,579 | 0 | 0 | 0 | 0 |
 | `atan2` | `atan2f` | 2 | 3 (full range) | 11,588 | 2 | 1,070,141,403 | 1,047 | 1,036 |
+| `copysign` | `copysignf` | 0 | no ULP figure in the appendix | 8,728 | 0 | 0 | 0 | 0 |
+| `fmod` | `fmodf` | 0 | 0 (full range) | 15,444 | 0 | 2,155,289,972 | 2,549 | 2,549 |
 | `hypot` | `hypotf` | 2 | 3 (full range) | 20,390 | 1 | 11,822,445 | 1,239 | 1,037 |
+| `max` | `fmaxf` | 0 | no ULP figure in the appendix | 11,863 | 0 | 8,388,607 | 503 | 0 |
+| `min` | `fminf` | 0 | no ULP figure in the appendix | 11,863 | 0 | 8,388,607 | 497 | 0 |
+| `pow` | `powf` | 1 | 4 (full range) | 13,217 | 1 | 1,073,741,824 | 946 | 608 |
+| `pow` | `__powf` | 1 | derived from exp2f(y * __log2f(x)), no figure | 13,217 | 4,286,578,687 | 4,286,578,687 | 902 | 0 |
+| `remainder` | `remainderf` | 0 | 0 (full range) | 15,444 | 0 | 2,151,437,056 | 2,606 | 2,606 |
+| `fma` | `fmaf` | 0 | 0 (full range) | 12,468 | 0 | 4,286,578,687 | 926 | 924 |
+
+The typed rows are exact with both flags for `__finitef`, `__isinff`, `__isnanf` and
+`lroundf`. `llroundf` disagrees with the golden on 1,310 of its 8,579 points with both
+flags, the same points: the golden pins `LLONG_MIN` for out-of-range and NaN inputs where the
+C standard leaves the value unspecified, so this is a contract difference and not a flush.
+No in-range row disagrees.
+
+| function | measured on | type | points | differing | mismatches off | mismatches on |
+|---|---|---|---:|---:|---:|---:|
+| `isfinite` | `__finitef` | `bool` | 8,546 | 0 | 0 | 0 |
+| `isinf` | `__isinff` | `bool` | 8,546 | 0 | 0 | 0 |
+| `isnan` | `__isnanf` | `bool` | 8,546 | 0 | 0 | 0 |
+| `llround` | `llroundf` | `int64` | 8,579 | 0 | 1,310 | 1,310 |
+| `lround` | `lroundf` | `int64` | 8,246 | 0 | 0 | 0 |
 
 **The problem is not `exp`: it is every function that touches a subnormal**, on the
-argument side or on the result side. Thirteen of the fourteen libdevice rows are past the
-bound NVIDIA documents for them once the flag is on, and none of them is past it with the
-flag off — the measurement agrees with the incumbent's own table before it is asked to
-disagree with it. `ulpgrad` is the column that does not move: its bounds hold under the
-flag, and what measures that is `ftz_check` — the same headers compiled twice and compared
-bit for bit on the golden sample and on every float32 subnormal argument — not this run.
+argument side or on the result side. Thirty-two of the thirty-nine rows with a documented ULP
+figure are past it once the flag is on, and none of them is past it with the flag off — the
+measurement agrees with the incumbent's own table before it is asked to disagree with it.
+`ulpgrad` is the column that does not move: its bounds hold under the flag, and what measures
+that is `ftz_check` — the same headers compiled twice and compared bit for bit on the golden
+sample and on every float32 subnormal argument — not this run.
 The `libdevice` columns are the same sample measured, not the bound, so a measured figure
 can sit below the documented one: `erf` measures 1 against a documented 2, which the
 side-by-side table below reads as `equal`, not a win.
-`cos` is the one silence, and the arithmetic says why: the cosine of a subnormal is 1, so
-no subnormal reaches an operation. The two trig intrinsics are the other silence: `__sinf`
-and `__cosf` change none of their 9,528 points, where libdevice's `sinf` changes 504.
+`acosf`, `acoshf`, `cosf`, `coshf`, `roundf`, `sincosf`'s cosine output and `truncf` keep
+their bits and their bound; `cos` is still the clearest silence, because the cosine of a
+subnormal is 1 and no subnormal reaches an operation. `copysignf`, `__cosf`, `__sinf`,
+`__sincosf` and `__tanf` also change none of their points; `roundf` and `truncf` round a
+subnormal to a signed zero, and a flushed operand gives the same zero.
 
 One number carries both shapes. `-87.3365` is a subnormal result of `exp` and a subnormal
-argument of `log`: `exp` of `0xC2AEAC50` is the subnormal `0x007FFFE6` and the flagged
-build answers zero, 8,388,582 ULP away; `log` of `0x007FFFFC` has `-87.3365` as its answer
-and the flagged build answers `-inf`, 1,020,351,408 ULP away. `erfc` is the widest damage
-by count rather than by distance, 1,459 of its 12,057 points, and it is the one function
-the library never had to fix: `erfc` of a large argument is a subnormal result and nothing
-else.
+argument of `log`: `exp` of `0xC2AEAC50` is the subnormal `0x007FFFE6` and the flagged build
+answers zero, 8,388,582 ULP away; `log` of `0x007FFFFC` has `-87.3365` as its answer and the
+flagged build answers `-inf`, 1,020,351,408 ULP away. `atan2f` is the largest distance of
+the run: `(0x00000001, 0x00000000)` has `pi/2` as its answer and the flushed build answers
+zero, 1,070,141,403 ULP away. `fmodf` and `remainderf` are the widest damage by count,
+2,549 of 15,444 points and 2,606 of 15,444, against a documented 0 ULP.
 
-The appendix does not always promise a ULP figure. `__logf` and `__log2f` are an absolute
-error on `[0.5, 2]` and a ULP figure outside it; `__sinf` and `__cosf` are an absolute
-error on `[-pi, pi]` and nothing beyond, which is why 3,149 of their 9,528 points have no
-documented bound at all and why their `max ULP` column is a magnitude rather than a
+The appendix does not always promise a ULP figure. `__logf`, `__log2f` and `__log10f` are an
+absolute error on `[0.5, 2]` and a ULP figure outside it; `__sinf` and `__cosf` are an
+absolute error on `[-pi, pi]` and nothing beyond, which is why 3,149 of their 9,528 points
+have no documented bound at all and why their `max ULP` column is a magnitude rather than a
 claim — an absolute error of `2^-21` near a zero result is millions of ULP. Only `__expf`
 carries a full-range ULP formula, and 316 of its 9,334 points are past it under the flag.
-
-`__tanf` is not in the table on purpose: this run predates the library's `tan`, and comparing the
-intrinsic against another function's golden sample would describe the wrong function. A number
-from the wrong reference is worse than no number.
+`__tanf` and `__powf` are documented as derived from other intrinsics with no figure of their
+own, so they carry no bound; the measurement still records how far they move and how many
+points differ.
 
 The record of the run is `data/ftz-comparison.json` and the `data/ftz-comparison.md` it
 generates: the same table, the worst input of every row, the points compared bit for bit
 because a NaN is at an end, and the provenance. `tests\device\ftz_libdevice.bat` rebuilds
-both binaries and rewrites both files.
+both binaries and rewrites both files; on WSL2 the two nvcc calls are listed in the record.
 The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ### Documented bounds, side by side
@@ -507,30 +562,51 @@ same function in the CUDA 12.6 Programming Guide, appendix *Mathematical Functio
 ([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions)).
 The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`; the `libdevice`
 column is documented, not measured here: check it against your toolkit's table. The functions
-added after this table — the hyperbolic family, `sqrt`, `cbrt`, `log10`, `atan`, `tan`, the
-remainder pair, `fma` and the M14 service functions — have no row in it.
+whose appendix entry is `0 (full range)` (`ceil`, `floor`, `trunc`, `round`, `fma`, `fmod`,
+`remainder`, `sqrt` under the default `-prec-sqrt=true`) sit at the same zero as the library.
+`__tanf`, `__powf`, `fabsf`, `copysignf`, `fmaxf`, `fminf`, the three predicates,
+`lroundf`, `llroundf` and the ML functions have no documented ULP figure to compare against,
+and the intrinsics and the `sincos` outputs are listed in the table above.
 
 | Function | ulpgrad | `libdevice` | |
 |---|---:|---:|---|
+| `acos` | 1 | 2 | better |
+| `acosh` | 2 | 4 | better |
+| `asin` | 2 | 2 | equal |
+| `asinh` | 2 | 3 | better |
+| `atan` | 2 | 2 | equal |
+| `atan2` | 2 | 3 | better |
+| `atanh` | 2 | 3 | better |
+| `cbrt` | 1 | 1 | equal |
+| `ceil` | 0 | 0 | equal |
+| `cos` | 1 | 2 | better |
+| `cosh` | 1 | 2 | better |
 | `erf` | 2 | 2 | equal |
 | `erfc` | 3 | 4 | better |
 | `exp` | 1 | 2 | better |
 | `exp2` | 1 | 2 | better |
+| `expm1` | 1 | 1 | equal |
+| `floor` | 0 | 0 | equal |
+| `fma` | 0 | 0 | equal |
+| `fmod` | 0 | 0 | equal |
+| `hypot` | 2 | 3 | better |
+| `log` | 1 | 1 | equal |
+| `log10` | 1 | 2 | better |
+| `log1p` | 1 | 1 | equal |
+| `log2` | 1 | 1 | equal |
+| `pow` | 1 | 4 | better |
+| `remainder` | 0 | 0 | equal |
+| `round` | 0 | 0 | equal |
 | `rsqrt` | 1 | 2 | better |
 | `sin` | 1 | 2 | better |
-| `cos` | 1 | 2 | better |
 | `sincos` | 1 / 1 | 2 | better |
-| `asin` | 2 | 2 | equal |
-| `acos` | 1 | 2 | better |
-| `atan2` | 2 | 3 | better |
-| `hypot` | 2 | 3 | better |
-| `pow` | 1 | 8 | better |
-| `log` | 1 | 1 | equal |
-| `log2` | 1 | 1 | equal |
-| `log1p` | 1 | 1 | equal |
+| `sinh` | 1 | 3 | better |
+| `sqrt` | 0 | 0 | equal |
+| `tan` | 3 | 4 | better |
 | `tanh` | 2 | 2 | equal |
+| `trunc` | 0 | 0 | equal |
 
-Eleven better, six equal, none worse.
+18 better, 17 equal, 0 worse.
 
 ## icpx 2026.0: the fast model on by default, and -fno-fast-math
 

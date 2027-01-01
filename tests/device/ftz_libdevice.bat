@@ -1,5 +1,6 @@
 @echo off
 rem What libdevice and the `__` intrinsics lose under -ftz=true, on the golden sample.
+rem Covers every float32 scalar golden file that has a libdevice or intrinsic counterpart.
 rem
 rem The same translation unit, ftz_libdevice.cu, compiled twice with nvcc: the only
 rem difference between the two binaries is -ftz=false against -ftz=true. Each one
@@ -61,7 +62,7 @@ if not "%RC%"=="0" (
   goto fail
 )
 
-python tools\ftz_report.py --off-log "%OFF_LOG%" --off-dump "%OFF_DUMP%" --on-log "%ON_LOG%" --on-dump "%ON_DUMP%" --flags "%FLAGS%" --source "%SRC%" --output "data\ftz-comparison"
+python tools\ftz_report.py --off-log "%OFF_LOG%" --off-dump "%OFF_DUMP%" --on-log "%ON_LOG%" --on-dump "%ON_DUMP%" --flags "%FLAGS%" --source "%SRC%" --shell bat --output "data\ftz-comparison"
 if errorlevel 1 goto fail
 echo.
 echo run logs: %OFF_LOG%, %ON_LOG%

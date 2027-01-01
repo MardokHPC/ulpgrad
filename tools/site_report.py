@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Builds the static ULP/FTZ viewer page from the committed measurement JSON files.
+"""Builds the ulpgrad product page with the ULP/FTZ viewer from committed data.
 
-Everything on the page comes from data/error-bounds.json and
-data/ftz-comparison.json: the summary sentence, the charts and the provenance.
-The output is one HTML file with inline CSS, JS and data; the only network
-references are ordinary <a> links. No number is typed into the template.
+Everything numeric on the page comes from VERSION and the committed JSON files:
+data/error-bounds.json (declared bounds), data/error-bounds-fp64.json (the
+opt-in fp64 line), data/ftz-comparison.json (libdevice and intrinsics under
+-ftz=true) and data/modal-device-check.json (the seven-GPU record). The page
+itself carries no hand-typed count. The output is one HTML file that links the
+site stylesheet ../assets/css/main.css and ../assets/js/main.js: no other
+network request, no font or script from outside the site.
 """
 
 import argparse
@@ -14,11 +17,20 @@ import sys
 from pathlib import Path
 
 BOUNDS_NAME = "data/error-bounds.json"
+BOUNDS64_NAME = "data/error-bounds-fp64.json"
 FTZ_NAME = "data/ftz-comparison.json"
+MODAL_NAME = "data/modal-device-check.json"
+VERSION_NAME = "VERSION"
 REPO_URL = "https://github.com/MardokHPC/ulpgrad"
-README_URL = REPO_URL + "#readme"
-FTZ_DOC_URL = REPO_URL + "/blob/main/docs/ftz.md"
+README_URL = REPO_URL + "/blob/main/README.md"
+CONTRIBUTING_URL = REPO_URL + "/blob/main/CONTRIBUTING.md"
+DOCS_URL = REPO_URL + "/blob/main/docs/"
+FTZ_DOC_URL = DOCS_URL + "ftz.md"
+ERROR_TABLES_URL = DOCS_URL + "error-tables.md"
+FUNCTIONS_URL = DOCS_URL + "functions.md"
+LICENSE_URL = REPO_URL + "/blob/main/LICENSE"
 SITE_URL = "https://mardokhpc.github.io/"
+ASSET_VERSION = "0.2.0"
 
 
 def esc(value):
@@ -32,7 +44,10 @@ def format_number(value):
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bounds", default=BOUNDS_NAME, help="declared bounds JSON")
+    parser.add_argument("--bounds64", default=BOUNDS64_NAME, help="fp64 bounds JSON")
     parser.add_argument("--ftz", default=FTZ_NAME, help="FTZ comparison JSON")
+    parser.add_argument("--modal", default=MODAL_NAME, help="seven-GPU record JSON")
+    parser.add_argument("--version-file", default=VERSION_NAME, help="VERSION file")
     parser.add_argument(
         "--out",
         default="site/ulpgrad/index.html",
@@ -41,97 +56,265 @@ def parse_arguments():
     return parser.parse_args()
 
 
-def load_inputs(arguments):
-    with open(arguments.bounds, encoding="utf-8") as stream:
-        bounds_doc = json.load(stream)
-    with open(arguments.ftz, encoding="utf-8") as stream:
-        ftz_doc = json.load(stream)
+def load_json(path):
+    with open(path, encoding="utf-8") as stream:
+        return json.load(stream)
 
-    bounds_by_name = {}
+
+def load_version(path):
+    with open(path, encoding="utf-8") as stream:
+        return stream.read().strip()
+
+
+def load_inputs(arguments):
+    bounds_doc = load_json(arguments.bounds)
+    bounds64_doc = load_json(arguments.bounds64)
+    ftz_doc = load_json(arguments.ftz)
+    modal_doc = load_json(arguments.modal)
+    version = load_version(arguments.version_file)
+
+    if ftz_doc.get("schema") != 2:
+        sys.exit("error: %s is schema %r, the page needs schema 2" % (arguments.ftz, ftz_doc.get("schema")))
+
+    bounds_by_key = {}
+    scalar_names = []
+    all_names = []
     for entry in bounds_doc["functions"]:
-        if entry.get("output", 0) != 0:
+        name = entry["name"]
+        if name not in all_names:
+            all_names.append(name)
+        if name.startswith("complex_"):
             continue
-        bounds_by_name[entry["name"]] = entry
+        if name not in scalar_names:
+            scalar_names.append(name)
+        key = (name, entry.get("output", 0))
+        if key in bounds_by_key:
+            sys.exit("error: %s carries %s output %d twice" % (arguments.bounds, name, key[1]))
+        bounds_by_key[key] = entry
 
     rows = ftz_doc["rows"]
-    libdevice_rows = [row for row in rows if not row["intrinsic"]]
-    intrinsic_by_function = {row["function"]: row for row in rows if row["intrinsic"]}
-    functions = [row["function"] for row in libdevice_rows]
-
-    if not functions:
-        sys.exit("error: the FTZ record carries no libdevice rows")
-    for name in functions:
-        if name not in bounds_by_name:
-            sys.exit("error: %s has no entry in %s" % (name, arguments.bounds))
-        bounds_entry = bounds_by_name[name]
-        if bounds_entry.get("outputs", 1) != 1:
-            sys.exit("error: %s has multiple outputs, the page expects one" % name)
-        ftz_buckets = next(row["buckets"] for row in libdevice_rows if row["function"] == name)
-        if [b["range"] for b in bounds_entry["buckets"]] != [b["range"] for b in ftz_buckets]:
-            sys.exit("error: %s has different buckets in the two JSON files" % name)
-        if [b["points"] for b in bounds_entry["buckets"]] != [b["points"] for b in ftz_buckets]:
-            sys.exit("error: %s has different bucket point counts in the two JSON files" % name)
     for row in rows:
-        if row["function"] not in bounds_by_name:
-            sys.exit("error: %s row %s has no declared bound" % (row["function"], row["implementation"]))
-        if len(row["buckets"]) != len(bounds_by_name[row["function"]]["buckets"]):
-            sys.exit("error: %s bucket count disagrees" % row["implementation"])
-    return bounds_doc, ftz_doc, bounds_by_name, libdevice_rows, intrinsic_by_function, functions
+        key = (row["function"], row["output"])
+        if key not in bounds_by_key:
+            sys.exit("error: %s row %s output %d has no declared bound" % (arguments.ftz, row["function"], row["output"]))
+        entry = bounds_by_key[key]
+        if entry.get("outputs", 1) != row["outputs"]:
+            sys.exit("error: %s output count disagrees with %s" % (row["function"], arguments.bounds))
+        ftz_ranges = [bucket["range"] for bucket in row["buckets"]]
+        bounds_ranges = [bucket["range"] for bucket in entry["buckets"]]
+        if ftz_ranges != bounds_ranges:
+            sys.exit("error: %s output %d has different buckets in the two JSON files" % key)
+        ftz_points = [bucket["points"] for bucket in row["buckets"]]
+        bounds_points = [bucket["points"] for bucket in entry["buckets"]]
+        if ftz_points != bounds_points:
+            sys.exit(
+                "error: %s output %d has different bucket point counts in the two JSON files" % key
+            )
+        if entry.get("output_type", "binary32") != row["output_type"]:
+            sys.exit("error: %s output %d type disagrees with %s" % (key[0], key[1], arguments.bounds))
+
+    binary_rows = [row for row in rows if row["output_type"] == "binary32"]
+    typed_rows = [row for row in rows if row["output_type"] != "binary32"]
+    covered = {row["function"] for row in rows}
+    missing = [name for name in scalar_names if name not in covered]
+    if missing != ftz_doc.get("functions_without_row", missing):
+        sys.exit("error: %s and %s disagree on the functions without a row" % (arguments.ftz, arguments.bounds))
+
+    entries = []
+    for entry in bounds_doc["functions"]:
+        name = entry["name"]
+        if name.startswith("complex_"):
+            continue
+        if entry.get("output_type", "binary32") != "binary32":
+            continue
+        output = entry.get("output", 0)
+        label = name if entry.get("outputs", 1) == 1 else "%s (out %d)" % (name, output + 1)
+        entries.append(
+            {
+                "key": "%s#%d" % (name, output),
+                "function": name,
+                "output": output,
+                "outputs": entry.get("outputs", 1),
+                "label": label,
+            }
+        )
+    return {
+        "bounds": bounds_doc,
+        "bounds64": bounds64_doc,
+        "ftz": ftz_doc,
+        "modal": modal_doc,
+        "version": version,
+        "bounds_by_key": bounds_by_key,
+        "scalar_names": scalar_names,
+        "all_names": all_names,
+        "binary_rows": binary_rows,
+        "typed_rows": typed_rows,
+        "missing": missing,
+        "entries": entries,
+    }
 
 
-def build_summary(bounds_by_name, libdevice_rows, functions):
-    total = len(libdevice_rows)
-    over_off = sum(1 for row in libdevice_rows if row["over_bound_off"] > 0)
-    over_on = sum(1 for row in libdevice_rows if row["over_bound_on"] > 0)
-    steady = [
-        row["function"]
-        for row in libdevice_rows
-        if row["differing_points"] == 0
-        and row["max_ulp_on"] == row["max_ulp_off"]
+def scalar_stats(context):
+    bounds_by_key = context["bounds_by_key"]
+    scalar_names = context["scalar_names"]
+    bounds = [
+        bounds_by_key[(name, output)]["max_ulp"]
+        for (name, output), entry in bounds_by_key.items()
+        if entry.get("output_type", "binary32") == "binary32" and "max_ulp" in entry
     ]
-    bounds = [bounds_by_name[name]["max_ulp"] for name in functions]
     low, high = min(bounds), max(bounds)
+    golden_points = sum(
+        next(
+            entry["points"]
+            for entry in context["bounds"]["functions"]
+            if entry["name"] == name and entry.get("output", 0) == 0
+        )
+        for name in context["all_names"]
+    )
+    files = len(context["all_names"])
+    scalar_points = sum(
+        next(
+            entry["points"]
+            for entry in context["bounds"]["functions"]
+            if entry["name"] == name and entry.get("output", 0) == 0
+        )
+        for name in scalar_names
+    )
+    return {
+        "scalar_functions": len(scalar_names),
+        "low": low,
+        "high": high,
+        "golden_points": golden_points,
+        "golden_files": files,
+        "scalar_points": scalar_points,
+    }
 
-    first = (
-        "With <code>-ftz=false</code>, %d of %d libdevice implementations are past the "
-        "documented bound; with <code>-ftz=true</code>, %d of %d are." % (over_off, total, over_on, total)
-    )
-    if steady:
-        verb = "is" if len(steady) == 1 else "are"
-        second = " %s %s unchanged under the flag." % (", ".join(steady), verb)
-    else:
-        second = ""
-    third = (
-        " The declared <code>ulpgrad</code> bounds on these functions range from %d to %d ULP, "
-        "not a single flat bound for every function." % (low, high)
-    )
-    stats = [
-        ("%d / %d" % (over_off, total), "libdevice rows past documented bound, -ftz=false"),
-        ("%d / %d" % (over_on, total), "libdevice rows past documented bound, -ftz=true"),
-        ("%d–%d ULP" % (low, high), "declared ulpgrad bounds on these functions"),
+
+def device_stats(modal_doc):
+    architectures = modal_doc.get("architectures", [])
+    states = [
+        suite.get("state")
+        for architecture in architectures
+        for suite in architecture.get("suites", [])
     ]
-    return first + second + third, stats
+    parity = None
+    mismatch = 0
+    for architecture in architectures:
+        for suite in architecture.get("suites", []):
+            if suite.get("name") == "exp_smoke":
+                parity = suite.get("parity")
+                total = suite.get("total") or ""
+                if "0 mismatch" not in total:
+                    mismatch += 1
+    arches = [architecture.get("arch") for architecture in architectures]
+    return {
+        "gpus": len(architectures),
+        "arches": arches,
+        "first_arch": arches[0] if arches else "",
+        "last_arch": arches[-1] if arches else "",
+        "all_pass": bool(states) and all(state == "PASS" for state in states),
+        "suites_per_gpu": len(architectures[0].get("suites", [])) if architectures else 0,
+        "parity": parity or 0,
+        "mismatch": mismatch,
+        "date": modal_doc.get("date", ""),
+        "image": modal_doc.get("image", ""),
+    }
 
 
-def build_payload(bounds_doc, ftz_doc, bounds_by_name, functions):
+def ftz_stats(context):
+    binary_rows = context["binary_rows"]
+    documented = [row for row in binary_rows if row["documented_bound_ulp"] >= 0]
+    over_off = sum(1 for row in documented if row["over_bound_off"] > 0)
+    over_on = sum(1 for row in documented if row["over_bound_on"] > 0)
+    formula = [row for row in binary_rows if row["documented"].startswith("2 + floor")]
+    intrinsics = [row for row in binary_rows if row["intrinsic"]]
+    libdevice = [row for row in binary_rows if not row["intrinsic"]]
+    return {
+        "rows": len(context["ftz"]["rows"]),
+        "binary_rows": len(binary_rows),
+        "libdevice_rows": len(libdevice),
+        "intrinsic_rows": len(intrinsics),
+        "typed_rows": len(context["typed_rows"]),
+        "documented": len(documented),
+        "over_off": over_off,
+        "over_on": over_on,
+        "documented_functions": len({row["function"] for row in binary_rows} | {row["function"] for row in context["typed_rows"]}),
+        "measured_functions": len({row["function"] for row in context["ftz"]["rows"]}),
+        "golden_files": context["ftz"].get("golden_files", 0),
+        "golden_points": context["ftz"].get("golden_points", 0),
+        "formula_implementation": formula[0]["implementation"] if formula else "",
+        "formula_over_on": formula[0]["over_bound_on"] if formula else 0,
+        "formula_points": formula[0]["points"] if formula else 0,
+    }
+
+
+def build_summary(context, scalar, ftz):
+    first = (
+        "With <code>-ftz=false</code>, <strong>%d</strong> of <strong>%d</strong> rows that carry a "
+        "documented ULP figure are past it; with <code>-ftz=true</code>, <strong>%d</strong> of "
+        "<strong>%d</strong> are."
+        % (ftz["over_off"], ftz["documented"], ftz["over_on"], ftz["documented"])
+    )
+    second = (
+        " The declared <code>ulpgrad</code> bounds on the %d <code>float32</code> scalar functions "
+        "range from %d to %d ULP, not one flat bound for every function."
+        % (scalar["scalar_functions"], scalar["low"], scalar["high"])
+    )
+    third = " %d of those %d functions have a libdevice or intrinsic row; %d have none." % (
+        ftz["measured_functions"],
+        scalar["scalar_functions"],
+        len(context["missing"]),
+    )
+    fourth = ""
+    if ftz["formula_implementation"]:
+        fourth = (
+            " The <code>%s</code> intrinsic carries a formula instead of a ULP figure and the flag "
+            "puts %s of its %s points past it."
+            % (
+                esc(ftz["formula_implementation"]),
+                format_number(ftz["formula_over_on"]),
+                format_number(ftz["formula_points"]),
+            )
+        )
+    return first + second + third + fourth
+
+
+def build_payload(context):
     bounds_payload = {}
-    for name in functions:
-        entry = bounds_by_name[name]
-        bounds_payload[name] = {
-            "max_ulp": entry["max_ulp"],
-            "buckets": [
+    for entry in context["bounds"]["functions"]:
+        name = entry["name"]
+        if name.startswith("complex_"):
+            continue
+        output = entry.get("output", 0)
+        if output != 0:
+            continue
+        records = []
+        for other in context["bounds"]["functions"]:
+            if other["name"] != name or other.get("output_type", "binary32") != "binary32":
+                continue
+            records.append(
                 {
-                    "range": bucket["range"],
-                    "max_ulp": bucket["max_ulp"],
-                    "points": bucket["points"],
+                    "output": other.get("output", 0),
+                    "max_ulp": other["max_ulp"],
+                    "buckets": [
+                        {
+                            "range": bucket["range"],
+                            "max_ulp": bucket["max_ulp"],
+                            "points": bucket["points"],
+                        }
+                        for bucket in other["buckets"]
+                    ],
                 }
-                for bucket in entry["buckets"]
-            ],
-        }
+            )
+        bounds_payload[name] = {"outputs": entry.get("outputs", 1), "records": records}
+
     row_fields = (
         "function",
         "implementation",
         "intrinsic",
+        "output",
+        "outputs",
+        "output_type",
         "points",
         "max_ulp_off",
         "max_ulp_on",
@@ -143,7 +326,9 @@ def build_payload(bounds_doc, ftz_doc, bounds_by_name, functions):
         "points_without_documented_bound",
     )
     rows_payload = []
-    for row in ftz_doc["rows"]:
+    for row in context["ftz"]["rows"]:
+        if row["output_type"] != "binary32":
+            continue
         item = {key: row[key] for key in row_fields}
         item["buckets"] = [
             {
@@ -157,29 +342,20 @@ def build_payload(bounds_doc, ftz_doc, bounds_by_name, functions):
         rows_payload.append(item)
     return {
         "bounds": bounds_payload,
-        "functions": functions,
+        "entries": context["entries"],
         "rows": rows_payload,
-        "bounds_provenance": {
-            "generated_by": bounds_doc.get("generated_by", ""),
-            "date": bounds_doc.get("date", ""),
-            "machine": bounds_doc.get("machine", {}),
-            "function_rows": len(bounds_doc["functions"]),
-        },
-        "ftz_provenance": {
-            "generated": ftz_doc.get("generated", ""),
-            "device": ftz_doc.get("device", {}),
-            "toolchain": ftz_doc.get("toolchain", {}),
-        },
+        "functions_without_row": context["missing"],
     }
 
 
-def dl(pairs):
-    return "<dl>" + "".join(
-        "<dt>%s</dt><dd>%s</dd>" % (esc(name), value) for name, value in pairs
-    ) + "</dl>"
+def dl(pairs, extra="facts"):
+    return '<dl class="%s">%s</dl>' % (
+        extra,
+        "".join("<dt>%s</dt><dd>%s</dd>" % (esc(name), value) for name, value in pairs),
+    )
 
 
-def build_provenance(bounds_doc, ftz_doc, libdevice_rows, bounds_by_name, functions):
+def build_provenance(context, ftz_doc, bounds_doc, modal_doc):
     machine = bounds_doc.get("machine", {})
     device = ftz_doc.get("device", {})
     toolchain = ftz_doc.get("toolchain", {})
@@ -194,18 +370,20 @@ def build_provenance(bounds_doc, ftz_doc, libdevice_rows, bounds_by_name, functi
             % (esc(machine.get("os", "")), esc(machine.get("arch", "")), esc(machine.get("cpu", ""))),
         ),
         ("compiler", esc(machine.get("compiler", ""))),
-        ("entries", "%d float32 outputs" % len(bounds_doc.get("functions", []))),
+        ("entries", "%d float32 rows" % len(bounds_doc.get("functions", []))),
     ]
     modified = ftz_doc.get("modified_tracked_files", [])
     modified_text = (
-        ", ".join("<code>%s</code>" % esc(name) for name in modified)
-        if modified
-        else "none"
+        ", ".join("<code>%s</code>" % esc(name) for name in modified) if modified else "none"
     )
     ftz_pairs = [
         ("file", "<code>%s</code>" % FTZ_NAME),
         ("generated", esc(ftz_doc.get("generated", ""))),
-        ("commit", "<code>%s</code> on <code>%s</code>" % (esc(ftz_doc.get("commit", "")), esc(ftz_doc.get("branch", "")))),
+        (
+            "commit",
+            "<code>%s</code> on <code>%s</code>"
+            % (esc(ftz_doc.get("commit", "")), esc(ftz_doc.get("branch", ""))),
+        ),
         (
             "device",
             "%s, %s" % (esc(device.get("name", "")), esc(device.get("compute_capability", ""))),
@@ -222,8 +400,8 @@ def build_provenance(bounds_doc, ftz_doc, libdevice_rows, bounds_by_name, functi
         ),
         (
             "toolchain",
-            "nvcc %s, host MSVC %s"
-            % (esc(toolchain.get("nvcc", "")), esc(toolchain.get("host_msvc", ""))),
+            "nvcc %s, host %s"
+            % (esc(toolchain.get("nvcc", "")), esc(toolchain.get("host", ""))),
         ),
         ("reference", "<code>%s</code>" % esc(ftz_doc.get("reference", ""))),
         (
@@ -232,162 +410,278 @@ def build_provenance(bounds_doc, ftz_doc, libdevice_rows, bounds_by_name, functi
             % (format_number(ftz_doc.get("golden_files", 0)), format_number(ftz_doc.get("golden_points", 0))),
         ),
         (
+            "coverage",
+            "%s of %s float32 scalar functions; %s without a row"
+            % (
+                format_number(ftz_doc.get("scalar_functions", 0) - len(ftz_doc.get("functions_without_row", []))),
+                format_number(ftz_doc.get("scalar_functions", 0)),
+                ", ".join("<code>%s</code>" % esc(name) for name in ftz_doc.get("functions_without_row", []))
+                or "none",
+            ),
+        ),
+        (
             "flag probe",
             "<code>-ftz=false</code> %s, <code>-ftz=true</code> %s"
             % (esc(probe.get("ftz_off", "")), esc(probe.get("ftz_on", ""))),
         ),
         ("modified at run time", modified_text),
     ]
-    reproduce = "\n".join(ftz_doc.get("reproduce", []))
-
-    below = [
-        row
-        for row in libdevice_rows
-        if row["documented_bound_ulp"] > 0 and row["max_ulp_off"] < row["documented_bound_ulp"]
-    ]
-    if below:
-        example = below[0]
-        measured_note = (
-            " For example <code>%s</code> measures %d against a documented %d."
+    device_stats_value = device_stats(modal_doc)
+    modal_pairs = [
+        ("file", "<code>%s</code>" % MODAL_NAME),
+        ("date", esc(device_stats_value["date"])),
+        ("image", esc(device_stats_value["image"])),
+        (
+            "GPUs",
+            "%d architectures, %s to %s, %d suites each, %s"
             % (
-                esc(example["implementation"]),
-                example["max_ulp_off"],
-                example["documented_bound_ulp"],
-            )
-        )
-    else:
-        measured_note = ""
+                device_stats_value["gpus"],
+                esc(device_stats_value["first_arch"]),
+                esc(device_stats_value["last_arch"]),
+                device_stats_value["suites_per_gpu"],
+                "all PASS" if device_stats_value["all_pass"] else "not all PASS",
+            ),
+        ),
+        (
+            "parity",
+            "%s comparisons on the float32 device suite, %d mismatch"
+            % (format_number(device_stats_value["parity"]), device_stats_value["mismatch"]),
+        ),
+    ]
+    reproduce = "\n".join(ftz_doc.get("reproduce", []))
     honest = (
-        "The <code>ulpgrad</code> bars are the declared bounds from "
-        "<code>%s</code>, not measurements of this run. <code>ulpgrad</code> does not use FTZ: "
-        "its bits and its bound are the same under <code>-ftz=false</code> and "
-        "<code>-ftz=true</code>, and <code>tests/device/ftz_check.cu</code> measures that "
-        "separately. The "
-        "<code>libdevice</code> and intrinsic columns are measured on the same committed golden "
-        "sample, not the documented maxima, so a measured figure can sit below the documented "
-        "bound.%s Where no full-range ULP figure is documented, the row carries an absolute "
-        "error or a formula instead and the tooltip shows the exact documented wording."
-        % (BOUNDS_NAME, measured_note)
+        "The <code>ulpgrad</code> bars are the declared bounds from <code>%s</code>, not "
+        "measurements of this run. <code>ulpgrad</code> does not use FTZ: its bits and its bound "
+        "are the same under <code>-ftz=false</code> and <code>-ftz=true</code>, and "
+        "<code>tests/device/ftz_check.cu</code> measures that separately. The <code>libdevice</code> "
+        "and intrinsic columns are measured on the same committed golden sample, not the "
+        "documented maxima, so a measured figure can sit below the documented bound. Where no "
+        "full-range ULP figure is documented, the row carries an absolute error, a formula or no "
+        "figure at all, and the tooltip shows the exact documented wording. The <code>bool</code> "
+        "and <code>int64</code> service outputs are compared exact against the golden and are "
+        "listed in the table above, not in the ULP chart." % BOUNDS_NAME
     )
     links = (
-        '<a href="%s">ulpgrad on GitHub</a>'
-        '<a href="%s">README</a>'
-        '<a href="%s">docs/ftz.md</a>'
+        '<a class="section-link" href="%s">ulpgrad on GitHub</a>'
+        '<a class="section-link" href="%s">README</a>'
+        '<a class="section-link" href="%s">docs/ftz.md</a>'
         % (REPO_URL, README_URL, FTZ_DOC_URL)
     )
-    return bounds_pairs, ftz_pairs, honest, links, reproduce
+    return bounds_pairs, ftz_pairs, modal_pairs, honest, links, reproduce
 
 
-CSS = r"""
-:root { color-scheme: dark; }
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: #0e1116;
-  color: #d7dde5;
-  font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+def build_typed_table(typed_rows):
+    lines = [
+        '<table class="reg vtable">',
+        '<caption class="sr-only">Typed service outputs: libdevice calls compared exact against the golden value</caption>',
+        "<thead><tr>",
+        '<th scope="col">Function</th><th scope="col">Call</th><th scope="col">Type</th>'
+        '<th scope="col">Points</th><th scope="col">Differing</th>'
+        '<th scope="col">Mismatches, <code>-ftz=false</code></th>'
+        '<th scope="col">Mismatches, <code>-ftz=true</code></th><th scope="col">Documented</th>',
+        "</tr></thead><tbody>",
+    ]
+    for row in typed_rows:
+        lines.append(
+            "<tr><th scope=\"row\"><code>%s</code></th><td><code>%s</code></td><td><code>%s</code></td>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (
+                esc(row["function"]),
+                esc(row["implementation"]),
+                esc(row["output_type"]),
+                format_number(row["points"]),
+                format_number(row["differing_points"]),
+                format_number(row["mismatches_off"]),
+                format_number(row["mismatches_on"]),
+                esc(row["documented"]),
+            )
+        )
+    lines.append("</tbody></table>")
+    return "\n".join(lines)
+
+
+def build_no_row_note(missing):
+    if not missing:
+        return "Every float32 scalar function in the sample has a libdevice or intrinsic row."
+    named = ", ".join("<code>%s</code>" % esc(name) for name in missing)
+    return (
+        "No libdevice counterpart: %s. The library's own implementation is the only one for "
+        "those functions, so the ULP chart shows their <code>ulpgrad</code> bound alone and the "
+        "chart tooltip says so; <code>tests/device/ftz_check.cu</code> measures them under both "
+        "flags." % named
+    )
+
+
+PAGE_CSS = r"""
+/* ulpgrad page: only what main.css does not carry. Colours come from the theme tokens. */
+.page-ulpgrad .hero-grid { align-items: center; }
+.page-ulpgrad .hero-copy h1 { margin-bottom: 1rem; }
+.page-ulpgrad .truth-panel { display: grid; gap: .85rem; }
+.page-ulpgrad .stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
 }
-main { max-width: 76rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
-a { color: #8fb8ff; text-decoration: none; }
-a:hover { text-decoration: underline; }
-code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-code { font-size: 0.93em; }
-h1 {
-  font: 600 1.9rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  letter-spacing: -0.02em;
-  margin: 0;
+.page-ulpgrad .stat {
+  padding: .8rem .95rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(11, 15, 20, .72);
 }
-h2 {
-  font: 600 0.8rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: #7d8b9c;
-  margin: 0 0 0.85rem;
+.page-ulpgrad .stat-value {
+  display: block;
+  font: 700 1.3rem/1.15 var(--mono);
+  color: var(--bone);
 }
-h3 {
-  font: 600 0.82rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  margin: 0 0 0.6rem;
-  color: #d7dde5;
+.page-ulpgrad .stat-label {
+  display: block;
+  margin-top: .3rem;
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.45;
 }
-.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
-.sub { color: #9aa7b8; margin: 0.45rem 0 0; }
-.back { font: 500 0.85rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #7d8b9c; white-space: nowrap; }
-section { border-top: 1px solid #1e2530; margin-top: 2rem; padding-top: 1.4rem; }
-.lede { color: #b6c2d1; margin: 0 0 1rem; max-width: 68rem; }
-.stats { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1rem 0 0; }
-.stat { background: #131820; border: 1px solid #1e2530; border-radius: 8px; padding: 0.7rem 0.9rem; min-width: 12rem; flex: 1 1 12rem; }
-.stat-value { display: block; font: 600 1.2rem/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e6edf5; }
-.stat-label { display: block; font-size: 0.8rem; color: #8b98a9; margin-top: 0.2rem; }
-.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
-.section-head h2 { margin: 0; }
-.control { font-size: 0.85rem; color: #9aa7b8; display: inline-flex; align-items: center; gap: 0.45rem; }
-.control input[type="checkbox"] { accent-color: #8fb8ff; }
-select {
-  background: #131820; color: #d7dde5; border: 1px solid #2b3440; border-radius: 6px;
-  padding: 0.3rem 0.5rem; font: 0.9rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.page-ulpgrad .viewer-stats { margin-bottom: 2rem; }
+.page-ulpgrad .viewer-block { margin-top: 2.25rem; }
+.page-ulpgrad .viewer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .75rem 1.25rem;
+  margin-bottom: .4rem;
 }
-.legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; font-size: 0.8rem; color: #9aa7b8; margin: 0.4rem 0 0.6rem; }
-.legend span { white-space: nowrap; }
-.sw { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.1rem; margin-right: 0.35rem; }
-.sw.ulpgrad { background: #34d399; }
-.sw.libOff { background: #60a5fa; }
-.sw.libOn { background: #f87171; }
-.sw.intOff { background: #a78bfa; }
-.sw.intOn { background: #fb923c; }
-.sw.doc { background: #f8fafc; height: 0.18rem; vertical-align: 0.2rem; width: 0.9rem; }
-.chart-wrap { overflow-x: auto; padding: 0.25rem 0 0.4rem; }
-svg { display: block; width: 100%; min-width: 760px; height: auto; }
-svg text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.bar { cursor: crosshair; }
-.bar:hover { filter: brightness(1.18); }
-.note { color: #8b98a9; font-size: 0.82rem; margin: 0.55rem 0 0; }
-.flag-note {
-  margin: 0.55rem 0 0.2rem; padding: 0.55rem 0.75rem;
-  border-left: 3px solid #34d399; border-radius: 0 6px 6px 0;
-  background: #131820; color: #c8d2df; font-size: 0.85rem;
+.page-ulpgrad .viewer-head h3 { color: var(--bone); }
+.page-ulpgrad .viewer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.page-ulpgrad .control {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--text-soft);
+  font-size: .88rem;
 }
-.prov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
-.card { background: #131820; border: 1px solid #1e2530; border-radius: 8px; padding: 1rem; }
-dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; font-size: 0.85rem; }
-dt { color: #7d8b9c; }
-dd { margin: 0; color: #c8d2df; overflow-wrap: anywhere; }
-.links { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0 0; }
-details { margin-top: 1rem; color: #9aa7b8; }
-summary { cursor: pointer; }
-pre { background: #131820; border: 1px solid #1e2530; border-radius: 6px; padding: 0.75rem; overflow-x: auto; font-size: 0.78rem; color: #c8d2df; }
+.page-ulpgrad .control input[type="checkbox"] { accent-color: var(--brass); width: 1rem; height: 1rem; }
+.page-ulpgrad .control select {
+  background: var(--panel);
+  color: var(--bone);
+  border: 1px solid rgba(200, 146, 58, .5);
+  border-radius: 6px;
+  padding: .45rem .6rem;
+  font: 600 .78rem/1.2 var(--mono);
+}
+.page-ulpgrad .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
+  margin: .6rem 0 .7rem;
+  color: var(--muted);
+  font-size: .8rem;
+}
+.page-ulpgrad .legend span { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.page-ulpgrad .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; }
+.page-ulpgrad .sw--ulpgrad { background: var(--ok); }
+.page-ulpgrad .sw--libOff { background: var(--patina); }
+.page-ulpgrad .sw--libOn { background: var(--red); }
+.page-ulpgrad .sw--intOff { background: var(--brass); }
+.page-ulpgrad .sw--intOn { background: var(--amber); }
+.page-ulpgrad .sw--doc { background: var(--bone); width: .2rem; height: .9rem; }
+.page-ulpgrad .chart-wrap { overflow-x: auto; padding: .25rem 0 .4rem; }
+.page-ulpgrad .chart-wrap svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.page-ulpgrad .chart-wrap text { font-family: var(--mono); }
+.page-ulpgrad .bar { cursor: crosshair; }
+.page-ulpgrad .bar:hover { filter: brightness(1.18); }
+.page-ulpgrad .note {
+  max-width: 80ch;
+  margin-top: .65rem;
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.65;
+}
+.page-ulpgrad .flag-note {
+  max-width: 82ch;
+  margin: .7rem 0 .9rem;
+  padding: .65rem .9rem;
+  border-left: 3px solid var(--ok);
+  border-radius: 0 8px 8px 0;
+  background: rgba(123, 211, 137, .07);
+  color: var(--text-soft);
+  font-size: .88rem;
+  line-height: 1.65;
+}
+.page-ulpgrad .prov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+.page-ulpgrad .prov-grid h3 { font-size: 1.1rem; margin-bottom: .7rem; }
+.page-ulpgrad .facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: .35rem .8rem;
+  font-size: .84rem;
+  line-height: 1.55;
+}
+.page-ulpgrad .facts dt { color: var(--muted); }
+.page-ulpgrad .facts dd { color: var(--text-soft); overflow-wrap: anywhere; }
+.page-ulpgrad .vtable { min-width: 760px; }
+.page-ulpgrad .links-row { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-top: 1rem; }
+.page-ulpgrad details { margin-top: 1.1rem; color: var(--text-soft); }
+.page-ulpgrad summary { cursor: pointer; color: var(--brass-hi); font: 700 .78rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.page-ulpgrad details pre {
+  margin-top: .6rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--iron);
+  border-radius: 8px;
+  background: rgba(7, 11, 16, .92);
+  color: var(--bone);
+  font: 500 .78rem/1.8 var(--mono);
+  overflow-x: auto;
+}
+.page-ulpgrad .quickstart-steps code { overflow-wrap: anywhere; }
+.page-ulpgrad .qs-text { margin: .55rem 0 .9rem; color: var(--text-soft); font-size: .95rem; }
 .tooltip {
-  position: fixed; z-index: 10; pointer-events: none; max-width: 20rem;
-  background: #161b22; border: 1px solid #2b3440; border-radius: 6px;
-  padding: 0.5rem 0.65rem; font-size: 0.78rem; line-height: 1.45; color: #d7dde5;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  position: fixed;
+  z-index: 60;
+  max-width: 22rem;
+  pointer-events: none;
+  padding: .55rem .7rem;
+  border: 1px solid rgba(200, 146, 58, .5);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--bone);
+  font-size: .78rem;
+  line-height: 1.5;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .9);
 }
-.tooltip b { color: #f1f5f9; font-weight: 600; }
-.tooltip .muted { color: #8b98a9; }
+.tooltip b { color: var(--bone); }
+.tooltip .muted { color: var(--muted); }
 .tooltip .row { display: flex; justify-content: space-between; gap: 1rem; }
-footer { margin-top: 2.5rem; color: #6b7887; font-size: 0.85rem; }
-@media (max-width: 40rem) {
-  main { padding: 2rem 1rem 3rem; }
-  .top { flex-direction: column; }
+.tooltip .row span:last-child { font-family: var(--mono); font-size: .74rem; text-align: right; }
+@media (max-width: 560px) {
+  .page-ulpgrad .stat-grid { grid-template-columns: minmax(0, 1fr); }
 }
 """
 
-JS = r"""
+VIEWER_JS = r"""
 (function () {
   "use strict";
   var DATA = JSON.parse(document.getElementById("viewer-data").textContent);
   var NS = "http:" + "//www.w3.org/2000/svg";  // SVG namespace URI, not a network fetch
+
+  function token(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
   var COLORS = {
-    ulpgrad: "#34d399",
-    libOff: "#60a5fa",
-    libOn: "#f87171",
-    intOff: "#a78bfa",
-    intOn: "#fb923c",
-    doc: "#f8fafc",
-    grid: "#1e2530",
-    axis: "#6b7887",
-    text: "#9aa7b8"
+    ulpgrad: token("--ok"),
+    libOff: token("--patina"),
+    libOn: token("--red"),
+    intOff: token("--brass"),
+    intOn: token("--amber"),
+    doc: token("--bone"),
+    grid: token("--line"),
+    axis: token("--muted"),
+    text: token("--muted"),
+    label: token("--text-soft")
   };
-  var LOG_BASE = Math.log10(0.5);
 
   function el(name, attrs, text) {
     var node = document.createElementNS(NS, name);
@@ -409,25 +703,23 @@ JS = r"""
     if (value >= 1000) { return (value / 1000) + "k"; }
     return String(value);
   }
-  function logScale(maxValue, top, bottom) {
-    var maxExp = Math.max(1, Math.ceil(Math.log10(Math.max(maxValue || 1, 1))));
-    var minExp = LOG_BASE;
-    return {
-      minExp: minExp,
-      maxExp: maxExp,
-      y: function (value) {
-        if (value <= 0) { return bottom; }
-        var exponent = Math.log10(value);
-        var clamped = Math.max(minExp, Math.min(maxExp, exponent));
-        return bottom - ((clamped - minExp) / (maxExp - minExp)) * (bottom - top);
-      },
-      ticks: function () {
-        var ticks = [];
-        for (var e = 0; e <= maxExp; e += 1) { ticks.push(Math.pow(10, e)); }
-        return ticks;
-      }
-    };
+  function ulpText(value) {
+    return value <= 0 ? "0 (exact)" : fmt(value) + " ULP";
   }
+  function tipRow(label, value) {
+    return '<div class="row"><span class="muted">' + escHtml(label) + "</span><span>" + value + "</span></div>";
+  }
+
+  var boundsByKey = {};
+  Object.keys(DATA.bounds).forEach(function (name) {
+    DATA.bounds[name].records.forEach(function (record) { boundsByKey[name + "#" + record.output] = record; });
+  });
+  var rowsByKey = {};
+  DATA.rows.forEach(function (row) {
+    var key = row.function + "#" + row.output;
+    (rowsByKey[key] = rowsByKey[key] || []).push(row);
+  });
+  var entries = DATA.entries;
 
   var tooltip = document.getElementById("tooltip");
   function showTip(event, html) {
@@ -452,143 +744,145 @@ JS = r"""
     node.addEventListener("pointerleave", hideTip);
   }
 
-  var bounds = DATA.bounds;
-  var functions = DATA.functions;
-  var rows = DATA.rows;
-  var libRows = rows.filter(function (row) { return !row.intrinsic; });
-  var intrinsicByFunction = {};
-  rows.filter(function (row) { return row.intrinsic; }).forEach(function (row) {
-    intrinsicByFunction[row.function] = row;
-  });
-  var libByFunction = {};
-  libRows.forEach(function (row) { libByFunction[row.function] = row; });
-
-  function tipRow(label, value) {
-    return '<div class="row"><span class="muted">' + escHtml(label) + "</span><span>" + value + "</span></div>";
+  function logScale(maxValue, left, width) {
+    var maxExp = Math.max(1, Math.ceil(Math.log10(Math.max(maxValue || 1, 1))));
+    var minExp = Math.log10(0.5);
+    return {
+      minExp: minExp,
+      maxExp: maxExp,
+      x: function (value) {
+        if (value <= 0) { return left; }
+        var exponent = Math.log10(value);
+        var clamped = Math.max(minExp, Math.min(maxExp, exponent));
+        return left + ((clamped - minExp) / (maxExp - minExp)) * width;
+      },
+      ticks: function () {
+        var ticks = [];
+        for (var e = 0; e <= maxExp; e += 1) { ticks.push(Math.pow(10, e)); }
+        return ticks;
+      }
+    };
   }
-  function ulpText(value) {
-    return value <= 0 ? "0 (exact)" : fmt(value) + " ULP";
+
+  function boundTip(entry, bound, hasLib) {
+    var html = "<b>" + escHtml(entry.label) + " &middot; ulpgrad</b>" +
+      tipRow("series", "declared bound") +
+      tipRow("max ULP", fmt(bound.max_ulp)) +
+      tipRow("-ftz=false / -ftz=true", "same bound, identical bits") +
+      tipRow("source", "data/error-bounds.json");
+    if (entry.outputs > 1) { html += tipRow("output", (entry.output + 1) + " of " + entry.outputs); }
+    if (!hasLib) { html += tipRow("libdevice", "no row for this function"); }
+    return html;
+  }
+  function rowTip(entry, row, series, which) {
+    var html = "<b>" + escHtml(entry.label) + " &middot; " + escHtml(row.implementation) + "</b>" +
+      tipRow("series", series) +
+      tipRow("max ULP", ulpText(row["max_ulp_" + which])) +
+      tipRow("over bound", fmt(row["over_bound_" + which]));
+    if (row.documented_bound_ulp > 0) {
+      html += tipRow("documented bound", fmt(row.documented_bound_ulp) + " ULP");
+    }
+    html += tipRow("documented", escHtml(row.documented)) +
+      tipRow("points", fmt(row.points)) +
+      tipRow("differing", fmt(row.differing_points)) +
+      tipRow("no bound", fmt(row.points_without_documented_bound));
+    if (entry.outputs > 1) { html += tipRow("output", (entry.output + 1) + " of " + entry.outputs); }
+    return html;
   }
 
   function renderMain() {
     var svg = document.getElementById("chart-main");
     clear(svg);
     var showIntrinsics = document.getElementById("show-intrinsics").checked;
-    var width = 1120, height = 440;
-    var margin = { left: 58, right: 18, top: 18, bottom: 46 };
+    var width = 1120, rowH = 22;
+    var margin = { left: 170, right: 26, top: 34, bottom: 28 };
     var plotW = width - margin.left - margin.right;
-    var plotH = height - margin.top - margin.bottom;
+    var height = margin.top + margin.bottom + entries.length * rowH;
     svg.setAttribute("viewBox", "0 0 " + width + " " + height);
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", "Per-function maximum ULP: ulpgrad declared bound against libdevice and intrinsics, with and without -ftz=true");
 
     var maxValue = 1;
-    rows.forEach(function (row) {
-      maxValue = Math.max(maxValue, row.max_ulp_off, row.max_ulp_on, row.documented_bound_ulp);
+    entries.forEach(function (entry) {
+      var key = entry.key;
+      var bound = boundsByKey[key];
+      if (bound && bound.max_ulp) { maxValue = Math.max(maxValue, bound.max_ulp); }
+      (rowsByKey[key] || []).forEach(function (row) {
+        maxValue = Math.max(maxValue, row.max_ulp_off, row.max_ulp_on, row.documented_bound_ulp > 0 ? row.documented_bound_ulp : 0);
+      });
     });
-    functions.forEach(function (name) { maxValue = Math.max(maxValue, bounds[name].max_ulp); });
-    var scale = logScale(maxValue, margin.top, margin.top + plotH);
-    var left = margin.left, bottom = margin.top + plotH;
+    var scale = logScale(maxValue, margin.left, plotW);
+    var top = margin.top, bottom = margin.top + entries.length * rowH;
 
     scale.ticks().forEach(function (value) {
-      var y = scale.y(value);
-      svg.appendChild(el("line", { x1: left, x2: left + plotW, y1: y, y2: y, stroke: COLORS.grid, "stroke-width": 1 }));
-      svg.appendChild(el("text", { x: left - 8, y: y + 4, "text-anchor": "end", fill: COLORS.text, "font-size": 11 }, fmtAxis(value)));
+      var x = scale.x(value);
+      svg.appendChild(el("line", { x1: x, x2: x, y1: top - 6, y2: bottom, stroke: COLORS.grid, "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: x, y: top - 12, "text-anchor": "middle", fill: COLORS.text, "font-size": 11 }, fmtAxis(value)));
     });
-    svg.appendChild(el("line", { x1: left, x2: left, y1: margin.top, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
-    svg.appendChild(el("line", { x1: left, x2: left + plotW, y1: bottom, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
-    var yLabel = el("text", {
-      x: 16, y: margin.top + plotH / 2, fill: COLORS.text, "font-size": 11,
-      transform: "rotate(-90 16 " + (margin.top + plotH / 2) + ")", "text-anchor": "middle"
-    }, "max ULP (log scale)");
-    svg.appendChild(yLabel);
+    svg.appendChild(el("line", { x1: margin.left, x2: margin.left, y1: top - 6, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
 
-    var groupW = plotW / functions.length;
-    var maxSlots = showIntrinsics ? 5 : 3;
-    var slotW = (groupW * 0.84) / maxSlots;
-    var barW = Math.max(4, slotW - 3);
+    entries.forEach(function (entry, index) {
+      var key = entry.key;
+      var y0 = top + index * rowH;
+      var bound = boundsByKey[key];
+      var rows = rowsByKey[key] || [];
+      var lib = null;
+      var intrinsics = [];
+      rows.forEach(function (row) {
+        if (row.intrinsic) { intrinsics.push(row); } else if (!lib) { lib = row; }
+      });
+      if (!showIntrinsics) { intrinsics = []; }
 
-    functions.forEach(function (name, index) {
-      var groupStart = left + index * groupW;
-      var groupCenter = groupStart + groupW / 2;
-      var lib = libByFunction[name];
-      var bound = bounds[name];
-      var intrinsic = showIntrinsics ? intrinsicByFunction[name] : null;
-      var bars = [
-        {
-          key: "ulpgrad", color: COLORS.ulpgrad, value: bound.max_ulp,
-          tip: '<b>' + escHtml(name) + " · ulpgrad</b>" +
-            tipRow("series", "declared bound") +
-            tipRow("max ULP", fmt(bound.max_ulp)) +
-            tipRow("-ftz=false / -ftz=true", "same bound, identical bits") +
-            tipRow("source", "data/error-bounds.json")
-        },
-        {
-          key: "libOff", color: COLORS.libOff, value: lib.max_ulp_off,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(lib.implementation) + "</b>" +
-            tipRow("series", "libdevice, -ftz=false") +
-            tipRow("max ULP", fmt(lib.max_ulp_off)) +
-            tipRow("documented", escHtml(lib.documented)) +
-            tipRow("points", fmt(lib.points)) +
-            tipRow("differing", fmt(lib.differing_points))
-        },
-        {
-          key: "libOn", color: COLORS.libOn, value: lib.max_ulp_on,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(lib.implementation) + "</b>" +
-            tipRow("series", "libdevice, -ftz=true") +
-            tipRow("max ULP", fmt(lib.max_ulp_on)) +
-            tipRow("over bound", fmt(lib.over_bound_on)) +
-            tipRow("documented", escHtml(lib.documented)) +
-            tipRow("points", fmt(lib.points)) +
-            tipRow("differing", fmt(lib.differing_points))
-        }
-      ];
-      if (intrinsic) {
+      svg.appendChild(el("text", {
+        x: margin.left - 10, y: y0 + rowH * 0.62, "text-anchor": "end",
+        fill: COLORS.label, "font-size": 11
+      }, entry.label));
+
+      var bars = [{
+        color: COLORS.ulpgrad, value: bound.max_ulp, doc: 0,
+        tip: boundTip(entry, bound, !!lib)
+      }];
+      if (lib) {
         bars.push({
-          key: "intOff", color: COLORS.intOff, value: intrinsic.max_ulp_off,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(intrinsic.implementation) + "</b>" +
-            tipRow("series", "intrinsic, -ftz=false") +
-            tipRow("max ULP", fmt(intrinsic.max_ulp_off)) +
-            tipRow("documented", escHtml(intrinsic.documented)) +
-            tipRow("points", fmt(intrinsic.points)) +
-            tipRow("differing", fmt(intrinsic.differing_points))
+          color: COLORS.libOff, value: lib.max_ulp_off, doc: lib.documented_bound_ulp,
+          tip: rowTip(entry, lib, "libdevice, -ftz=false", "off")
         });
         bars.push({
-          key: "intOn", color: COLORS.intOn, value: intrinsic.max_ulp_on,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(intrinsic.implementation) + "</b>" +
-            tipRow("series", "intrinsic, -ftz=true") +
-            tipRow("max ULP", fmt(intrinsic.max_ulp_on)) +
-            tipRow("over bound", fmt(intrinsic.over_bound_on)) +
-            tipRow("documented", escHtml(intrinsic.documented)) +
-            tipRow("points", fmt(intrinsic.points)) +
-            tipRow("differing", fmt(intrinsic.differing_points))
+          color: COLORS.libOn, value: lib.max_ulp_on, doc: lib.documented_bound_ulp,
+          tip: rowTip(entry, lib, "libdevice, -ftz=true", "on")
         });
       }
-      var startX = groupStart + (groupW - bars.length * slotW) / 2;
+      intrinsics.forEach(function (row) {
+        bars.push({
+          color: COLORS.intOff, value: row.max_ulp_off, doc: row.documented_bound_ulp,
+          tip: rowTip(entry, row, "intrinsic, -ftz=false", "off")
+        });
+        bars.push({
+          color: COLORS.intOn, value: row.max_ulp_on, doc: row.documented_bound_ulp,
+          tip: rowTip(entry, row, "intrinsic, -ftz=true", "on")
+        });
+      });
+
+      var slotH = (rowH * 0.78) / Math.max(bars.length, 1);
+      var barH = Math.max(2, slotH - 2);
       bars.forEach(function (bar, barIndex) {
-        var x = startX + barIndex * slotW + (slotW - barW) / 2;
-        var y = scale.y(bar.value);
+        var y = y0 + rowH * 0.11 + barIndex * slotH;
+        var x = scale.x(bar.value);
+        var w = Math.max(3, x - margin.left);
         var rect = el("rect", {
-          x: x, y: y, width: barW, height: Math.max(1, bottom - y),
+          x: margin.left, y: y, width: w, height: barH,
           fill: bar.color, rx: 1.5, "class": "bar"
         });
         attachTip(rect, bar.tip);
         svg.appendChild(rect);
-        if (bar.key === "libOff" || bar.key === "libOn" || bar.key === "intOff" || bar.key === "intOn") {
-          var row = bar.key.indexOf("int") === 0 ? intrinsicByFunction[name] : lib;
-          if (row && row.documented_bound_ulp > 0) {
-            var docY = scale.y(row.documented_bound_ulp);
-            svg.appendChild(el("line", {
-              x1: x - 1, x2: x + barW + 1, y1: docY, y2: docY,
-              stroke: COLORS.doc, "stroke-width": 1.6, "pointer-events": "none"
-            }));
-          }
+        if (bar.doc > 0) {
+          var dx = scale.x(bar.doc);
+          svg.appendChild(el("line", {
+            x1: dx, x2: dx, y1: y - 1, y2: y + barH + 1,
+            stroke: COLORS.doc, "stroke-width": 1.6, "pointer-events": "none"
+          }));
         }
       });
-      svg.appendChild(el("text", {
-        x: groupCenter, y: bottom + 20, "text-anchor": "middle",
-        fill: COLORS.text, "font-size": 11
-      }, name));
     });
   }
 
@@ -596,127 +890,129 @@ JS = r"""
     var svg = document.getElementById("chart-buckets");
     clear(svg);
     var showIntrinsics = document.getElementById("show-intrinsics").checked;
-    var name = document.getElementById("function-select").value;
-    var bound = bounds[name];
-    var lib = libByFunction[name];
-    var intrinsic = showIntrinsics ? intrinsicByFunction[name] : null;
+    var key = document.getElementById("function-select").value;
+    var entry = entries.filter(function (item) { return item.key === key; })[0];
+    if (!entry) { return; }
+    var bound = boundsByKey[key];
+    var rows = rowsByKey[key] || [];
+    var lib = null;
+    var intrinsics = [];
+    rows.forEach(function (row) {
+      if (row.intrinsic) { intrinsics.push(row); } else if (!lib) { lib = row; }
+    });
+    if (!showIntrinsics) { intrinsics = []; }
     var buckets = bound.buckets;
-    var intrinsicBuckets = intrinsic ? intrinsic.buckets : null;
 
-    var width = 1120, height = 440;
-    var margin = { left: 58, right: 18, top: 18, bottom: 50 };
+    var width = 1120, bucketH = 34;
+    var margin = { left: 170, right: 26, top: 34, bottom: 26 };
     var plotW = width - margin.left - margin.right;
-    var plotH = height - margin.top - margin.bottom;
+    var height = margin.top + margin.bottom + buckets.length * bucketH;
     svg.setAttribute("viewBox", "0 0 " + width + " " + height);
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Per-bucket max ULP for " + name + ": ulpgrad against libdevice with and without -ftz=true");
+    svg.setAttribute("aria-label", "Per-bucket max ULP for " + entry.label + ": ulpgrad against libdevice with and without -ftz=true");
 
     var maxValue = 1;
     buckets.forEach(function (bucket, index) {
-      maxValue = Math.max(maxValue, bucket.max_ulp, lib.buckets[index].max_ulp_off, lib.buckets[index].max_ulp_on);
-      if (intrinsicBuckets) {
-        maxValue = Math.max(maxValue, intrinsicBuckets[index].max_ulp_off, intrinsicBuckets[index].max_ulp_on);
+      maxValue = Math.max(maxValue, bucket.max_ulp);
+      if (lib) {
+        maxValue = Math.max(maxValue, lib.buckets[index].max_ulp_off, lib.buckets[index].max_ulp_on);
       }
+      intrinsics.forEach(function (row) {
+        maxValue = Math.max(maxValue, row.buckets[index].max_ulp_off, row.buckets[index].max_ulp_on);
+      });
     });
-    var scale = logScale(maxValue, margin.top, margin.top + plotH);
-    var left = margin.left, bottom = margin.top + plotH;
+    var scale = logScale(maxValue, margin.left, plotW);
+    var top = margin.top, bottom = margin.top + buckets.length * bucketH;
 
     scale.ticks().forEach(function (value) {
-      var y = scale.y(value);
-      svg.appendChild(el("line", { x1: left, x2: left + plotW, y1: y, y2: y, stroke: COLORS.grid, "stroke-width": 1 }));
-      svg.appendChild(el("text", { x: left - 8, y: y + 4, "text-anchor": "end", fill: COLORS.text, "font-size": 11 }, fmtAxis(value)));
+      var x = scale.x(value);
+      svg.appendChild(el("line", { x1: x, x2: x, y1: top - 6, y2: bottom, stroke: COLORS.grid, "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: x, y: top - 12, "text-anchor": "middle", fill: COLORS.text, "font-size": 11 }, fmtAxis(value)));
     });
-    svg.appendChild(el("line", { x1: left, x2: left, y1: margin.top, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
-    svg.appendChild(el("line", { x1: left, x2: left + plotW, y1: bottom, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
-    svg.appendChild(el("text", {
-      x: 16, y: margin.top + plotH / 2, fill: COLORS.text, "font-size": 11,
-      transform: "rotate(-90 16 " + (margin.top + plotH / 2) + ")", "text-anchor": "middle"
-    }, "max ULP (log scale)"));
-
-    var groupW = plotW / buckets.length;
-    var maxSlots = showIntrinsics && intrinsicBuckets ? 5 : 3;
-    var slotW = (groupW * 0.8) / maxSlots;
-    var barW = Math.max(6, slotW - 4);
+    svg.appendChild(el("line", { x1: margin.left, x2: margin.left, y1: top - 6, y2: bottom, stroke: COLORS.axis, "stroke-width": 1 }));
 
     buckets.forEach(function (bucket, index) {
-      var groupStart = left + index * groupW;
-      var groupCenter = groupStart + groupW / 2;
-      var libBucket = lib.buckets[index];
-      var intBucket = intrinsicBuckets ? intrinsicBuckets[index] : null;
-      var bars = [
-        {
-          color: COLORS.ulpgrad, value: bucket.max_ulp, row: bound,
-          tip: '<b>' + escHtml(name) + " · ulpgrad</b>" +
-            tipRow("range", escHtml(bucket.range)) +
-            tipRow("max ULP", ulpText(bucket.max_ulp)) +
-            tipRow("-ftz=false / -ftz=true", "same bound, identical bits") +
-            tipRow("points", fmt(bucket.points))
-        },
-        {
-          color: COLORS.libOff, value: libBucket.max_ulp_off, row: lib, bucket: libBucket,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(lib.implementation) + "</b>" +
+      var y0 = top + index * bucketH;
+      var label = bucket.range.replace(", ", ",").replace("inf", "\u221e");
+      svg.appendChild(el("text", {
+        x: margin.left - 10, y: y0 + bucketH * 0.62, "text-anchor": "end",
+        fill: COLORS.label, "font-size": 11
+      }, label));
+      var bars = [{
+        color: COLORS.ulpgrad, value: bucket.max_ulp,
+        tip: "<b>" + escHtml(entry.label) + " &middot; ulpgrad</b>" +
+          tipRow("range", escHtml(bucket.range)) +
+          tipRow("max ULP", ulpText(bucket.max_ulp)) +
+          tipRow("-ftz=false / -ftz=true", "same bound, identical bits") +
+          tipRow("points", fmt(bucket.points))
+      }];
+      if (lib) {
+        var libBucket = lib.buckets[index];
+        bars.push({
+          color: COLORS.libOff, value: libBucket.max_ulp_off,
+          tip: "<b>" + escHtml(entry.label) + " &middot; " + escHtml(lib.implementation) + "</b>" +
             tipRow("series", "libdevice, -ftz=false") +
             tipRow("range", escHtml(libBucket.range)) +
             tipRow("max ULP", ulpText(libBucket.max_ulp_off)) +
             tipRow("points", fmt(libBucket.points))
-        },
-        {
-          color: COLORS.libOn, value: libBucket.max_ulp_on, row: lib, bucket: libBucket,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(lib.implementation) + "</b>" +
+        });
+        bars.push({
+          color: COLORS.libOn, value: libBucket.max_ulp_on,
+          tip: "<b>" + escHtml(entry.label) + " &middot; " + escHtml(lib.implementation) + "</b>" +
             tipRow("series", "libdevice, -ftz=true") +
             tipRow("range", escHtml(libBucket.range)) +
             tipRow("max ULP", ulpText(libBucket.max_ulp_on)) +
             tipRow("points", fmt(libBucket.points))
-        }
-      ];
-      if (intrinsic && intBucket) {
+        });
+      }
+      intrinsics.forEach(function (row) {
+        var intBucket = row.buckets[index];
         bars.push({
-          color: COLORS.intOff, value: intBucket.max_ulp_off, row: intrinsic, bucket: intBucket,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(intrinsic.implementation) + "</b>" +
+          color: COLORS.intOff, value: intBucket.max_ulp_off,
+          tip: "<b>" + escHtml(entry.label) + " &middot; " + escHtml(row.implementation) + "</b>" +
             tipRow("series", "intrinsic, -ftz=false") +
             tipRow("range", escHtml(intBucket.range)) +
             tipRow("max ULP", ulpText(intBucket.max_ulp_off)) +
             tipRow("points", fmt(intBucket.points))
         });
         bars.push({
-          color: COLORS.intOn, value: intBucket.max_ulp_on, row: intrinsic, bucket: intBucket,
-          tip: '<b>' + escHtml(name) + " · " + escHtml(intrinsic.implementation) + "</b>" +
+          color: COLORS.intOn, value: intBucket.max_ulp_on,
+          tip: "<b>" + escHtml(entry.label) + " &middot; " + escHtml(row.implementation) + "</b>" +
             tipRow("series", "intrinsic, -ftz=true") +
             tipRow("range", escHtml(intBucket.range)) +
             tipRow("max ULP", ulpText(intBucket.max_ulp_on)) +
             tipRow("points", fmt(intBucket.points))
         });
-      }
-      var startX = groupStart + (groupW - bars.length * slotW) / 2;
+      });
+
+      var slotH = (bucketH * 0.78) / Math.max(bars.length, 1);
+      var barH = Math.max(2, slotH - 2);
       bars.forEach(function (bar, barIndex) {
-        var x = startX + barIndex * slotW + (slotW - barW) / 2;
-        var y = scale.y(bar.value);
+        var y = y0 + bucketH * 0.11 + barIndex * slotH;
+        var x = scale.x(bar.value);
+        var w = Math.max(3, x - margin.left);
         var rect = el("rect", {
-          x: x, y: y, width: barW, height: Math.max(1, bottom - y),
+          x: margin.left, y: y, width: w, height: barH,
           fill: bar.color, rx: 1.5, "class": "bar"
         });
         attachTip(rect, bar.tip);
         svg.appendChild(rect);
       });
-      var label = bucket.range.replace(", ", ",").replace("inf", "∞");
-      svg.appendChild(el("text", {
-        x: groupCenter, y: bottom + 20, "text-anchor": "middle",
-        fill: COLORS.text, "font-size": 11
-      }, label));
     });
   }
 
   var select = document.getElementById("function-select");
-  functions.forEach(function (name) {
+  entries.forEach(function (entry) {
     var option = document.createElement("option");
-    option.value = name;
-    option.textContent = name;
+    option.value = entry.key;
+    option.textContent = entry.label;
     select.appendChild(option);
   });
-  var worst = libRows.reduce(function (best, row) {
+  var worstRow = DATA.rows.reduce(function (best, row) {
+    if (row.intrinsic) { return best; }
     return row.max_ulp_on > best.max_ulp_on ? row : best;
-  }, libRows[0]);
-  select.value = worst.function;
+  }, DATA.rows.filter(function (row) { return !row.intrinsic; })[0] || DATA.rows[0]);
+  if (worstRow) { select.value = worstRow.function + "#" + worstRow.output; }
   select.addEventListener("change", renderBuckets);
   document.getElementById("show-intrinsics").addEventListener("change", function () {
     hideTip();
@@ -729,92 +1025,294 @@ JS = r"""
 """
 
 HTML_TEMPLATE = """<!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ulpgrad — ULP and FTZ viewer</title>
-<meta name="description" content="Interactive view of ulpgrad declared ULP bounds against libdevice and the CUDA intrinsics, with and without -ftz=true.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ULPGRAD | Float32 math with a measured ULP bound.</title>
+<meta name="description" content="Header-only C++17 math for CPU and CUDA: a measured ULP bound on every function, the same bits under -ftz=false and -ftz=true, and an interactive ULP and FTZ viewer built from the committed measurements.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0F14">
+<link rel="canonical" href="https://mardokhpc.github.io/ulpgrad/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ULPGRAD | Float32 math with a measured ULP bound.">
+<meta property="og:description" content="Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function and an interactive ULP and FTZ viewer.">
+<meta property="og:url" content="https://mardokhpc.github.io/ulpgrad/">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg?v=@@ASSET_VERSION@@">
+<link rel="preload" href="../assets/fonts/bodoni-moda-700-latin.woff2?v=@@ASSET_VERSION@@" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/css/main.css?v=@@ASSET_VERSION@@">
+<script src="../assets/js/main.js?v=@@ASSET_VERSION@@" defer></script>
 <style>
 @@CSS@@
 </style>
 </head>
-<body>
-<main>
-  <header class="top">
-    <div>
-      <h1>ulpgrad — ULP &amp; FTZ</h1>
-      <p class="sub">Declared ULP bounds against libdevice and the CUDA intrinsics, with and without <code>-ftz=true</code>, from the committed measurements.</p>
-    </div>
-    <a class="back" href="@@SITE_URL@@">MardokHPC &#8599;</a>
-  </header>
+<body class="page-ulpgrad">
+<a class="skip" href="#main">Skip to content</a>
 
-  <section>
-    <h2>Summary</h2>
-    <p class="lede">@@SUMMARY@@</p>
-    <div class="stats">
-@@STATS@@
-    </div>
-  </section>
+<header class="site-header">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="ULPGRAD home">
+      <span class="brand-name">ULPGRAD</span>
+      <span class="brand-sub">MEASURED FLOAT32</span>
+    </a>
+    <a class="btn btn--ghost btn--sm nav-gh" href="@@REPO_URL@@" aria-label="Open ulpgrad on GitHub">GitHub <span aria-hidden="true">&#8599;</span></a>
+    <nav class="nav-nav" aria-label="Primary">
+      <ul class="nav-links" role="list">
+        <li><a href="#what">What</a></li>
+        <li><a href="#viewer">Viewer</a></li>
+        <li><a href="#quickstart">Quickstart</a></li>
+        <li><a href="/">Q-PROTOKOL</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
 
-  <section>
-    <div class="section-head">
-      <h2>Per function: bound vs libdevice</h2>
-      <label class="control"><input type="checkbox" id="show-intrinsics"> Include intrinsics where available</label>
-    </div>
-    <div class="legend">
-      <span><i class="sw ulpgrad"></i>ulpgrad bound</span>
-      <span><i class="sw libOff"></i>libdevice -ftz=false</span>
-      <span><i class="sw libOn"></i>libdevice -ftz=true</span>
-      <span><i class="sw intOff"></i>intrinsic -ftz=false</span>
-      <span><i class="sw intOn"></i>intrinsic -ftz=true</span>
-      <span><i class="sw doc"></i>documented bound (white tick)</span>
-    </div>
-    <p class="flag-note"><strong>ulpgrad does not change with the flag:</strong> one bar, its declared bound, the same under <code>-ftz=false</code> and <code>-ftz=true</code>. ulpgrad does not use FTZ, and <code>tests/device/ftz_check.cu</code> measures identical bits on both builds.</p>
-    <div class="chart-wrap"><svg id="chart-main"></svg></div>
-    <p class="note">Logarithmic y-axis in ULP. Each white tick marks the documented bound of its implementation where a full-range ULP figure exists; the tooltip carries the exact documented wording and point count. Hover or tap a bar for details.</p>
-  </section>
+<main id="main" tabindex="-1">
 
-  <section>
-    <div class="section-head">
-      <h2>Per bucket: where the error grows</h2>
-      <label class="control">Function
-        <select id="function-select" aria-label="Function for the per-bucket chart"></select>
-      </label>
-    </div>
-    <div class="legend">
-      <span><i class="sw ulpgrad"></i>ulpgrad bound</span>
-      <span><i class="sw libOff"></i>libdevice -ftz=false</span>
-      <span><i class="sw libOn"></i>libdevice -ftz=true</span>
-      <span><i class="sw intOff"></i>intrinsic -ftz=false</span>
-      <span><i class="sw intOn"></i>intrinsic -ftz=true</span>
-    </div>
-    <div class="chart-wrap"><svg id="chart-buckets"></svg></div>
-    <p class="note">Buckets of |x| — the larger argument for two-argument functions — with the same split and criterion as <code>data/error-bounds.json</code>. The ulpgrad bar is the declared bound, the same under <code>-ftz=false</code> and <code>-ftz=true</code>. Logarithmic y-axis in ULP; a bucket with 0 ULP max is shown as a tick at the baseline. Hover or tap a bar for its point count.</p>
-  </section>
-
-  <section>
-    <h2>Provenance</h2>
-    <div class="prov-grid">
-      <div class="card">
-        <h3>@@BOUNDS_NAME@@</h3>
-        @@BOUNDS_DL@@
+  <section id="top" class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">ULPGRAD / MEASURED FLOAT32</p>
+        <h1 id="hero-title">Float32 math with a bound you can check.</h1>
+        <p class="hero-tagline">Every function declares its ULP error. The tests enforce it.</p>
+        <p class="hero-lede">Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function, and an opt-in adapter that routes alpaka 3's math to it. The core carries the bounds; the adapter is how an alpaka kernel gets them.</p>
+        <div class="hero-actions">
+          <a class="btn btn--brass" href="@@REPO_URL@@">GitHub repo <span aria-hidden="true">&#8599;</span></a>
+          <a class="btn btn--ghost" href="@@README_URL@@">Read the README <span aria-hidden="true">&#8599;</span></a>
+        </div>
+        <p class="trust-line">Version @@VERSION@@ &middot; MIT &middot; C++17 header-only &middot; nothing to link</p>
       </div>
-      <div class="card">
-        <h3>@@FTZ_NAME@@</h3>
-        @@FTZ_DL@@
-      </div>
+      <aside class="panel truth-panel" aria-label="Key numbers">
+        <p class="eyebrow">AT A GLANCE</p>
+        <div class="stat-grid">
+@@HERO_STATS@@
+        </div>
+      </aside>
     </div>
-    <p class="note">@@HONEST@@</p>
-    <p class="links">@@LINKS@@</p>
-    <details>
-      <summary>Reproduction commands (from the FTZ record)</summary>
-      <pre>@@REPRODUCE@@</pre>
-    </details>
   </section>
 
-  <footer>Built by <code>tools/site_report.py</code> from the committed JSON files; no network requests.</footer>
+  <section id="what" class="sec" aria-labelledby="what-title">
+    <div class="wrap">
+      <header class="sec-head">
+        <p class="eyebrow">01 / THE BOUNDARIES</p>
+        <h2 id="what-title">What it is. What it is not.</h2>
+        <p class="section-lead">Here is the short version: what <code>ulpgrad</code> does, and what it refuses to be.</p>
+      </header>
+      <div class="table-scroll" role="region" aria-label="What ulpgrad is and what it is not" tabindex="0">
+        <table class="boundaries-table reg">
+          <caption class="sr-only">What ulpgrad is and what it is not</caption>
+          <thead>
+            <tr>
+              <th scope="col">What it is</th>
+              <th scope="col">What it is not</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function</td>
+              <td>Not a vector library: vectors and a runtime dependency are out of scope</td>
+            </tr>
+            <tr>
+              <td>A declared bound per function, generated into <code>include/ulpgrad/tables.h</code> from the committed measurements and enforced by tests on host and device</td>
+              <td>Not a proof: the bounds are measured on the golden sample, and a different input on a rounding tie can still reach the next ULP</td>
+            </tr>
+            <tr>
+              <td>The same bits on host and device under <code>-ftz=false</code> and <code>-ftz=true</code></td>
+              <td>Not a speed claim: <code>__expf</code> is faster, and in a memory-bound kernel the difference is small</td>
+            </tr>
+            <tr>
+              <td>An opt-in adapter that routes alpaka 3's math to it, as an <code>Op</code> functor or a whole translation unit through <code>use.h</code></td>
+              <td>Not a runtime dependency: the core never includes alpaka, and no CUDA header is in <code>include/</code></td>
+            </tr>
+            <tr>
+              <td>An opt-in <code>fp64</code> line with its own table, golden files and measurement: @@FP64_SCALAR@@ scalar functions and the complex layer</td>
+              <td>Not part of the float32 default: no float32 header includes <code>fp64</code></td>
+            </tr>
+            <tr>
+              <td>@@SCALAR_COUNT@@ <code>float32</code> scalar functions, @@COMPLEX_COUNT@@ complex functions and @@COMPLEX_OPS@@ operators, plus the service and ML functions</td>
+              <td>Not the whole market: AMD and Intel GPU devices are unverified, and <code>sm_103</code> and <code>sm_121</code> need CUDA 12.9</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Facts and limits from the <a href="@@README_URL@@">README</a> and <a href="@@FUNCTIONS_URL@@">docs/functions.md</a>.</p>
+    </div>
+  </section>
+
+  <section id="viewer" class="sec" aria-labelledby="viewer-title">
+    <div class="wrap">
+      <header class="sec-head">
+        <p class="eyebrow">02 / THE VIEWER</p>
+        <h2 id="viewer-title">ULP &amp; FTZ viewer</h2>
+        <p class="section-lead">@@SUMMARY@@</p>
+      </header>
+      <div class="stat-grid viewer-stats">
+@@VIEWER_STATS@@
+      </div>
+
+      <div class="viewer-block">
+        <div class="viewer-head">
+          <h3>Per function: bound vs libdevice</h3>
+          <div class="viewer-controls">
+            <label class="control"><input type="checkbox" id="show-intrinsics"> Include intrinsics where available</label>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="sw sw--ulpgrad"></i>ulpgrad bound</span>
+          <span><i class="sw sw--libOff"></i>libdevice -ftz=false</span>
+          <span><i class="sw sw--libOn"></i>libdevice -ftz=true</span>
+          <span><i class="sw sw--intOff"></i>intrinsic -ftz=false</span>
+          <span><i class="sw sw--intOn"></i>intrinsic -ftz=true</span>
+          <span><i class="sw sw--doc"></i>documented bound (bone tick)</span>
+        </div>
+        <p class="flag-note"><strong>ulpgrad does not change with the flag:</strong> one bar, its declared bound, the same under <code>-ftz=false</code> and <code>-ftz=true</code>. ulpgrad does not use FTZ, and <code>tests/device/ftz_check.cu</code> measures identical bits on both builds.</p>
+        <div class="chart-wrap"><svg id="chart-main"></svg></div>
+        <p class="note">Logarithmic x-axis in ULP; every function with a binary32 bound is a row. Each tick marks the documented bound of its implementation where a full-range ULP figure exists; the tooltip carries the exact documented wording, the point count and the differing points. Hover or tap a bar for details.</p>
+      </div>
+
+      <div class="viewer-block">
+        <div class="viewer-head">
+          <h3>Per bucket: where the error grows</h3>
+          <label class="control">Function
+            <select id="function-select" aria-label="Function for the per-bucket chart"></select>
+          </label>
+        </div>
+        <div class="legend">
+          <span><i class="sw sw--ulpgrad"></i>ulpgrad bound</span>
+          <span><i class="sw sw--libOff"></i>libdevice -ftz=false</span>
+          <span><i class="sw sw--libOn"></i>libdevice -ftz=true</span>
+          <span><i class="sw sw--intOff"></i>intrinsic -ftz=false</span>
+          <span><i class="sw sw--intOn"></i>intrinsic -ftz=true</span>
+        </div>
+        <div class="chart-wrap"><svg id="chart-buckets"></svg></div>
+        <p class="note">Buckets of |x| &mdash; the larger argument for two-argument functions &mdash; with the same split and criterion as <code>data/error-bounds.json</code>. The ulpgrad bar is the declared bound, the same under <code>-ftz=false</code> and <code>-ftz=true</code>. Logarithmic x-axis in ULP; a bucket with 0 ULP max is shown as a short tick at the baseline. Hover or tap a bar for its point count.</p>
+      </div>
+
+      <div class="viewer-block">
+        <div class="viewer-head">
+          <h3>Service outputs, compared exact</h3>
+        </div>
+        <div class="table-scroll" role="region" aria-label="Typed service outputs compared exact" tabindex="0">
+@@TYPED_TABLE@@
+        </div>
+        <p class="note">@@NO_ROW_NOTE@@</p>
+      </div>
+
+      <div class="viewer-block">
+        <div class="viewer-head">
+          <h3>Provenance</h3>
+        </div>
+        <div class="prov-grid">
+          <div class="panel">
+            <h3>@@BOUNDS_NAME@@</h3>
+            @@BOUNDS_DL@@
+          </div>
+          <div class="panel">
+            <h3>@@FTZ_NAME@@</h3>
+            @@FTZ_DL@@
+          </div>
+          <div class="panel">
+            <h3>@@MODAL_NAME@@</h3>
+            @@MODAL_DL@@
+          </div>
+        </div>
+        <p class="note">@@HONEST@@</p>
+        <p class="links-row">@@LINKS@@</p>
+        <details>
+          <summary>Reproduction commands (from the FTZ record)</summary>
+          <pre>@@REPRODUCE@@</pre>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart" class="sec" aria-labelledby="quickstart-title">
+    <div class="wrap">
+      <header class="sec-head">
+        <p class="eyebrow">03 / GET IN</p>
+        <h2 id="quickstart-title">Quickstart</h2>
+        <p class="section-lead">Three moves: build and test the checkout, pull it into a project, then run the device check under both flags.</p>
+      </header>
+      <ol class="quickstart-steps" role="list">
+        <li id="quickstart-build">
+          <h3><span class="step-num">1</span> <span>Build and run the host tests.</span></h3>
+          <p class="qs-text">Linux and WSL2, from the <a href="@@README_URL@@">README</a>. On Windows run <code>tools\\local-ci.bat</code> from a <code>vcvars64</code> shell; <a href="@@CONTRIBUTING_URL@@">CONTRIBUTING.md</a> has the full recipe.</p>
+          <div class="cmd">
+            <div class="cmd-bar">
+              <span class="cmd-title">Terminal</span>
+              <button class="copy" type="button" data-copy data-copy-target="#quickstart-build-cmd" data-idle-label="Copy build commands" data-done-label="Copied build commands" data-fail-label="Copy failed for build commands" aria-label="Copy build commands"><span class="copy-state">Copy</span></button>
+            </div>
+            <pre role="region" tabindex="0" aria-label="Build and test commands"><code id="quickstart-build-cmd">git clone @@REPO_URL@@.git
+cd ulpgrad
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DULPGRAD_BUILD_TESTS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure</code></pre>
+            <span class="stamp" aria-hidden="true">Copied</span>
+          </div>
+          <p class="qs-text">The configure step fetches GoogleTest once, at a pinned tag, into <code>build/_deps</code>. The host tests need no GPU.</p>
+        </li>
+        <li id="quickstart-use">
+          <h3><span class="step-num">2</span> <span>Use it in a project.</span></h3>
+          <p class="qs-text">The CMake target is <code>ulpgrad::ulpgrad</code>, an INTERFACE library adding the include directory and the C++17 requirement; there is nothing to link. On CUDA the same headers compile unchanged.</p>
+          <div class="cmd">
+            <div class="cmd-bar">
+              <span class="cmd-title">CMake</span>
+              <button class="copy" type="button" data-copy data-copy-target="#quickstart-use-cmd" data-idle-label="Copy CMake snippet" data-done-label="Copied CMake snippet" data-fail-label="Copy failed for CMake snippet" aria-label="Copy CMake snippet"><span class="copy-state">Copy</span></button>
+            </div>
+            <pre role="region" tabindex="0" aria-label="CMake FetchContent snippet"><code id="quickstart-use-cmd">include(FetchContent)
+FetchContent_Declare(ulpgrad
+    GIT_REPOSITORY @@REPO_URL@@.git
+    GIT_TAG v@@VERSION@@)
+FetchContent_MakeAvailable(ulpgrad)
+target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)</code></pre>
+            <span class="stamp" aria-hidden="true">Copied</span>
+          </div>
+        </li>
+        <li id="quickstart-device">
+          <h3><span class="step-num">3</span> <span>Run the device check under both flags.</span></h3>
+          <p class="qs-text">Device checks need a CUDA toolkit and a GPU and skip without one. <code>--ftz</code> compiles the same headers with <code>-ftz=false</code> and <code>-ftz=true</code> and requires the same bits on the golden sample and on every <code>float32</code> subnormal argument.</p>
+          <div class="cmd">
+            <div class="cmd-bar">
+              <span class="cmd-title">Device</span>
+              <button class="copy" type="button" data-copy data-copy-target="#quickstart-device-cmd" data-idle-label="Copy device check commands" data-done-label="Copied device check commands" data-fail-label="Copy failed for device check commands" aria-label="Copy device check commands"><span class="copy-state">Copy</span></button>
+            </div>
+            <pre role="region" tabindex="0" aria-label="Device check commands"><code id="quickstart-device-cmd">bash tests/device/run.sh            <span class="c"># host vs device, then fp64</span>
+bash tests/device/run.sh --ftz      <span class="c"># -ftz=false vs -ftz=true</span></code></pre>
+            <span class="stamp" aria-hidden="true">Copied</span>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
 </main>
+
+<p id="copy-status" class="copy-status sr-only" role="status" aria-live="polite"></p>
+
+<footer id="footer" class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div>
+        <p class="footer-brand">ULPGRAD / MardokHPC</p>
+        <p class="footer-signoff">Measured, not proven.</p>
+      </div>
+      <p class="footer-more">More repositories on <a href="https://github.com/MardokHPC">GitHub</a>.</p>
+    </div>
+    <nav aria-label="Footer">
+      <ul class="footer-links" role="list">
+        <li><a href="@@REPO_URL@@">GitHub repo</a></li>
+        <li><a href="@@README_URL@@">README</a></li>
+        <li><a href="@@ERROR_TABLES_URL@@">Error tables</a></li>
+        <li><a href="@@FTZ_DOC_URL@@">FTZ docs</a></li>
+        <li><a href="@@RELEASE_URL@@">Release v@@VERSION@@</a></li>
+        <li><a href="https://github.com/MardokHPC">MardokHPC</a></li>
+        <li><a href="/">Q-PROTOKOL</a></li>
+        <li><a href="/ulpgrad/">/ulpgrad/</a></li>
+      </ul>
+    </nav>
+    <p class="footer-legal"><a href="@@LICENSE_URL@@">MIT License</a>. Version @@VERSION@@. ulpgrad by MardokHPC.</p>
+  </div>
+</footer>
+
 <div id="tooltip" class="tooltip" hidden></div>
 <script id="viewer-data" type="application/json">@@DATA@@</script>
 <script>
@@ -825,34 +1323,135 @@ HTML_TEMPLATE = """<!doctype html>
 """
 
 
+def stat_html(value, label):
+    return (
+        '<div class="stat"><span class="stat-value">%s</span><span class="stat-label">%s</span></div>'
+        % (esc(value), esc(label))
+    )
+
+
 def main():
     arguments = parse_arguments()
-    bounds_doc, ftz_doc, bounds_by_name, libdevice_rows, intrinsic_by_function, functions = load_inputs(arguments)
-    summary, stats = build_summary(bounds_by_name, libdevice_rows, functions)
-    bounds_pairs, ftz_pairs, honest, links, reproduce = build_provenance(
-        bounds_doc, ftz_doc, libdevice_rows, bounds_by_name, functions
+    context = load_inputs(arguments)
+    scalar = scalar_stats(context)
+    devices = device_stats(context["modal"])
+    ftz = ftz_stats(context)
+    summary = build_summary(context, scalar, ftz)
+    bounds_pairs, ftz_pairs, modal_pairs, honest, links, reproduce = build_provenance(
+        context, context["ftz"], context["bounds"], context["modal"]
     )
-    payload = build_payload(bounds_doc, ftz_doc, bounds_by_name, functions)
+    payload = build_payload(context)
     data_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    stats_html = "\n".join(
-        '      <div class="stat"><span class="stat-value">%s</span><span class="stat-label">%s</span></div>'
-        % (esc(value), esc(label))
-        for value, label in stats
+
+    bounds64_doc = context["bounds64"]
+    fp64_names = {entry["name"] for entry in bounds64_doc.get("functions", [])}
+    fp64_scalar = len({name for name in fp64_names if not name.startswith("complex_")})
+    complex_names = {
+        entry["name"]
+        for entry in context["bounds"]["functions"]
+        if entry["name"].startswith("complex_")
+    }
+    complex_operators = {
+        "complex_add",
+        "complex_sub",
+        "complex_neg",
+        "complex_mul",
+        "complex_div",
+        "complex_eq",
+        "complex_ne",
+    }
+    complex_function_count = len(complex_names - complex_operators)
+    complex_operator_count = len(complex_names & complex_operators)
+
+    hero_stats = "\n".join(
+        [
+            stat_html("%d" % scalar["scalar_functions"], "float32 scalar functions with a declared bound"),
+            stat_html(
+                "%d\u2013%d ULP" % (scalar["low"], scalar["high"]),
+                "declared float32 bounds across those functions",
+            ),
+            stat_html(
+                format_number(scalar["golden_points"]),
+                "float32 golden points across %d files" % scalar["golden_files"],
+            ),
+            stat_html(
+                "%d \u2192 %d / %d" % (ftz["over_off"], ftz["over_on"], ftz["documented"]),
+                "rows with a documented ULP figure past it, -ftz=false \u2192 -ftz=true",
+            ),
+            stat_html(
+                "%d GPUs" % devices["gpus"],
+                "%s to %s, %d device suites each, %s"
+                % (
+                    devices["first_arch"],
+                    devices["last_arch"],
+                    devices["suites_per_gpu"],
+                    "all PASS" if devices["all_pass"] else "not all PASS",
+                ),
+            ),
+            stat_html(
+                format_number(devices["parity"]),
+                "parity comparisons on the float32 device suite, %d mismatch" % devices["mismatch"],
+            ),
+        ]
     )
+    viewer_stats = "\n".join(
+        [
+            stat_html(
+                "%d / %d \u2192 %d / %d" % (ftz["over_off"], ftz["documented"], ftz["over_on"], ftz["documented"]),
+                "rows with a documented ULP figure past the bound, -ftz=false \u2192 -ftz=true",
+            ),
+            stat_html(
+                "%d / %d" % (ftz["measured_functions"], scalar["scalar_functions"]),
+                "float32 scalar functions with a libdevice or intrinsic row",
+            ),
+            stat_html(
+                "%d" % ftz["rows"],
+                "%d binary32 and %d typed rows measured on %s points"
+                % (
+                    ftz["binary_rows"],
+                    ftz["typed_rows"],
+                    format_number(ftz["golden_points"]),
+                ),
+            ),
+            stat_html(
+                "%d\u2013%d ULP" % (scalar["low"], scalar["high"]),
+                "declared ulpgrad bounds on the float32 scalar functions",
+            ),
+        ]
+    )
+
     page = (
-        HTML_TEMPLATE.replace("@@CSS@@", CSS)
-        .replace("@@JS@@", JS)
+        HTML_TEMPLATE.replace("@@CSS@@", PAGE_CSS)
+        .replace("@@JS@@", VIEWER_JS)
         .replace("@@SUMMARY@@", summary)
-        .replace("@@STATS@@", stats_html)
+        .replace("@@HERO_STATS@@", hero_stats)
+        .replace("@@VIEWER_STATS@@", viewer_stats)
+        .replace("@@VERSION@@", esc(context["version"]))
+        .replace("@@SCALAR_COUNT@@", str(scalar["scalar_functions"]))
+        .replace("@@FP64_SCALAR@@", str(fp64_scalar))
+        .replace("@@COMPLEX_COUNT@@", str(complex_function_count))
+        .replace("@@COMPLEX_OPS@@", str(complex_operator_count))
         .replace("@@BOUNDS_NAME@@", BOUNDS_NAME)
         .replace("@@FTZ_NAME@@", FTZ_NAME)
+        .replace("@@MODAL_NAME@@", MODAL_NAME)
         .replace("@@BOUNDS_DL@@", dl(bounds_pairs))
         .replace("@@FTZ_DL@@", dl(ftz_pairs))
+        .replace("@@MODAL_DL@@", dl(modal_pairs))
+        .replace("@@TYPED_TABLE@@", build_typed_table(context["typed_rows"]))
+        .replace("@@NO_ROW_NOTE@@", build_no_row_note(context["missing"]))
         .replace("@@HONEST@@", honest)
         .replace("@@LINKS@@", links)
         .replace("@@REPRODUCE@@", esc(reproduce))
         .replace("@@DATA@@", data_text)
-        .replace("@@SITE_URL@@", SITE_URL)
+        .replace("@@REPO_URL@@", REPO_URL)
+        .replace("@@README_URL@@", README_URL)
+        .replace("@@CONTRIBUTING_URL@@", CONTRIBUTING_URL)
+        .replace("@@ERROR_TABLES_URL@@", ERROR_TABLES_URL)
+        .replace("@@FTZ_DOC_URL@@", FTZ_DOC_URL)
+        .replace("@@FUNCTIONS_URL@@", FUNCTIONS_URL)
+        .replace("@@LICENSE_URL@@", LICENSE_URL)
+        .replace("@@RELEASE_URL@@", REPO_URL + "/releases/tag/v" + esc(context["version"]))
+        .replace("@@ASSET_VERSION@@", ASSET_VERSION)
     )
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     with open(arguments.out, "w", encoding="utf-8", newline="\n") as stream:
