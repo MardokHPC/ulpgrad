@@ -82,71 +82,22 @@ ALPAKA_FN_ACC float exp_switch(float x)
 }
 ```
 
-The six adapter headers under `include/ulpgrad/alpaka/` carry 212 specialisations:
-
-| Category | Specialisations | Header |
-|---|---:|---|
-| `float` scalar | 39 | `math_impl.h` |
-| `double` scalar and mixed real | 59 (39 + 20 mixed) | `math_impl_fp64.h` |
-| `ulpgrad::complex` | 25 (23 + 2 mixed `Pow`) | `math_impl_complex.h` |
-| `ulpgrad::fp64::complex` | 31 (23 + 8 mixed `Pow`) | `math_impl_fp64_complex.h` |
-| `alpaka::Simd<float, W, S>` | 29 | `math_impl_simd.h` |
-| `alpaka::Simd<double, W, S>` | 29 | `math_impl_fp64_simd.h` |
-| Total | 212 | six headers plus `use.h` |
-
-The 39 float functors are 39 of alpaka's 41 (the real ones; `Arg` and `Conj` are claimed for the
-complex types). The other eight `float32` functions (`exp2`, `expm1`, `log1p`, `erfc`, `sigmoid`,
-`silu`, `gelu_tanh`, `hypot`) have no functor and are called directly; `norm`, `proj` and `polar`
-have none either.
-
-The adapter needs C++20; the example and the `-DULPGRAD_BUILD_ALPAKA=ON` option need CMake 3.28+
-(the core stays C++17 and CMake 3.18). Build the example from `examples/alpaka` with CMake and
-Ninja: `-DULPGRAD_ALPAKA_EXAMPLE_WITH_CUDA=ON` or `OFF` for the backend, and optionally
-`-DFETCHCONTENT_SOURCE_DIR_ALPAKA=<dir>` for an extracted pin.
-
-`run.bat cpu` and `run.bat cuda` are the equivalent scripts. The measured run is on WSL2 (Linux).
-
-The example pins alpaka `dev_v3.x` at commit `f008697fe6c9efc0e7ecad546cf25c93754e8fa9` (version
-header 3.1.0, dated 2026-12-07) and fetches it with FetchContent: one 2.4 MB zip, 6.7 MB and
-679 files extracted. The adapter installs with the package whether or not alpaka is present.
+The six headers under `include/ulpgrad/alpaka/` carry 212 specialisations; the per-header counts,
+the functor lists, the pin, the flags and the example's four targets are in
+[`docs/alpaka.md`](docs/alpaka.md). The adapter needs C++20; the example and the
+`-DULPGRAD_BUILD_ALPAKA=ON` option need CMake 3.28+ (the core stays C++17 and CMake 3.18).
 
 ## alpaka verification and status
 
-`examples/alpaka` builds four targets; the counters are computed inside the kernels on the CPU
-(`CpuSerial`) and CUDA (`GpuCuda`) backends with the same executable:
-
-| Target | What it checks | Counters |
-|---|---|---:|
-| `ulpgrad_alpaka_example` | 39 float, 39 fp64, 23 complex, 23 fp64 complex plus 2 ADL probes | 126/126 |
-| `ulpgrad_alpaka_all_functions` | 47 functions, 48 outputs under every enabled CPU executor, bit for bit | parity |
-| `ulpgrad_alpaka_extras` | 58 SIMD, 20 mixed real, 10 mixed complex `Pow` | 88/88 |
-| `ulpgrad_alpaka_switch` | 8 groups, 114 checks per point, 8 points through `use.h` | 912/912 |
-
-The 126 counters are the 124 specialisations wired one by one in the original target plus 2 ADL
-probes; with the 88 extras, all 212 specialisations are checked against the direct call. The
-switch target includes `use.h` in its own translation unit and compares public `alpaka::math::*`
-calls bit for bit.
-
-The adapter ran in WSL2 (Ubuntu 26.04.1, GCC 15.2.0, CUDA 12.4.131) on an `sm_75` GPU, CPU and CUDA
-backends; a `-ftz=true` CUDA build prints the same counts. It also compiled and ran on seven GPU
-architectures, one CUDA build per architecture (image `nvidia/cuda:12.8.1-devel-ubuntu24.04`, nvcc
-12.8, GCC 13.3 host): `sm_75` Tesla T4, `sm_80` NVIDIA A100-SXM4-40GB, `sm_86` NVIDIA A10, `sm_89`
-NVIDIA L4, `sm_90` NVIDIA H200, `sm_100` NVIDIA B200, `sm_120` NVIDIA RTX PRO 6000 Blackwell Server
-Edition. The four targets pass on all seven, the 126 and 88 counters 8/8 each on Host and Cuda, the
-switch 912/912, the CPU parity line PASS. The core device suites pass on the same seven
-(43,886,841 parity comparisons, 0 mismatch; `data/modal-device-check.json`), and the declared
-bounds stay the `sm_75` measurement. `ulpgrad` is bit-identical across host and device;
-`alpaka::math` differs in the last bit.
-
-Status: all targets green on CPU and CUDA in WSL2 and on seven GPU architectures; Windows does
-not build because alpaka `dev_v3.x` at the pin fails there (MSVC on `#warning`, nvcc on `ssize_t`,
-`__restrict`, `__attribute__` and `__pragma`).
-
-Limits: wiring is not a bound check; the mixed, SIMD and complex adapters add no bound and
-dispatch to the measured functions. No binary SIMD functor is claimed, the HIP and SYCL backends
-were compiled only (no AMD or Intel GPU), and none of this is a speed claim; subnormal immunity is
-the core FTZ check's job.
-Details: [`docs/alpaka.md`](docs/alpaka.md).
+The adapter and the example run green on CPU and CUDA backends in WSL2 and on seven GPU
+architectures (`sm_75` to `sm_120`); the four targets, the counters and the seven-GPU record are in
+[`docs/alpaka.md`](docs/alpaka.md) and
+[`docs/portability.md`](docs/portability.md#the-seven-architectures-on-real-gpus). Status: Windows
+does not build because alpaka at the pin fails there (MSVC on `#warning`, nvcc on `ssize_t`,
+`__restrict`, `__attribute__` and `__pragma`). Limits: wiring is not a bound check; the mixed,
+SIMD and complex adapters add no bound and dispatch to the measured functions; no binary SIMD
+functor is claimed, the HIP and SYCL backends were compiled only (no AMD or Intel GPU), and none
+of this is a speed claim.
 
 ## Using it in a project
 
@@ -206,47 +157,28 @@ operators, `abs`, `arg`, `conj`, `norm`, `proj`, `polar` and the twenty analytic
 patterns, so `-ftz=true` cannot flush a subnormal component.
 
 The opt-in `fp64` line has its own headers, golden files and table
-(`include/ulpgrad/fp64/tables64.h`): 39 scalar functions plus `ulpgrad::fp64::complex` (7
-operators, 6 C1 and 20 analytic functions); no `expm1`, `log1p`, vectors or `half`, and no
-`float32` header includes it ([`docs/fp64.md`](docs/fp64.md)).
+(`include/ulpgrad/fp64/tables64.h`): 39 scalar functions plus `ulpgrad::fp64::complex`; no `float32`
+header includes it ([`docs/fp64.md`](docs/fp64.md)).
 
 `docs/functions.md` carries the per-function semantics, the Windows `min`/`max` note and the
 softmax recipe.
 
 ## Verification
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DULPGRAD_BUILD_TESTS=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
 45 host suites, 481 cases, warnings fatal on GCC, Clang, IntelLLVM and MSVC; host tests need no
-GPU, and GoogleTest is fetched only with `ULPGRAD_BUILD_TESTS=ON`. On Windows use
-`tools\local-ci.bat`; [`CONTRIBUTING.md`](CONTRIBUTING.md) has the `vcvars64` recipe.
+GPU, and GoogleTest is fetched only with `ULPGRAD_BUILD_TESTS=ON`. Build and test commands, and
+`tools\local-ci.bat` on Windows: [`CONTRIBUTING.md`](CONTRIBUTING.md#build-and-test).
 
-```bash
-bash tests/device/run.sh            # host vs device, then fp64
-bash tests/device/run.sh --ftz      # -ftz=false vs -ftz=true
-```
+Device checks need a CUDA toolkit and a GPU and skip without one; commands and the `--ftz` check
+are in [`docs/ftz.md`](docs/ftz.md#the-test) and the porting matrix in
+[`docs/portability.md`](docs/portability.md). On an AMD or Intel GPU, `tests/contrib/run.sh` runs
+the 80-slot `float32` golden check for `hipcc` or `icpx`; see
+[`CONTRIBUTING.md`](CONTRIBUTING.md#running-the-device-check-on-your-gpu).
 
-Device checks need a CUDA toolkit and a GPU and skip without one. `--ftz` compiles the same headers
-with `-ftz=false` and `-ftz=true` and requires the same bits on the golden sample and on every
-`float32` subnormal argument. On an AMD or Intel GPU, `tests/contrib/run.sh` runs the 80-slot
-`float32` golden check for `hipcc` or `icpx`; see [`CONTRIBUTING.md`](CONTRIBUTING.md#running-the-device-check-on-your-gpu).
-
-The golden reference is 80 files and 997,543 `float32` points plus 72 files and 1,142,821 `fp64`
-points; `tools/measure_bounds.cpp` writes 111 records across 1,494,323 bound comparisons and
-`tools/measure_bounds_fp64.cpp` writes 103 records across 1,621,563.
-
-The seven-GPU record ([`data/modal-device-check.json`](data/modal-device-check.json)) passes on
-`sm_75` to `sm_120` with 43,886,841 parity comparisons, 0 mismatch; the declared bounds stay the
-`sm_75` measurement.
-
-CI runs five jobs: host-only on Ubuntu and Windows, device-compile (CUDA 11.8), oneapi (icpx
-2026.0) and hip-compile (ROCm 6.4.2, `gfx906`); none has a GPU. Matrix and records:
+CI runs five jobs (host-only on Ubuntu and Windows, device-compile, oneapi, hip-compile); none has
+a GPU. Matrix, the seven-GPU record and the per-flag records:
 [`docs/portability.md`](docs/portability.md), [`docs/ftz.md`](docs/ftz.md),
-[`docs/compiler-parity.md`](docs/compiler-parity.md); the version, tag, counts and structure are
+[`docs/compiler-parity.md`](docs/compiler-parity.md). The version, tag, counts and structure are
 checked by `python tools/check_release.py`.
 
 ## Benchmarks
@@ -271,15 +203,13 @@ the difference is small, and the scalar L2 ring is an artificial instruction-iss
 - **Sample maxima.** The `pow` bounds, float32 and fp64 complex, are sample maxima of their
   contract, not global guarantees in `|w|`; the conditioning details are in
   [`docs/functions.md`](docs/functions.md).
-- **`float32` is the product.** `fp64` and the alpaka adapters are opt-in; the fp64 line has no
-  `expm1`, `log1p`, vectors or `half`. The adapter is verified on Linux/WSL2 only: Windows fails
-  inside alpaka at the pin, and the HIP and SYCL backends were compiled only, not run (no AMD or
-  Intel GPU).
+- **`float32` is the product.** `fp64` and the alpaka adapters are opt-in
+  ([`docs/fp64.md`](docs/fp64.md), [`docs/alpaka.md`](docs/alpaka.md)).
 - **The CPU is not where it wins.** Platform `expf` is already accurate on this sample; ulpgrad
   wins on the flat bound, identical host/device bits and the FTZ guarantee, not on speed.
 - **Not the whole market.** AMD and Intel GPU devices are unverified; clang compiles device
   translation units to objects only; `sm_103` and `sm_121` need CUDA 12.9. See
-  [`docs/portability.md`](docs/portability.md).
+  [`docs/portability.md`](docs/portability.md#what-is-not-verifiable-on-this-machine).
 
 ## Documentation
 

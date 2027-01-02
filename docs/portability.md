@@ -3,31 +3,25 @@
 Where the device translation units compile, what a newer toolkit would add, whether the
 device suites ran on seven real GPUs, and whether the alpaka example can prove bit
 parity on CPU executors. Every number here was measured, and nothing in this page was
-estimated: the Windows, clang and alpaka runs on 2026-12-11 from a worktree of `fbf3c52`; the
-12.8 rows after the rebase onto `3a579b8`; the earlier seven-GPU rows at `718f5d5` on the
-twenty-function tree and at `ab8b227` on the 0.7.0 tree on 2026-12-17; the seven-GPU table
-below from the 2026-12-30 run at `327105d`. The
-ptx sign xor in `detail/bits.h` is the fix the first seven-GPU pass needed on `sm_100` and
-`sm_120`, and no compile matrix, executor measurement or bound depends on it.
+estimated: the Windows, clang and alpaka rows on 2026-12-11 from a worktree of `fbf3c52`, the
+12.8 rows after the rebase onto `3a579b8`, the seven-GPU table from the 2026-12-30 run at
+`327105d`. The ptx sign xor in `detail/bits.h` is the fix the first seven-GPU pass needed on
+`sm_100` and `sm_120`, and no compile matrix, executor measurement or bound depends on it.
 The subject is the six device suites under `tests/device/`: `exp_smoke.cu`,
 `harness_selfcheck.cu`, `fp64_smoke.cu`, `fp64_selfcheck.cu`, `fp64_complex_smoke.cu`,
 `ftz_check.cu`, where `ftz_check` is three translation units built with different `-ftz` flags
 plus a link, the way `run.bat` builds it. The compile matrices below were compiled, not run;
-the seven-GPU section is the one that
-runs the binaries, on hardware this machine does not have. The compile matrices are from the
-twenty-function tree at `718f5d5`, before M12 (`pow`), M13 L1 (`sqrt`, `log10`, `atan`, `tan`),
-M13 L2 (`sinh`, `cosh`, `asinh`, `acosh`, `atanh`), M13 L3 (`cbrt`), M13 L4 (`fmod`, `remainder`),
-M13 L5 (`fma`), M14 L1 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`), M14 L2 (`ceil`,
-`floor`, `trunc`, `round`, `lround`, `llround`) and M14 L3 (`min`, `max`). The current device checks
-cover eighty golden files — the forty-seven float32 functions and the thirty-three complex
-files — 997,543 golden points, 43,886,841 parity comparisons and 1,408,668 bound comparisons; the
-`docs/compiler-parity.md` pair run is the 47-function scalar one (465,163 points). The d2 addition
-brought `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
-functions in their own translation unit, 20 slots; `fp64_smoke.cu` stays at 52 slots), so
-the current tree has 72 fp64 slots across two TUs. On the RTX 2060 SUPER with nvcc 12.6
-and `sm_75` the plain run of `run.bat` passed `fp64_complex_smoke` 20/20 on 301,388
-golden points: 11,080,440 parity comparisons with 0 mismatch and 631,800 bound
-comparisons (609,910 by ULP and 21,890 bit for bit).
+the seven-GPU section is the one that runs the binaries, on hardware this machine does not
+have. The compile matrices are from the twenty-function tree at `718f5d5`, before M12 (`pow`),
+M13 (`sqrt`, `log10`, `atan`, `tan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh`, `cbrt`, `fmod`,
+`remainder`, `fma`) and M14 (`abs`, `copysign`, `isnan`, `isinf`, `isfinite`, `ceil`, `floor`,
+`trunc`, `round`, `lround`, `llround`, `min`, `max`). The current device checks cover eighty
+golden files — the forty-seven float32 functions and the thirty-three complex files — 997,543
+golden points, 43,886,841 parity comparisons and 1,408,668 bound comparisons; the
+`docs/compiler-parity.md` pair run is the 47-function scalar one (465,163 points). The d2
+addition brought `tests/device/fp64_complex_smoke.cu` (the twenty complex analytic binary64
+functions in their own translation unit, 20 slots; `fp64_smoke.cu` stays at 52 slots), so the
+current tree has 72 fp64 slots across two TUs.
 
 ## Machine and toolchains
 
@@ -171,8 +165,7 @@ with `-O3 -march=native -ffp-contract=off`, the device half per `-arch`, the sui
 CUDA build per architecture (`-DCMAKE_CUDA_ARCHITECTURES=<cc>`). This is the one table on this
 page whose numbers come from executing a device binary. The record is committed as
 `data/modal-device-check.json` and `data/modal-device-check.md`, with the per-suite seconds and
-the alpaka steps beside the table; all seven rows were measured on 2026-12-30 at `327105d`. The
-previous table, at `ab8b227` on the thirty-four-function tree with four suites, is in git history.
+the alpaka steps beside the table; all seven rows were measured on 2026-12-30 at `327105d`.
 
 | arch | GPU | CC | driver | suites | parity comparisons | bound comparisons | container s |
 |---|---|---|---|---|---|---|---|
@@ -184,9 +177,8 @@ previous table, at `ab8b227` on the thirty-four-function tree with four suites, 
 | sm_100 | NVIDIA B200 | 10.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 158.4 |
 | sm_120 | NVIDIA RTX PRO 6000 Blackwell Server Edition | 12.0 | 620.70.10 | 6/6 PASS | 43,886,841 | 1,408,668 | 107.2 |
 
-The `sm_80` request for `A100-40GB` came back as an `NVIDIA A100-SXM4-40GB` in this pass (the
-17/12 pass had received an `A100-SXM4-80GB`), and the `sm_90` request for `H100` was answered
-with an `NVIDIA H200`.
+The `sm_80` request for `A100-40GB` came back as an `NVIDIA A100-SXM4-40GB`, and the `sm_90`
+request for `H100` was answered with an `NVIDIA H200`.
 
 Every row is green on every suite: `exp_smoke` 80 of 80 functions, `harness_selfcheck` 4 of 4
 (pair, triple and typed), `fp64_smoke` 52 of 52, `fp64_selfcheck` 1 of 1, `fp64_complex_smoke`
@@ -263,18 +255,9 @@ fatal warnings as GCC/Clang (plus `IntelLLVM` in `CMakeLists.txt`), builds and r
 backend (compile-only: `opencl-aot` does not finish on the CPU-only runner). The runner has no
 GPU; the smoke kernel runs on the image's `opencl:cpu` runtime when `sycl-ls` reports one.
 
-Measured inside that container on 2026-12-17 on the 0.7.0 tree (25 suites, 28 ctest targets):
-icpx 2026.0.0 defaults to its fast floating-point model (MXCSR FTZ=1 DAZ=1, plus reassociation,
-no signed zeros and approximate/reciprocal transformations), and under that default 19 of 28
-ctest targets fail; the job's gate runs `-fno-fast-math` and passes 28 of 28 targets on that tree
-(0.48 s), 48 of 48 on the current tree (1.99 s); `-fno-fast-math` leaves MXCSR `0x00001f80`
-(FTZ=0, DAZ=0), the same probe output as `-fp-model=precise`, with the fatal warnings still on
-the compile lines. A separate run with `-fp-model=precise` and
-`-fdenormal-fp-math=preserve-sign,preserve-sign` (flush only) leaves every golden bound
-test passing but still fails 12 of 28 targets in subnormal-specific harness tests; it is
-not a clean suite and not the gate. The SYCL smoke compiles, links and runs on the CPU
-runtime with 0 mismatches on 5 points x 215 checks. [`ftz.md`](ftz.md) has the per-target failures
-and the probe output.
+The icpx default fast model, the probe output, the per-target failures and the gate numbers are
+in [`ftz.md`](ftz.md) ("icpx 2026.0: the fast model on by default, and -fno-fast-math"); the SYCL
+smoke run is a row of [What was measured](#what-was-measured).
 
 ## clang++ in CUDA mode
 
@@ -319,24 +302,18 @@ cmake --build build-cpu
 ```
 
 alpaka 3.1.0 (the pinned `f008697`), OpenMP 4.5 from GCC 15.2, oneTBB 2022.3.0. The two
-executor dependencies are now CMake options, default `OFF`, so the Windows default and
-`docs/alpaka.md` remain true: with a Windows host compiler alpaka hands `-fopenmp` to
-nvcc and `cl.exe` rejects it.
+executor dependencies are CMake options, default `OFF`, so the Windows default stays as
+[`alpaka.md`](alpaka.md#commands) describes: with a Windows host compiler alpaka hands
+`-fopenmp` to nvcc and `cl.exe` rejects it.
 
 Two binaries ran:
 
-- `ulpgrad_alpaka_example` (the existing M3 proof) now walks every enabled executor and
+- `ulpgrad_alpaka_example` (the existing M3 proof) walks every enabled executor and
   prints, per executor, the same `exp` / `log` bit table and the wiring counters. At the time
-  of this run there were four counters; the example now carries 126 (41 float — all 39 wired
-  float functors, from Exp through Max, plus 2 ADL probes — 39 fp64 from the double adapter, 23
-  complex from the opt-in complex adapter, and 23 complex binary64 from its opt-in adapter), and
-  the current CPU/CUDA run answers 8/8 on all 126. The current tree also adds
-  `ulpgrad_alpaka_extras` (88 counters for SIMD and mixed forms) and `ulpgrad_alpaka_switch` (114
-  representative checks per point through `alpaka::math::*`, 912/912 at 8 points); both are green
-  on the CPU and CUDA runs recorded in [`alpaka.md`](alpaka.md).
-  `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
-  answered 8/8 on all four counters of that run, and the `ulpgrad` bit patterns are identical
-  across the three. Wall under 0.01 s.
+  of this run there were four counters and `CpuOmpBlocks`, `CpuTbbBlocks` and `CpuSerial` each
+  answered 8/8 on all four, and the `ulpgrad` bit patterns are identical across the three; wall
+  under 0.01 s. The counters the example carries now are in
+  [`alpaka.md`](alpaka.md#status).
 - `ulpgrad_alpaka_all_functions` (`src/all_functions.cpp`) is the separate CPU parity target
   recorded here. The source carries forty-seven float32 scalar functions and forty-eight
   outputs (3,145,728 output values per executor at 65,536 points: forty-three float outputs,
@@ -397,19 +374,17 @@ live in `include/ulpgrad/config.h`, `detail/bits.h`, `detail/complex_math.h`, `p
 | SYCL core probe with `-fno-fast-math` | 0 mismatches; compile 9.5 s + run 58.5 s |
 | `sycl_broad.cpp` compile | 7.0 s |
 | device pass and `std::` | 0 tokens in the device preprocess of the headers, 0 `_ZSt` in the device bitcode |
-| CUDA after the guards (RTX 2060 SUPER, `sm_75`, nvcc 12.6) | `exp_smoke` 43,886,841 parity comparisons 0 mismatch (80/80), `fp64_smoke` 20,771,706 0 mismatch (52/52), `fp64_complex_smoke` 11,080,440 0 mismatch (20/20); host preprocess and canonical PTX of the three suites identical to `4bc8ee4` |
-| SYCL example (`-DULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI=ON`, default OFF) | configure 4.0 s; four objects 47.7 / 43.2 / 47.3 / 21.2 s (159 s sequential, 146 s `-j4`), 0 warnings with `-Werror`; the link runs `opencl-aot --device=cpu` and did not finish in 420 s, so compile-only |
-| CPU default after the option | OMP OFF 5.0 s configure / 25.4 s build, OMP ON 4.2 / 20.4, TBB ON 3.8 / 25.4; binaries 126 counters 8/8, extras 88 8/8, switch 912/912, `all_functions` PASS |
+| CUDA after the guards (RTX 2060 SUPER, `sm_75`, nvcc 12.6) | `exp_smoke` 80/80, `fp64_smoke` 52/52, `fp64_complex_smoke` 20/20, 0 mismatch; host preprocess and canonical PTX of the three suites identical to `4bc8ee4` |
 | HIP core probe (`hipcc` 6.4.43484, AMD clang 19, `--offload-arch=gfx906`) | host+device 33 s, device-only 34 s, 0 errors, 0 warnings |
-| HIP example (`-DULPGRAD_ALPAKA_EXAMPLE_WITH_HIP=ON`, default OFF) | cmake 3.28.3 and ninja 1.11.1 installed in 42 s, configure 8 s, four objects 49 / 22 / 37 / 46 s (154 s sequential, 107 s with `-Werror`), 0 warnings, link 4/4 rc 0 under 1 s; not run (no AMD GPU). The single CMake `GPU_TARGETS` warning disappears with `-DGPU_TARGETS=gfx906` |
-| default CPU/CUDA configurations of the example | unchanged |
+
+The oneAPI and HIP runs of the alpaka example, with their build times, are in
+[`alpaka.md`](alpaka.md#oneapi-and-hip-compile-only); the CMake `GPU_TARGETS` warning there
+disappears with `-DGPU_TARGETS=gfx906`.
 
 ### What is not verified, and the icpx limits
 
-- **No AMD GPU and no Intel GPU.** gfx906 and the SYCL CPU runtime compiled the headers and
-  the example; no device binary ran on AMD or Intel hardware, and no ULP bound is declared
-  on those devices. The HIP example links (4/4) and the SYCL example stops after the four
-  objects because the device link does not finish on the CPU-only container.
+- **No AMD GPU and no Intel GPU.** gfx906 and the SYCL CPU runtime compiled the headers;
+  no device binary ran on AMD or Intel hardware, and no ULP bound is declared on those devices.
 - **icpx rewrites any call to a function named `sqrt`** into `llvm.fpbuiltin.sqrt.f32`, even
   `ulpgrad::sqrt`: in the device pass `sqrt(-x)` returns `-NaN` instead of the canonical
   `+NaN`, and the declared max error on that path is 3 ULP. The same rewrite sends `/` to
@@ -427,13 +402,9 @@ live in `include/ulpgrad/config.h`, `detail/bits.h`, `detail/complex_math.h`, `p
   on this machine; both ran on the cards above, and `sm_103` is not a 12.8 target.
 - **No clang on Windows** and **no `clang-linker-wrapper` in WSL**, so clang parity is
   object-code-only, and no clang-built binary was executed.
-- **icpx is container-only here.** The oneAPI runs happen inside the
-  `intel/oneapi:2026.0.0-devel-ubuntu24.04` container through WSL2's Docker, not from a
-  host installation. The job covers host code, a CPU SYCL smoke run and a compile-only
-  build of the alpaka example objects; no Intel GPU device was exercised.
-- **No AMD GPU here.** The HIP runs happen inside the `rocm/dev-ubuntu-24.04:6.4.2`
-  container through WSL2's Docker. The core probe and the four example targets compile and
-  link for `gfx906`; nothing was executed on an AMD device and no bound is claimed there.
+- **icpx and HIP are container-only here.** The oneAPI and HIP runs happen inside their
+  containers through WSL2's Docker, not from a host installation; no Intel or AMD GPU device was
+  exercised ([HIP and SYCL](#hip-and-sycl-compile-only)).
 - **CUDA 11.8 is not installed.** CI's exact compiler is not reproduced; its compile
   lines are exercised here with 12.6 at the same `sm_75`.
 - **MSVC 14.51 (VS 18) is not tested.** `find_toolchain.bat` pins VS 2022 by path; the
@@ -447,24 +418,6 @@ live in `include/ulpgrad/config.h`, `detail/bits.h`, `detail/complex_math.h`, `p
 
 ## What this page needed
 
-New files: `docs/portability.md`, `examples/alpaka/src/all_functions.cpp`. Changed:
-`examples/alpaka/CMakeLists.txt`, which gains the two executor options (default `OFF`)
-and the `ulpgrad_alpaka_all_functions` target; `docs/alpaka.md`, whose flags table and
-status row now name the options; `.github/workflows/ci.yml`, whose device compile step
-builds all four suites at `sm_75`. Nothing under `include/`, no `README.md`, no
-`AGENTS.md`.
-Later, the seven-GPU section brought the run's script and its two records under `data/`, and the
-seven-line ptx xor in `include/ulpgrad/detail/bits.h`. The 0.7.0 seven-GPU re-run on the
-thirty-four-function tree rewrote the two records under `data/` and the seven-GPU table of this
-page at `ab8b227`; no other file.
-The oneAPI addition brought `tests/oneapi/denormal_probe.cpp`, `tests/oneapi/sycl_smoke.cpp`, the
-`oneapi` job in `.github/workflows/ci.yml`, `IntelLLVM` in the `CMakeLists.txt` warning list, and
-the icpx section in `docs/ftz.md`; nothing under `include/`.
-The HIP/SYCL addition (2026-12-31) brought device guards in six core headers (`config.h`,
-`detail/bits.h`, `detail/complex_math.h`, `pow.h`, `fp64/detail/fp64_bits.h`, `fp64/roots.h`),
-the extended `tests/oneapi/sycl_smoke.cpp` and the new `tests/oneapi/sycl_broad.cpp`,
-`ULPGRAD_ALPAKA_EXAMPLE_WITH_ONEAPI` and `ULPGRAD_ALPAKA_EXAMPLE_WITH_HIP` in
-`examples/alpaka/CMakeLists.txt` with `#undef printf` in the four example sources, the SYCL
-`-fno-fast-math` flags, the compile-only oneAPI example step and the `hip-compile` job in
-`.github/workflows/ci.yml`, this section, `docs/alpaka.md`, `README.md`,
-`examples/alpaka/README.md` and `CHANGELOG.md`. No bound, golden file or table changed.
+The device suites and the alpaka example were built as they were measured; the step-by-step
+history of what each pass added lives in `CHANGELOG.md` and the repository log. No bound or
+golden file changed for the seven-GPU, oneAPI or HIP/SYCL passes.

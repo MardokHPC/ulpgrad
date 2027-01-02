@@ -167,6 +167,15 @@ translation units and run `ftz_check`:
 Exit code 0 when all four hold, 1 otherwise, 77 without a GPU. The plain
 `run.bat` / `bash tests/device/run.sh` stay the golden parity check of M4.
 
+From M7 on, the sections below report the same run on Windows (MSVC 14.44, nvcc 12.6.20,
+`sm_75`), and from M13 on also in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`), on the union of the
+one-argument golden files and on the 16,777,216-point subnormal sweep (both zeros included).
+Unless a tranche says otherwise, each reports 0 mismatching points between `-ftz=false` and
+`-ftz=true`, 0 host/device differences, and every `max_ulp` within the declared bound under the
+flag. The two-argument functions, `fma`, the complex layer and the typed outputs have blocks of
+their own; the two-argument blocks are 201,326,592 companion pairs each (every subnormal in either
+position, six companions each).
+
 ### Mutation control
 
 A test that passes because it compares nothing looks the same as a test that
@@ -182,242 +191,156 @@ cannot see this failure, the FTZ harness does.
 
 ## M7: sin, cos and sincos
 
-The check covers sixteen functions and seventeen outputs since M7, and the three
-new ones pass it without a special case. On Windows (MSVC 14.44, nvcc 12.6.20,
-`sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union
-of the sixteen golden files — 141,397 points — and 0 on the sweep over all
-16,777,216 subnormal arguments and both zeros; 0 host/device differences; every
-`max_ulp` within the declared bound under the flag, `sin`, `cos` and both outputs
-of `sincos` at 1 ULP. No fp32 operation in the trig path takes or produces a
-subnormal on those inputs: below `2^-13` the guard returns the argument and `1`
-without arithmetic, and the reduced argument and its residual are normal wherever
-the polynomials see them. The table above is the M5 measurement of the thirteen
-functions and is kept as the record of that session.
+Sixteen functions and seventeen outputs since M7; `sin`, `cos` and both `sincos` outputs at 1 ULP;
+the union of the sixteen golden files is 141,397 points. No fp32 operation in the trig path takes
+or produces a subnormal on those inputs: below `2^-13` the guard returns the argument and `1`
+without arithmetic, and the reduced argument and its residual are normal wherever the polynomials
+see them.
 
 ## M8: atan2, asin and acos
 
-The check covers nineteen functions and twenty outputs since M8. `acos` and
-`asin` join the union sample; `atan2` gets a block of its own, because the union
-carries one argument. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`): 0
-mismatching points between `-ftz=false` and `-ftz=true` on the union of the
-eighteen one-argument golden files — 161,463 points — and 0 on the 16,777,216
-subnormal arguments of the sweep; `atan2` adds 11,588 golden pairs and
-201,326,592 companion pairs (every subnormal in either position, six companions
-each) with 0 mismatches; 0 host/device differences; every `max_ulp` within the
-declared bound under the flag — `acos` 1, `asin` 2, `atan2` 2. The FTZ-sensitive
-point is the ratio: `y/x` (or `x/y`) is subnormal when one argument is far below
-the other, so it is formed with `divide_scaled` after `hoist_to_normal` on both
-magnitudes, which rounds the subnormal grid once. The branch on `|y|` vs `|x|`
-is an integer compare on the bit patterns, because a float compare flushes a
-subnormal operand; the signed-zero and infinity table runs before any arithmetic.
-`asin` and `acos` guard on the bit pattern below `2^-13` in the same way. The
-table above is the M5 record of the thirteen functions and the M7 section is the
-trig record.
+Nineteen functions and twenty outputs since M8. `acos` and `asin` join the union of the eighteen
+one-argument golden files — 161,463 points; `atan2` adds 11,588 golden pairs and its 201,326,592
+companion pairs; bounds `acos` 1, `asin` 2, `atan2` 2. The FTZ-sensitive point is the ratio:
+`y/x` (or `x/y`) is subnormal when one argument is far below the other, so it is formed with
+`divide_scaled` after `hoist_to_normal` on both magnitudes, which rounds the subnormal grid once.
+The branch on `|y|` vs `|x|` is an integer compare on the bit patterns, because a float compare
+flushes a subnormal operand; the signed-zero and infinity table runs before any arithmetic. `asin`
+and `acos` guard on the bit pattern below `2^-13` in the same way.
 
 ## M9: hypot
 
-The check covers twenty functions and twenty-one outputs since M9. `hypot` is
-the second two-argument block, one per function, because the union sample carries
-one argument. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`): 0 mismatching
-points between `-ftz=false` and `-ftz=true` on the union of the eighteen
-one-argument golden files — 161,463 points — and 0 on the 16,777,216 subnormal
-arguments of the sweep; `hypot` adds 20,390 golden pairs and 201,326,592
-companion pairs (every subnormal in either position, six companions each) with 0
-mismatches, and `atan2` keeps its own; 0 host/device differences; every `max_ulp`
-within the declared bound under the flag — `hypot` 2. `hypot` is the function
-whose whole subject is the intermediate, so the FTZ exposure is the largest of
-the library: `b/a` can be subnormal (arguments far apart), the product
-`a·sqrt(1+r²)` can be (both arguments tiny), and the ordering `|x| >= |y|` is a
-compare on two subnormal magnitudes. All three go through the bits, and the
-`2^-24` guard on the ratio returns the larger argument without an fp32 operation
-at all. The table above is the M5 record of the thirteen functions, the M7
-section the trig record and the M8 section the inverse-trig one.
+Twenty functions and twenty-one outputs since M9. `hypot` adds 20,390 golden pairs and its
+201,326,592 companion pairs; the one-argument union is unchanged; bound 2. `hypot` is the function
+whose whole subject is the intermediate, so the FTZ exposure is the largest of the library: `b/a`
+can be subnormal (arguments far apart), the product `a·sqrt(1+r²)` can be (both arguments tiny),
+and the ordering `|x| >= |y|` is a compare on two subnormal magnitudes. All three go through the
+bits, and the `2^-24` guard on the ratio returns the larger argument without an fp32 operation at
+all.
 
 ## M12: pow
 
-The check covers twenty-one functions and twenty-two outputs since M12. `pow` is the third
-two-argument block, because the union sample carries one argument. On Windows (MSVC 14.44,
-nvcc 12.6.20, `sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union of
-the eighteen one-argument golden files — 161,463 points — and 0 on the 16,777,216 subnormal
-arguments of the sweep; `pow` adds 13,217 golden pairs and 201,326,592 companion pairs (every
-subnormal in either position, six companions each) with 0 mismatches, and `atan2` and `hypot`
-keep their own; 0 host/device differences; every `max_ulp` within the declared bound under the
-flag — `pow` 1. `pow` evaluates `y·ln|x|` in float32 hi + lo pairs (no binary64 arithmetic on device)
-and applies the 9.2.1 special table on the bits before any arithmetic, so the subnormal operand and
-result sides are covered by the same sweep as the rest: the base and exponent are decoded with
-integer shifts and the final result is rounded to float32 on the bits through `scale_by_pow2` (the
-subnormal grid included), never through a float multiply. The 201,326,592 companion pairs plus the
-13,217 golden pairs are the third two-argument sweep, and `tests/device/run.bat --ftz` /
-`run.sh --ftz` now require its `pow ok` in the totals line.
+Twenty-one functions and twenty-two outputs since M12. `pow` adds 13,217 golden pairs and its
+201,326,592 companion pairs; bound 1. `pow` evaluates `y·ln|x|` in float32 hi + lo pairs (no
+binary64 arithmetic on device) and applies the 9.2.1 special table on the bits before any
+arithmetic, so the subnormal operand and result sides are covered by the same sweep as the rest:
+the base and exponent are decoded with integer shifts and the final result is rounded to float32
+on the bits through `scale_by_pow2` (the subnormal grid included), never through a float multiply.
+`tests/device/run.bat --ftz` / `run.sh --ftz` require its `pow ok` in the totals line.
 
 ## M13: sqrt, log10, atan and tan
 
-The check covers twenty-five functions and twenty-six outputs since M13. Four one-argument
-functions join the union: `sqrt`, `log10`, `atan` and `tan`. On Windows (MSVC 14.44, nvcc 12.6.20,
-`sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between `-ftz=false`
-and `-ftz=true` on the union of the twenty-two one-argument golden files — 202,741 points — and 0
-on the 16,777,216 subnormal arguments of the sweep; `atan2`, `hypot` and `pow` keep their own
-two-argument blocks (201,326,592 companion pairs each, 0 mismatches); 0 host/device differences;
-every `max_ulp` within the declared bound under the flag — `atan` 2, `log10` 1, `sqrt` 0, `tan` 3.
-Each function's exposure is handled on the bits: `sqrt` renormalises a subnormal mantissa with
-integer shifts and scales the normal root on the exponent field; `log10` goes through the same
-`reduce_for_log` as the other logarithms; `atan` guards smallness and saturation on the bit pattern
-and folds `|x| > 1` through `divide_scaled`; `tan` returns tiny arguments unchanged and forms the
-ratio through `ratio_in_unit`, which hoists both magnitudes before dividing. None of the four has a
-nonzero mismatch in the golden sample or the subnormal sweep.
+Twenty-five functions and twenty-six outputs since M13. Four one-argument functions join the union
+— `sqrt`, `log10`, `atan` and `tan` — the union of the twenty-two one-argument golden files,
+202,741 points; `atan2`, `hypot` and `pow` keep their blocks; bounds `atan` 2, `log10` 1, `sqrt` 0,
+`tan` 3. Each function's exposure is handled on the bits: `sqrt` renormalises a subnormal mantissa
+with integer shifts and scales the normal root on the exponent field; `log10` goes through the
+same `reduce_for_log` as the other logarithms; `atan` guards smallness and saturation on the bit
+pattern and folds `|x| > 1` through `divide_scaled`; `tan` returns tiny arguments unchanged and
+forms the ratio through `ratio_in_unit`, which hoists both magnitudes before dividing.
 
 ## M13 L2: sinh, cosh, asinh, acosh and atanh
 
-The check covers thirty functions and thirty-one outputs since M13 L2. Five one-argument functions
-join the union: `sinh`, `cosh`, `asinh`, `acosh` and `atanh`. On Windows (MSVC 14.44, nvcc 12.6.20,
-`sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between `-ftz=false`
-and `-ftz=true` on the union of the twenty-seven one-argument golden files — 247,623 points — and 0
-on the 16,777,216 subnormal arguments of the sweep; `atan2`, `hypot` and `pow` keep their own
-two-argument blocks (201,326,592 companion pairs each, 0 mismatches); 0 host/device differences;
-every `max_ulp` within the declared bound under the flag — `sinh` 1, `cosh` 1, `asinh` 2, `acosh` 2,
-`atanh` 2. Each function's exposure is handled on the bits: `sinh` and `cosh` return the argument
-itself / `1` below `2^-13` before any operation (subnormals included), and the tail uses
-`exp_times`; `asinh` and `atanh` return the argument itself below their small guards; `acosh`
-returns its domain constants before arithmetic; the intermediate ranges of the moderate formulas
-are all in the normal range, so no fp32 operation takes or produces a subnormal on the sweep.
-None of the five has a nonzero mismatch in the golden sample or the subnormal sweep.
+Thirty functions and thirty-one outputs since M13 L2. Five one-argument functions join the union —
+`sinh`, `cosh`, `asinh`, `acosh` and `atanh` — the union of the twenty-seven one-argument golden
+files, 247,623 points; bounds `sinh` 1, `cosh` 1, `asinh` 2, `acosh` 2, `atanh` 2. Each function's
+exposure is handled on the bits: `sinh` and `cosh` return the argument itself / `1` below `2^-13`
+before any operation (subnormals included), and the tail uses `exp_times`; `asinh` and `atanh`
+return the argument itself below their small guards; `acosh` returns its domain constants before
+arithmetic; the intermediate ranges of the moderate formulas are all in the normal range, so no
+fp32 operation takes or produces a subnormal on the sweep.
 
 ## M13 L3: cbrt
 
-The check covers thirty-one functions and thirty-two outputs since M13 L3. `cbrt` joins the union:
-on Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`):
-0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight
-one-argument golden files — 258,833 points — and 0 on the 16,777,216 subnormal arguments of the
-sweep; `atan2`, `hypot` and `pow` keep their own two-argument blocks (201,326,592 companion pairs
-each, 0 mismatches); 0 host/device differences; every `max_ulp` within the declared bound under the
-flag — `cbrt` 1. The exponent mod 3 reduction and the subnormal renormalisation run on the bit
-patterns, so `y` in `[1, 8)` and every result are normal; the polynomial `q`, `q^2`, the residual
-and the quotient are all normal or zero, and the final `2^k` scaling is an exponent-field move.
-No mismatch on the golden sample or the subnormal sweep.
+Thirty-one functions and thirty-two outputs since M13 L3. `cbrt` joins the union of the
+twenty-eight one-argument golden files, 258,833 points; bound 1. The exponent mod 3 reduction and
+the subnormal renormalisation run on the bit patterns, so `y` in `[1, 8)` and every result are
+normal; the polynomial `q`, `q^2`, the residual and the quotient are all normal or zero, and the
+final `2^k` scaling is an exponent-field move.
 
 ## M13 L4: fmod and remainder
 
-The check covers thirty-three functions and thirty-four outputs since M13 L4. `fmod` and `remainder`
-join the pair blocks: they are integer arithmetic on the significand and exponent bits with no fp32
-operation at all, so the two compilations agree by construction and the measured rows are all zeros.
-On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`):
-0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight
-one-argument golden files — 258,833 points — and 0 on the 16,777,216 subnormal arguments of the
-unary sweep; the five two-argument functions keep their own blocks (`atan2`, `hypot`, `pow`, `fmod`
-and `remainder`: golden pairs plus 201,326,592 companion pairs each, 0 mismatches; `fmod` and
-`remainder` bound 0); 0 host/device differences; every `max_ulp` within the declared bound under the
-flag. No mismatch on the golden sample, the subnormal sweep or any pair block.
+Thirty-three functions and thirty-four outputs since M13 L4. `fmod` and `remainder` join the pair
+blocks: they are integer arithmetic on the significand and exponent bits with no fp32 operation at
+all, so the two compilations agree by construction and the measured rows are all zeros; bounds 0;
+the union stays at 258,833 points and the pair blocks are five now (`atan2`, `hypot`, `pow`,
+`fmod` and `remainder`).
 
 ## M13 L5: fma
 
-The check covers thirty-four functions and thirty-five outputs since M13 L5. `fma` joins the golden
-sample on its 12,468-point three-argument file and gets a reduced ternary grid because a full
-three-dimensional subnormal sweep is infeasible: every float32 subnormal pattern (both signs, plus
-`±0`: 16,777,216 patterns) is placed in each of `x`, `y` and `z` in turn, and the other two arguments
-take 14 fixed companion pairs — `(0,0)`, `(+1,0)`, `(-1,0)`, `(+1,+1)`, `(-1,+1)`,
-`(+min_subnormal,+1)`, `(-min_subnormal,+1)`, `(+max_finite,+max_finite)`,
-`(-max_finite,-max_finite)`, `(+inf,+1)`, `(-inf,-1)`, `(NaN payload,+1)`, and two normal samples
-`(1.5,-2.0)` and `(min_normal,0.5)` — so the grid is `16,777,216 × 3 × 14 = 704,643,072` points. On
-Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0
-mismatching points between `-ftz=false` and `-ftz=true` on the union of the twenty-eight one-argument
-golden files — 258,833 points — and 0 on the 16,777,216 unary subnormal arguments; the five
-two-argument blocks remain 0 mismatches on their 201,326,592 companion pairs each; `fma` golden
-12,468 points and grid 704,643,072 points, 0 mismatches, 0 host/device differences, max_ulp 0
-(bound 0). The fast path runs `ULPGRAD_FMA` only when `x`, `y` and `z` are normal, the product
-exponent range keeps the product normal, and the result is finite normal; subnormal operands or
-results, zero and infinite results and cancellations take the exact integer path, so no subnormal
-passes through `fma.rn.ftz.f32`.
+Thirty-four functions and thirty-five outputs since M13 L5. `fma` joins the golden sample on its
+12,468-point three-argument file and gets a reduced ternary grid because a full three-dimensional
+subnormal sweep is infeasible: every float32 subnormal pattern (both signs, plus `±0`: 16,777,216
+patterns) is placed in each of `x`, `y` and `z` in turn, and the other two arguments take 14 fixed
+companion pairs — `(0,0)`, `(+1,0)`, `(-1,0)`, `(+1,+1)`, `(-1,+1)`, `(+min_subnormal,+1)`,
+`(-min_subnormal,+1)`, `(+max_finite,+max_finite)`, `(-max_finite,-max_finite)`, `(+inf,+1)`,
+`(-inf,-1)`, `(NaN payload,+1)`, and two normal samples `(1.5,-2.0)` and `(min_normal,0.5)` — so the
+grid is `16,777,216 × 3 × 14 = 704,643,072` points. `fma` golden 12,468 points and grid
+704,643,072 points, 0 mismatches, max_ulp 0 (bound 0); the 258,833-point union and the five
+two-argument blocks remain 0. The fast path runs `ULPGRAD_FMA` only when `x`, `y` and `z` are
+normal, the product exponent range keeps the product normal, and the result is finite normal;
+subnormal operands or results, zero and infinite results and cancellations take the exact integer
+path, so no subnormal passes through `fma.rn.ftz.f32`.
 
 ## M14 L1: abs, copysign, isnan, isinf, isfinite
 
-The check covers thirty-nine functions and forty outputs since M14 L1. `abs` joins the unary union;
-`copysign` is the sixth two-argument block; `isnan`, `isinf` and `isfinite` are bool outputs checked
-as typed unary rows. On Windows (MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc
-12.4.131, `sm_75`): 0 mismatching points between `-ftz=false` and `-ftz=true` on the union of the
-twenty-nine one-argument arithmetic golden files — 267,379 points — and 0 on the 16,777,216
-arguments of the unary sweep; `copysign` adds 8,728 golden pairs and 201,326,592 companion pairs
-(every subnormal in either position, six companions each) with 0 mismatches; the three predicates
-add 8,546 golden points each and 16,777,216 typed sweep points each with 0 mismatches; the five
-existing pair blocks (`atan2`, `hypot`, `pow`, `fmod`, `remainder`) and the `fma` reduced grid
-remain 0; 0 host/device differences; every `max_ulp` within the declared bound under the flag —
-`abs` 0, `copysign` 0, predicates 0 mismatches. Bit-level functions do no fp32 arithmetic, so there
-is nothing to flush: `abs` clears the sign bit, `copysign` joins the magnitude bits of the first
+Thirty-nine functions and forty outputs since M14 L1. `abs` joins the union of the twenty-nine
+one-argument arithmetic golden files — 267,379 points; `copysign` is the sixth pair block (the six
+pair blocks and the `fma` grid remain 0); `isnan`, `isinf` and `isfinite` are bool outputs checked
+as typed unary rows. `copysign` adds 8,728 golden pairs and its 201,326,592 companion pairs; the
+three predicates add 8,546 golden points each and 16,777,216 typed sweep points each; bounds `abs`
+0, `copysign` 0, predicates 0 mismatches. Bit-level functions do no fp32 arithmetic, so there is
+nothing to flush: `abs` clears the sign bit, `copysign` joins the magnitude bits of the first
 argument to the sign bit of the second, and the predicates test the exponent and fraction fields.
-No mismatch on the golden sample, the subnormal sweep or any pair block.
 
 ## M14 L2: ceil, floor, trunc, round, lround, llround
 
-The check covers forty-five functions and forty-six outputs since M14 L2. `ceil`, `floor`,
-`trunc` and `round` join the unary union; `lround` and `llround` join the typed unary outputs
-alongside the three predicates (five typed outputs total). On Windows (MSVC 14.44, nvcc 12.6.20,
-`sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between
-`-ftz=false` and `-ftz=true` on the thirty-three one-argument arithmetic golden files —
-301,695 points — and 0 on each of the 16,777,216 subnormal arguments of the unary sweep;
-the six pair blocks and the `fma` reduced grid remain 0; the five typed outputs (three predicates
-plus `lround`/`llround`) add golden points per output (8,546 for each predicate, 8,246 for
-`lround`, 8,579 for `llround`) and 16,777,216 sweep points each with 0 mismatches; 0 host/device
-differences; every `max_ulp` within the declared bound under the flag — `ceil`, `floor`, `trunc`,
-`round` 0, `lround`/`llround` 0 mismatches. The four binary32 functions use the non-FTZ inline PTX
+Forty-five functions and forty-six outputs since M14 L2. `ceil`, `floor`, `trunc` and `round` join
+the unary union of the thirty-three one-argument arithmetic golden files — 301,695 points; `lround`
+and `llround` join the typed unary outputs alongside the three predicates (five typed outputs
+total), with golden points per output (8,546 for each predicate, 8,246 for `lround`, 8,579 for
+`llround`) and 16,777,216 sweep points each; the six pair blocks and the `fma` grid remain 0;
+bounds 0. The four binary32 functions use the non-FTZ inline PTX
 `cvt.rpi`/`cvt.rmi`/`cvt.rzi.f32.f32` on the device with a bit select for the NaN payload (and, for
 `round`, a bitwise halfway-away select on the exact difference), while the host path and
 `lround`/`llround` work on the exponent and significand bits; no operation takes or produces a
-subnormal where the result depends on it, `round`/`lround`/`llround` round halfway away from zero on
-magnitudes, and the integer range checks are shifts and comparisons before returning the type's
-minimum. No mismatch on the golden sample, the subnormal sweep or any pair block.
+subnormal where the result depends on it, `round`/`lround`/`llround` round halfway away from zero
+on magnitudes, and the integer range checks are shifts and comparisons before returning the type's
+minimum.
 
 ## M14 L3: min, max
 
-The check covers forty-seven functions and forty-eight outputs since M14 L3. `min` and `max` join
-the two-argument blocks, which are eight now (`atan2`, `hypot`, `pow`, `fmod`, `remainder`,
-`copysign`, `min`, `max`), each with its own 201,326,592-point subnormal companion sweep. On Windows
-(MSVC 14.44, nvcc 12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching
-points between `-ftz=false` and `-ftz=true` on the union of the thirty-three one-argument arithmetic
-golden files — 301,695 points — and 0 on each of the 16,777,216 subnormal arguments of the unary
-sweep; the six older pair blocks and the `fma` reduced grid remain 0; `min` and `max` add 11,863
-golden pairs each and 201,326,592 companion pairs each (every subnormal in either position, six
-companions each) with 0 mismatches; the five typed outputs are unchanged with 0 mismatches; 0
-host/device differences; every `max_ulp` within the declared bound under the flag — `min` and `max`
-0 ULP. Both functions compare and select on the bit patterns: NaN selection (one NaN yields the
-other operand, both NaN the first argument), signed zeros and the order of subnormals and
-infinities depend only on bits and no fp32 operation can flush them. No mismatch on the golden
-sample, the subnormal sweep or any pair block.
+Forty-seven functions and forty-eight outputs since M14 L3. `min` and `max` join the two-argument
+blocks, eight now (`atan2`, `hypot`, `pow`, `fmod`, `remainder`, `copysign`, `min`, `max`), each
+with its own 201,326,592-point subnormal companion sweep; the union stays at 301,695 points, the
+six older pair blocks, the `fma` grid and the five typed outputs remain 0, and both functions add
+11,863 golden pairs each with 0 mismatches; bound 0 ULP. Both compare and select on the bit
+patterns: NaN selection (one NaN yields the other operand, both NaN the first argument), signed
+zeros and the order of subnormals and infinities depend only on bits and no fp32 operation can
+flush them.
 
 ## The complex layer
 
 The complex layer (`ulpgrad::complex`: seven operators, the six C1 functions and the twenty
 analytic functions) is checked as its own block, with 33 golden files (`complex_*`, 1,019,632
-result points) and a sweep of its own instead of the scalar union. On Windows (MSVC 14.44, nvcc
-12.6.20, `sm_75`) and in WSL2 (GCC 15.2.0, nvcc 12.4.131, `sm_75`): 0 mismatching points between
+result points) and a sweep of its own instead of the scalar union: 0 mismatching points between
 `-ftz=false` and `-ftz=true` on the 33 golden files, 0 on the 134,217,728 subnormal placements —
 every float32 subnormal pattern, both signs and `±0` (16,777,216 patterns), in each of the two
 input columns of the C1 unary block and in each of the four columns of the binary block
 (companions `1`, `2`, `0.5`: six placements, chunks of 2^21, eight chunks), plus each of the two
 input columns of the analytic block (chunks of 2^18, 64 chunks) — and 0 host/device differences.
-Every per-component `max_ulp` stays within the declared bound under the flag: `abs` 2, `arg` 2,
-`conj` 0, `norm` 1, `proj` 0, `polar` 2 (re / im 2 / 2), `+` 0, binary `-` 0, unary `-` 0, `*` 1
-(1 / 1), `/` 2 (2 / 1), `==` and `!=` 0 mismatches; `exp` 2, `log` 2, `log2` 2, `log10` 2, `sqrt`
-2, `rsqrt` 6, `pow` 3, `sin` 2, `cos` 3, `sincos` 3 (2 / 2 / 2 / 3), `tan` 4, `asin` 1, `acos` 1,
-`atan` 1, `sinh` 2, `cosh` 3, `tanh` 4, `asinh` 1, `acosh` 1, `atanh` 2. The layer does no fp32
-operation on a subnormal operand or a subnormal result: zero tests, magnitude order, sign flips
-and NaN classification are on the bit patterns; `+`, binary `-` and unary `-` are an exact
-integer add and a bit xor; `==` and `!=` compare bits; `abs` and `arg` delegate to `hypot` and
-`atan2`; `*` and `/` route every multiplication and division through `multiply_ieee` /
-`divide_ieee`, which hoist normal operands, compute in the normal range and scale back once on
-the subnormal grid, and the division prescaling is a power-of-two move on the exponent field. A
-NaN result is compared bit for bit on the golden sample. No mismatch on the golden files, the
-subnormal placements or any block.
+Every per-component `max_ulp` stays within the declared bound under the flag ([`functions.md`](functions.md)
+lists the bounds); a NaN result is compared bit for bit on the golden sample.
 
 The twenty analytic complex functions (`exp`, `log`, `log2`, `log10`, `sqrt`, `rsqrt`, `pow`,
 `sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`,
 `atanh`) follow the same discipline: zero, infinity and magnitude tests are on the bit patterns;
-signed zeros, C11 G.6 infinity rows, axis/cut signs and NaN payloads are carried explicitly
-(first NaN poisons every component with its payload; computed qNaN is the positive
-`0x7FC00000`); every product, quotient and scaling that can meet a subnormal component goes
-through `multiply_ieee`, `divide_ieee`, `scale_value` or the double-double helpers built on them;
-the binary64 scalar helpers in `detail/complex_math.h` are limited to the cancellation-prone
-algebra above the subnormal float32 path (`sqrt(double)` is the device's correctly rounded double
-root; no fp32 compare or negation touches a subnormal where the result depends on it). Their
-golden files and subnormal placements are in the same `tests/device/exp_smoke.cu` and
+every product, quotient and scaling that can meet a subnormal component goes through
+`multiply_ieee`, `divide_ieee`, `scale_value` or the double-double helpers built on them; the
+binary64 scalar helpers in `detail/complex_math.h` are limited to the cancellation-prone algebra
+above the subnormal float32 path (`sqrt(double)` is the device's correctly rounded double root;
+no fp32 compare or negation touches a subnormal where the result depends on it). Their golden
+files and subnormal placements are in the same `tests/device/exp_smoke.cu` and
 `tests/device/ftz_check.cu` block, in the same function order as `tools/measure_bounds.cpp`; the
 declared bounds are checked bit for bit under `-ftz=false` and `-ftz=true` by that device run.
 `pow`'s P5/P8 conditioning limits are documented in `docs/functions.md`; its declared bound is
@@ -441,11 +364,10 @@ them; the complex layer has none either and stays out.
 The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`, one per function
 and therefore repeated on the intrinsic row. The `documented` column is the figure the
 CUDA 12.6 Programming Guide appendix gives for that row's implementation — Table 13 for
-libdevice, the Intrinsic Functions section for the `__` intrinsics — and it is where the
-side-by-side table below takes its `libdevice` column from. `no ULP figure` means the appendix
-lists none for that function; `__expf` carries a formula, while `__logf`, `__log2f`,
-`__log10f` and the trig intrinsics carry an absolute error on an interval instead of a
-full-range ULP figure.
+libdevice, the Intrinsic Functions section for the `__` intrinsics — and the comparison below
+reads it. `no ULP figure` means the appendix lists none for that function; `__expf` carries a
+formula, while `__logf`, `__log2f`, `__log10f` and the trig intrinsics carry an absolute error on
+an interval instead of a full-range ULP figure.
 
 | function | measured on | `ulpgrad`, bound | documented | points | max ULP `-ftz=false` | max ULP `-ftz=true` | differing | over bound, `-ftz=true` |
 |---|---|---:|---|---:|---:|---:|---:|---:|
@@ -556,57 +478,17 @@ The same numbers, browsable: https://mardokhpc.github.io/ulpgrad/.
 
 ### Documented bounds, side by side
 
-The comparison of the declared ulpgrad bound with the maximum ULP NVIDIA documents for the
-same function in the CUDA 12.6 Programming Guide, appendix *Mathematical Functions*,
-"Single-Precision Mathematical Standard Library Functions with Maximum ULP Error"
-([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions)).
-The `ulpgrad` column is the declared bound from `include/ulpgrad/tables.h`; the `libdevice`
-column is documented, not measured here: check it against your toolkit's table. The functions
-whose appendix entry is `0 (full range)` (`ceil`, `floor`, `trunc`, `round`, `fma`, `fmod`,
-`remainder`, `sqrt` under the default `-prec-sqrt=true`) sit at the same zero as the library.
-`__tanf`, `__powf`, `fabsf`, `copysignf`, `fmaxf`, `fminf`, the three predicates,
-`lroundf`, `llroundf` and the ML functions have no documented ULP figure to compare against,
-and the intrinsics and the `sincos` outputs are listed in the table above.
-
-| Function | ulpgrad | `libdevice` | |
-|---|---:|---:|---|
-| `acos` | 1 | 2 | better |
-| `acosh` | 2 | 4 | better |
-| `asin` | 2 | 2 | equal |
-| `asinh` | 2 | 3 | better |
-| `atan` | 2 | 2 | equal |
-| `atan2` | 2 | 3 | better |
-| `atanh` | 2 | 3 | better |
-| `cbrt` | 1 | 1 | equal |
-| `ceil` | 0 | 0 | equal |
-| `cos` | 1 | 2 | better |
-| `cosh` | 1 | 2 | better |
-| `erf` | 2 | 2 | equal |
-| `erfc` | 3 | 4 | better |
-| `exp` | 1 | 2 | better |
-| `exp2` | 1 | 2 | better |
-| `expm1` | 1 | 1 | equal |
-| `floor` | 0 | 0 | equal |
-| `fma` | 0 | 0 | equal |
-| `fmod` | 0 | 0 | equal |
-| `hypot` | 2 | 3 | better |
-| `log` | 1 | 1 | equal |
-| `log10` | 1 | 2 | better |
-| `log1p` | 1 | 1 | equal |
-| `log2` | 1 | 1 | equal |
-| `pow` | 1 | 4 | better |
-| `remainder` | 0 | 0 | equal |
-| `round` | 0 | 0 | equal |
-| `rsqrt` | 1 | 2 | better |
-| `sin` | 1 | 2 | better |
-| `sincos` | 1 / 1 | 2 | better |
-| `sinh` | 1 | 3 | better |
-| `sqrt` | 0 | 0 | equal |
-| `tan` | 3 | 4 | better |
-| `tanh` | 2 | 2 | equal |
-| `trunc` | 0 | 0 | equal |
-
-18 better, 17 equal, 0 worse.
+Reading the `ulpgrad` and `documented` columns of the table above against the CUDA 12.6
+Programming Guide appendix *Mathematical Functions*, "Single-Precision Mathematical Standard
+Library Functions with Maximum ULP Error"
+([CUDA 12.6](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#mathematical-functions-appendix-standard-functions)):
+18 better, 17 equal, 0 worse. The `libdevice` figure is documented, not measured here: check it
+against your toolkit's table. The functions whose appendix entry is `0 (full range)` (`ceil`,
+`floor`, `trunc`, `round`, `fma`, `fmod`, `remainder`, `sqrt` under the default
+`-prec-sqrt=true`) sit at the same zero as the library; `__tanf`, `__powf`, `fabsf`,
+`copysignf`, `fmaxf`, `fminf`, the three predicates, `lroundf`, `llroundf` and the ML functions
+have no documented ULP figure to compare against, and the intrinsics and the `sincos` outputs are
+listed in the table above.
 
 ## icpx 2026.0: the fast model on by default, and -fno-fast-math
 
@@ -704,10 +586,10 @@ because it separates the flush from the rest of the fast model.
 ### SYCL
 
 The SYCL half compiles `tests/oneapi/sycl_smoke.cpp` and `tests/oneapi/sycl_broad.cpp` with
-`icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include -c`;
-`sycl_smoke` links and runs on the container's `opencl:cpu` device (`Intel(R) OpenCL, Intel(R)
-Core(TM) i7-8700K CPU`): 5 points x 215 checks, including the subnormal `0x1p-149`, bit for bit
-against the host, 0 mismatches (compile 9.5 s + run 58.5 s with `-fno-fast-math`).
+`icpx -fsycl -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fno-fast-math -I include -c`; the
+smoke kernel runs on the container's `opencl:cpu` device, subnormal `0x1p-149` included, with 0
+mismatches against the host. The measured run and the device name are in
+[`portability.md`](portability.md#what-was-measured); the command is in [Reproduction](#reproduction).
 
 ## What this does not prove
 

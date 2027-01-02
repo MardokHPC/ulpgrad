@@ -82,7 +82,7 @@ numbers; `--device cpu` runs the SYCL path on the SYCL CPU device as a diagnosti
 the GPU. The script prints the environment, the compact result and a block ready to paste into an
 issue. Exit code 0 is a pass, 1 a failure, 77 no device.
 
-The SYCL build uses `-fno-fast-math` on purpose: icpx's default fast model applies in device code
-too, and its `sqrt` rewrite returns `-NaN` for negative input where the library returns the
-canonical `+NaN` (see `docs/portability.md`). If the container lists only CPU devices, run the
-script natively with the host's oneAPI toolkit instead of `--docker`.
+The SYCL build uses `-fno-fast-math` on purpose: icpx's default fast model and its `sqrt` rewrite
+are recorded in [`docs/portability.md`](docs/portability.md#hip-and-sycl-compile-only). If the
+container lists only CPU devices, run the script natively with the host's oneAPI toolkit instead
+of `--docker`.

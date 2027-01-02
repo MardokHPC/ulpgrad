@@ -12,7 +12,13 @@ that the answer depends on.
 The rows below are the M4 run on the thirteen functions of that milestone; the
 M7, M8, M9, M10, M12, M13 and M14 sections at the end carry the same two pairs to
 forty-seven float32 functions and 465,163 points, and the fp64 line at M10 to its
-own two files and 54,202 points; the page stops there.
+own two files and 54,202 points; the page stops there. The pairs are MSVC 35229
+`/O2` x64 against nvcc 12.6.20 `sm_75`, and GCC 15.2.0
+`-O3 -march=native -ffp-contract=off` against nvcc 12.4.131 `sm_75`. Unless a
+section says otherwise, both pairs return 0 mismatch on its sample, and the two
+committed measurements agree per record — `max_ulp`, every bucket, every
+`worst_input`, `exactly_rounded_pct`. The `-ftz=true` side of every tranche is in
+[`ftz.md`](ftz.md).
 
 | host | device | result |
 |---|---|---|
@@ -169,19 +175,9 @@ nothing else.
 
 ## M7: the trig functions
 
-The sample is sixteen golden files and 141,397 points since M7, and the same two
-pairs were run on it. `sin`, `cos` and `sincos` are the new rows:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 141,397 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 141,397 points |
-
+Sixteen golden files and 141,397 points since M7; `sin`, `cos` and `sincos` are the new rows.
 Seventeen outputs over sixteen functions make 2,403,749 bit comparisons per pair
-(the two-output `sincos` counts twice), and the two committed measurements are
-identical per record again — `max_ulp`, every bucket, every `worst_input`,
-`exactly_rounded_pct` — so the two CPU compilers agree on the trig points as they
-did on the thirteen. The audit gains three products in `trig.h`, none of them
+(the two-output `sincos` counts twice). The audit gains three products in `trig.h`, none of them
 adjacent to an addend:
 
 | site | product | why it is not `ULPGRAD_FMA` |
@@ -192,38 +188,21 @@ adjacent to an addend:
 
 ## M8: atan2, asin and acos
 
-The sample is nineteen golden files and 173,051 points since M8, and the same two
-pairs were run on it. `atan2` is the first two-argument row, so its kernel reads
-two uploaded columns:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 173,051 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 173,051 points |
-
-Twenty outputs over nineteen functions make 3,079,385 bit comparisons per pair
-(the two-output `sincos` counts twice, and `atan2` runs on its two columns), and
-the two committed measurements are identical per record again — `max_ulp`, every
-bucket, every `worst_input`, `exactly_rounded_pct` — with `acos` at 1 ULP,
-`asin` and `atan2` at 2. The audit gains no free product in `inverse_trig.h`:
-every polynomial product is a pinned `ULPGRAD_FMA(a, b, 0)`, and the two
-remaining multiplications are exact by construction — `(1-|x|)·0.5` after a
-Sterbenz subtraction, and `a + a`, a doubling. The square root is the correctly
-rounded one of the toolchain (`sqrtf` on the device, `std::sqrt` on the host).
+Nineteen golden files and 173,051 points since M8; `atan2` is the first two-argument row, so its
+kernel reads two uploaded columns. Twenty outputs over nineteen functions make 3,079,385 bit
+comparisons per pair (the two-output `sincos` counts twice, and `atan2` runs on its two columns),
+with `acos` at 1 ULP, `asin` and `atan2` at 2. The audit gains no free product in `inverse_trig.h`:
+every polynomial product is a pinned `ULPGRAD_FMA(a, b, 0)`, and the two remaining multiplications
+are exact by construction — `(1-|x|)·0.5` after a Sterbenz subtraction, and `a + a`, a doubling.
+The square root is the correctly rounded one of the toolchain (`sqrtf` on the device, `std::sqrt`
+on the host).
 
 ## M9: hypot
 
-The sample is twenty golden files and 193,441 points since M9, and the same two
-pairs were run on it. `hypot` is the second two-argument row, so it runs on the
-two uploaded columns exactly as `atan2` does:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 193,441 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 193,441 points |
-
-The harness prints what it compared, so that line is the number and not a sum done by hand:
-3,131,753 parity comparisons and 202,969 bound ones, zero mismatches on either question.
+Twenty golden files and 193,441 points since M9; `hypot` is the second two-argument row, so it
+runs on the two uploaded columns exactly as `atan2` does. The harness prints what it compared, so
+that line is the number and not a sum done by hand: 3,131,753 parity comparisons and 202,969 bound
+ones, zero mismatches on either question.
 
 ```text
 total: 3131753 parity comparisons, 0 mismatch  |  202969 bound comparisons (201899 by ulp, 1070 bit for bit)
@@ -235,46 +214,29 @@ RTX 2060 SUPER. They count points, not results, so a different pair of compilers
 Every output on every golden point of every arity-matching file: the 19 one-argument outputs run on
 all 161,463 one-argument points — 161,463 each, `sincos` counting its two results twice — and `atan2`
 and `hypot` run on the 31,978 two-argument points, the two two-argument files and nothing else,
-because a two-argument slot cannot be evaluated on a one-argument point. The 3,454,679 an earlier
-version of this paragraph carried put `atan2` and `hypot` on all 193,441 points: 322,926 comparisons
-that never happened.
+because a two-argument slot cannot be evaluated on a one-argument point.
 
-The two committed measurements are identical per record again — `max_ulp`, every bucket,
-every `worst_input`, `exactly_rounded_pct` — with `hypot` at 2 ULP on both
-compilers and the same worst input `0xE24D441E 0xE375BE91`. The audit gains one
-free product in `hypot.h` and pins it: `ULPGRAD_FMA(ratio, ratio, 1.0f)` is the
-single rounding of `1 + r²`, and leaving it as `ratio*ratio` plus an add would
-have given the device an `fma` the host does not emit. The product `a·sqrt(...)`
-is not a bare multiply either: it is `multiply_scaled`, which forms the
-significands in `[1, 4)` and applies the power of two on the bit pattern, so there
-is nothing for the compiler to contract and nothing for `-ftz=true` to flush.
+`hypot` is at 2 ULP on both compilers with the same worst input `0xE24D441E 0xE375BE91`. The audit
+gains one free product in `hypot.h` and pins it: `ULPGRAD_FMA(ratio, ratio, 1.0f)` is the single
+rounding of `1 + r²`, and leaving it as `ratio*ratio` plus an add would have given the device an
+`fma` the host does not emit. The product `a·sqrt(...)` is not a bare multiply either: it is
+`multiply_scaled`, which forms the significands in `[1, 4)` and applies the power of two on the bit
+pattern, so there is nothing for the compiler to contract and nothing for `-ftz=true` to flush.
 
 ## M10: the fp64 line
 
-The sample is two golden files of its own and 54,202 points since M10 --
-`data/reference64/exp.csv` with 33,525 and `data/reference64/log.csv` with 20,677,
-schema 3, 70 decimal digits -- and the same two pairs were run on it, through their
-own device check (`tests/device/fp64_smoke.cu`, a separate translation unit: two
-binary64 functions are not worth compiling into the run every float32 function pays
-for):
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 54,202 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 54,202 points |
-
-Both functions run on both files, so each pair is 108,404 bit comparisons. The two
-CPU compilers were also compared **directly against each other**: every result
-pattern of both files dumped from a `/O2` MSVC build and from a GCC build with the
-consumer flags, then compared line by line -- 108,404 patterns, none different. (The
-two runs write the same patterns with different line endings, an artefact of writing
-text from two systems: the comparison is on the pattern, and normalising the line
-endings is the whole of it.)
-The two committed measurements are identical per record again -- `max_ulp`, every
-bucket, every `worst_input`, `exactly_rounded_pct` -- with `exp` at 1 ULP at
-`0xBFC3310729DA03DC` (-0.1499) and `log` at 1 ULP at `0x3FE5921C386CD4A8` (0.6740),
-on both compilers. Device pairs taken on 2026-12-10, the host-against-host dump on
-2026-12-11.
+Two golden files of its own and 54,202 points since M10 — `data/reference64/exp.csv` with 33,525
+and `data/reference64/log.csv` with 20,677, schema 3, 70 decimal digits — through their own device
+check (`tests/device/fp64_smoke.cu`, a separate translation unit: two binary64 functions are not
+worth compiling into the run every float32 function pays for). Both functions run on both files, so
+each pair is 108,404 bit comparisons. The two CPU compilers were also compared **directly against
+each other**: every result pattern of both files dumped from a `/O2` MSVC build and from a GCC
+build with the consumer flags, then compared line by line — 108,404 patterns, none different. (The
+two runs write the same patterns with different line endings, an artefact of writing text from two
+systems: the comparison is on the pattern, and normalising the line endings is the whole of it.)
+`exp` is at 1 ULP at `0xBFC3310729DA03DC` (-0.1499) and `log` at 1 ULP at
+`0x3FE5921C386CD4A8` (0.6740), on both compilers. Device pairs taken on 2026-12-10, the
+host-against-host dump on 2026-12-11.
 
 Why the pair holds at 64 bits: the chain is built only from operations that are
 correctly rounded on both targets -- `fma` (one rounding, `__fma_rn` on the device,
@@ -297,18 +259,10 @@ the flags above, and [`ftz.md`](ftz.md) stays a float32 document.
 
 ## M12: pow
 
-The sample is twenty-one golden files and 206,658 points since M12, and the same two
-pairs were run on it. `pow` is the third two-argument row, so it runs on the three
-two-argument columns exactly as `atan2` and `hypot` do:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 206,658 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 206,658 points |
-
-The harness prints 3,203,382 parity comparisons and 216,186 bound ones on this tree,
-zero mismatches on either question; the committed measurements agree per record again
-with `pow` at 1 ULP on both compilers and worst input `0x531715A6 0xC04E8FB0`. The audit
+Twenty-one golden files and 206,658 points since M12; `pow` is the third two-argument row, so it
+runs on the three two-argument columns exactly as `atan2` and `hypot` do. The harness prints
+3,203,382 parity comparisons and 216,186 bound ones on this tree, zero mismatches on either
+question, `pow` at 1 ULP on both compilers and worst input `0x531715A6 0xC04E8FB0`. The audit
 extends to `pow.h`: its log and exp cores are float32 double-float (hi + lo) pairs with no
 binary64 arithmetic on device, every product that feeds an addition is a pinned `ULPGRAD_FMA`,
 the log and exp polynomials use fixed fused chains (the exp tail in Estrin form), and the
@@ -321,152 +275,89 @@ at 0 mismatches.
 ## M13: sqrt, log10, atan and tan
 
 The first tranche of M13 adds four one-argument functions — `sqrt`, `log10`, `atan` and `tan` — so
-the sample is twenty-five golden files and 247,936 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 247,936 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 247,936 points |
-
-The harness prints 4,798,628 parity comparisons and 257,464 bound ones on this tree, zero
-mismatches on either question; the committed measurements agree per record again, with `sqrt` 0
+the sample is twenty-five golden files and 247,936 points. The harness prints 4,798,628 parity
+comparisons and 257,464 bound ones on this tree, zero mismatches on either question, with `sqrt` 0
 ULP, `log10` 1 ULP at `0x3F5A5666`, `atan` 2 ULP at `0xBEDD9229` and `tan` 3 ULP at `0x4017CA70` on
 both compilers. The audit gains no new free product shape: `log10` uses the same `s*s` and
 `ULPGRAD_FMA(two_s * z, ...)` pattern as `log2`, `atan` and `sqrt` have no float product outside
-`ULPGRAD_FMA`, and `tan` divides through `ratio_in_unit` with the sign carried on the bits. The
-`-ftz=true` side of the same four functions is in [`ftz.md`](ftz.md).
+`ULPGRAD_FMA`, and `tan` divides through `ratio_in_unit` with the sign carried on the bits.
 
 ## M13 L2: sinh, cosh, asinh, acosh and atanh
 
 The second tranche of M13 adds five one-argument functions — `sinh`, `cosh`, `asinh`, `acosh` and
-`atanh` — so the sample is thirty golden files and 292,818 points, and the same two pairs were run
-on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 292,818 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 292,818 points |
-
-The harness prints 7,069,029 parity comparisons and 302,346 bound ones on this tree, zero mismatches
-on either question; the committed measurements agree per record again, with `sinh` 1 ULP, `cosh`
-1 ULP, `asinh` 2 ULP, `acosh` 2 ULP and `atanh` 2 ULP on both compilers. The audit gains no new
-contraction shape: `sinh`'s half factor has no addend, `cosh`'s final `0.5*sum + 1` is one
-`ULPGRAD_FMA`, the products in `asinh`/`acosh` are pinned `ULPGRAD_FMA`s, and `atanh` forms its ratio
-through `divide_scaled` with the sign on the bits. The `-ftz=true` side of the same five functions is
-in [`ftz.md`](ftz.md).
+`atanh` — so the sample is thirty golden files and 292,818 points. The harness prints 7,069,029
+parity comparisons and 302,346 bound ones on this tree, zero mismatches on either question, with
+`sinh` 1 ULP, `cosh` 1 ULP, `asinh` 2 ULP, `acosh` 2 ULP and `atanh` 2 ULP on both compilers. The
+audit gains no new contraction shape: `sinh`'s half factor has no addend, `cosh`'s final
+`0.5*sum + 1` is one `ULPGRAD_FMA`, the products in `asinh`/`acosh` are pinned `ULPGRAD_FMA`s, and
+`atanh` forms its ratio through `divide_scaled` with the sign on the bits.
 
 ## M13 L3: cbrt
 
 The third tranche of M13 adds one function, `cbrt`, so the sample is thirty-one golden files and
-304,028 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 304,028 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 304,028 points |
-
-The harness prints 7,641,742 parity comparisons and 313,556 bound ones on this tree, zero mismatches
-on either question; the committed measurements agree per record again, with `cbrt` 1 ULP on both
-compilers, worst `0xC0E65E66` (-7.19902325) and 93.69 % exactly rounded. The audit gains one pinned
-product pair in `roots.h`: `q^2` is `ULPGRAD_FMA(q, q, 0)` and the Newton residual is
-`ULPGRAD_FMA(-q2, q, y)`, the correction is a single division by `3*q^2`, and the polynomial chain is
-all `ULPGRAD_FMA` with the exponent-mod-3 reduction and the final scaling on the bits. The
-`-ftz=true` side of the same function is in [`ftz.md`](ftz.md).
+304,028 points. The harness prints 7,641,742 parity comparisons and 313,556 bound ones on this
+tree, zero mismatches on either question, with `cbrt` 1 ULP on both compilers, worst `0xC0E65E66`
+(-7.19902325) and 93.69 % exactly rounded. The audit gains one pinned product pair in `roots.h`:
+`q^2` is `ULPGRAD_FMA(q, q, 0)` and the Newton residual is `ULPGRAD_FMA(-q2, q, y)`, the correction
+is a single division by `3*q^2`, and the polynomial chain is all `ULPGRAD_FMA` with the
+exponent-mod-3 reduction and the final scaling on the bits.
 
 ## M13 L4: fmod and remainder
 
 The fourth tranche of M13 adds two functions, `fmod` and `remainder`, so the sample is thirty-three
-golden files and 334,916 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 334,916 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 334,916 points |
-
-The harness prints 7,886,572 parity comparisons and 344,444 bound ones on this tree, zero mismatches
-on either question; the committed measurements agree per record again, with `fmod` and `remainder`
-0 ULP on both compilers, 100 % exactly rounded, 15,369 measured points each and no worst input
-because every measured point is exact. `include/ulpgrad/remainder.h` forms both results from exact
-integer long division on the significand and exponent fields and assembles the result bits directly:
-it has no fp32 arithmetic at all, no free product and no contraction shape, and the device FTZ check
-confirms the pair sweeps move no bit. The `-ftz=true` side is in [`ftz.md`](ftz.md).
+golden files and 334,916 points. The harness prints 7,886,572 parity comparisons and 344,444 bound
+ones on this tree, zero mismatches on either question, with `fmod` and `remainder` 0 ULP on both
+compilers, 100 % exactly rounded, 15,369 measured points each and no worst input because every
+measured point is exact. `include/ulpgrad/remainder.h` forms both results from exact integer long
+division on the significand and exponent fields and assembles the result bits directly: it has no
+fp32 arithmetic at all, no free product and no contraction shape, and the device FTZ check
+confirms the pair sweeps move no bit.
 
 ## M13 L5: fma
 
 The fifth tranche of M13 adds one function, `fma`, so the sample is thirty-four golden files and
-347,384 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 347,384 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 347,384 points |
-
-The harness prints 7,899,040 parity comparisons and 356,912 bound ones on this tree, zero mismatches
-on either question; the committed measurements agree per record again, with `fma` 0 ULP on both
-compilers, 100 % exactly rounded, 12,468 golden points (11,619 measured) and no worst input because
-every measured point is exact. `include/ulpgrad/fma.h` has no free product on its exact integer
-fallback and guards its `ULPGRAD_FMA` fast path on normal operands, a normal product exponent range
-and a finite normal result; the forced fallback covers subnormal operands/results, zero, infinity and
-cancellation. The `-ftz=true` side and reduced ternary grid are in [`ftz.md`](ftz.md).
+347,384 points. The harness prints 7,899,040 parity comparisons and 356,912 bound ones on this
+tree, zero mismatches on either question, with `fma` 0 ULP on both compilers, 100 % exactly
+rounded, 12,468 golden points (11,619 measured) and no worst input because every measured point is
+exact. `include/ulpgrad/fma.h` has no free product on its exact integer fallback and guards its
+`ULPGRAD_FMA` fast path on normal operands, a normal product exponent range and a finite normal
+result; the forced fallback covers subnormal operands/results, zero, infinity and cancellation.
 
 ## M14 L1: abs, copysign, isnan, isinf, isfinite
 
 The first tranche of M14 adds five bit-level functions, so the sample is thirty-nine golden files
-and 390,296 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 390,296 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 390,296 points |
-
-The harness prints 10,190,895 parity comparisons and 374,186 bound comparisons (367,088 by ULP,
-7,098 bit for bit) plus 25,638 exact comparisons on this tree, zero mismatches on either question;
-the committed measurements agree per record again, with `abs` and `copysign` 0 ULP on both
-compilers (100 % exactly rounded) and the three predicates 0 mismatches; measured points are 8,539
-(`abs`), 8,075 (`copysign`) and 8,546 each for the predicates. `include/ulpgrad/sign.h` and
-`include/ulpgrad/predicates.h` do no fp32 arithmetic and have no free product: `abs` clears the
-sign bit, `copysign` joins the magnitude bits of the first argument to the sign bit of the second,
-and the predicates test the exponent and fraction fields. The `-ftz=true` side is in
-[`ftz.md`](ftz.md).
+and 390,296 points. The harness prints 10,190,895 parity comparisons and 374,186 bound comparisons
+(367,088 by ULP, 7,098 bit for bit) plus 25,638 exact comparisons on this tree, zero mismatches on
+either question, with `abs` and `copysign` 0 ULP on both compilers (100 % exactly rounded) and the
+three predicates 0 mismatches; measured points are 8,539 (`abs`), 8,075 (`copysign`) and 8,546
+each for the predicates. `include/ulpgrad/sign.h` and `include/ulpgrad/predicates.h` do no fp32
+arithmetic and have no free product: `abs` clears the sign bit, `copysign` joins the magnitude
+bits of the first argument to the sign bit of the second, and the predicates test the exponent and
+fraction fields.
 
 ## M14 L2: ceil, floor, trunc, round, lround, llround
 
 The second tranche of M14 adds six exact rounding functions, so the sample is forty-five golden
-files and 441,437 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 441,437 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 441,437 points |
-
-The harness prints 13,943,496 parity comparisons and 408,502 bound comparisons (401,392 by ULP,
-7,110 bit for bit) plus 42,463 exact comparisons on this tree, zero mismatches on either question;
-the committed measurements agree per record again, with `ceil`, `floor`, `trunc` and `round` 0 ULP
-on both compilers (100 % exactly rounded, 8,576 measured points each) and `lround` (8,246 points)
-and `llround` (8,579 points) 0 mismatches. `include/ulpgrad/rounding.h` rounds the four binary32
-functions with non-FTZ inline PTX `cvt` on the device and integer bit operations on the host, and
-uses integer shifts for the two int64 ones; `round`, `lround`
-and `llround` round halfway away from zero, signed zeros are kept, and out-of-range / `+-inf` /
-NaN returns the minimum of the return type (`LONG_MIN` on a 32-bit `long`, `LLONG_MIN`).
-The `-ftz=true` side is in [`ftz.md`](ftz.md).
+files and 441,437 points. The harness prints 13,943,496 parity comparisons and 408,502 bound
+comparisons (401,392 by ULP, 7,110 bit for bit) plus 42,463 exact comparisons on this tree, zero
+mismatches on either question, with `ceil`, `floor`, `trunc` and `round` 0 ULP on both compilers
+(100 % exactly rounded, 8,576 measured points each) and `lround` (8,246 points) and `llround`
+(8,579 points) 0 mismatches. `include/ulpgrad/rounding.h` rounds the four binary32 functions with
+non-FTZ inline PTX `cvt` on the device and integer bit operations on the host, and uses integer
+shifts for the two int64 ones; `round`, `lround` and `llround` round halfway away from zero, signed
+zeros are kept, and out-of-range / `+-inf` / NaN returns the minimum of the return type (`LONG_MIN`
+on a 32-bit `long`, `LLONG_MIN`).
 
 ## M14 L3: min, max
 
-The third tranche of M14 adds two bit-level selection functions, so the sample is forty-seven golden
-files and 465,163 points, and the same two pairs were run on it:
-
-| host | device | result |
-|---|---|---|
-| MSVC 35229, `/O2`, x64 | nvcc 12.6.20, `sm_75` | 0 mismatch on 465,163 points |
-| GCC 15.2.0, `-O3 -march=native -ffp-contract=off` | nvcc 12.4.131, `sm_75` | 0 mismatch on 465,163 points |
-
-The harness prints 14,302,926 parity comparisons and 432,228 bound comparisons (424,468 by ULP,
-7,760 bit for bit) plus 42,463 exact comparisons on this tree, zero mismatches on either question;
-the committed measurements agree per record again, with `min` and `max` 0 ULP on both compilers
-(100 % exactly rounded, 11,538 measured points each, 325 NaN inputs each checked bit for bit).
+The third tranche of M14 adds two bit-level selection functions, so the sample is forty-seven
+golden files and 465,163 points. The harness prints 14,302,926 parity comparisons and 432,228
+bound comparisons (424,468 by ULP, 7,760 bit for bit) plus 42,463 exact comparisons on this tree,
+zero mismatches on either question, with `min` and `max` 0 ULP on both compilers (100 % exactly
+rounded, 11,538 measured points each, 325 NaN inputs each checked bit for bit).
 `include/ulpgrad/minmax.h` does no fp32 arithmetic and has no free product: both compare and
 select on the bit patterns (one NaN yields the other operand, both NaN the first argument's bits,
-signed zeros pick `-0` for `min` and `+0` for `max`). The `-ftz=true` side is in [`ftz.md`](ftz.md).
+signed zeros pick `-0` for `min` and `+0` for `max`).
 
 ## What this does not prove
 
