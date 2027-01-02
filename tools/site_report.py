@@ -25,12 +25,54 @@ REPO_URL = "https://github.com/MardokHPC/ulpgrad"
 README_URL = REPO_URL + "/blob/main/README.md"
 CONTRIBUTING_URL = REPO_URL + "/blob/main/CONTRIBUTING.md"
 DOCS_URL = REPO_URL + "/blob/main/docs/"
+ALPAKA_DOC_URL = DOCS_URL + "alpaka.md"
 FTZ_DOC_URL = DOCS_URL + "ftz.md"
 ERROR_TABLES_URL = DOCS_URL + "error-tables.md"
 FUNCTIONS_URL = DOCS_URL + "functions.md"
+PORTABILITY_DOC_URL = DOCS_URL + "portability.md"
+FP64_DOC_URL = DOCS_URL + "fp64.md"
 LICENSE_URL = REPO_URL + "/blob/main/LICENSE"
 SITE_URL = "https://mardokhpc.github.io/"
 ASSET_VERSION = "0.2.1"
+
+# Adapter facts from README.md ("The six adapter headers carry 212 specialisations")
+# and docs/alpaka.md: (type, base, mixed, mixed label, short name, header).
+ADAPTER_CATEGORIES = (
+    ("float scalar", 39, 0, "", "float", "math_impl.h"),
+    ("double scalar and mixed real", 39, 20, "mixed", "double", "math_impl_fp64.h"),
+    ("ulpgrad::complex", 23, 2, "mixed Pow", "complex", "math_impl_complex.h"),
+    ("ulpgrad::fp64::complex", 23, 8, "mixed Pow", "fp64 complex", "math_impl_fp64_complex.h"),
+    ("alpaka::Simd<float, W, S>", 29, 0, "", "Simd<float>", "math_impl_simd.h"),
+    ("alpaka::Simd<double, W, S>", 29, 0, "", "Simd<double>", "math_impl_fp64_simd.h"),
+)
+# README.md: the 39 float functors, by ulpgrad name; docs/alpaka.md lists them per alpaka functor.
+ALPAKA_FLOAT_FUNCTORS = (
+    "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil",
+    "copysign", "cos", "cosh", "erf", "exp", "fma", "fmod", "floor", "isfinite", "isinf",
+    "isnan", "llround", "log", "log10", "log2", "lround", "max", "min", "pow", "remainder",
+    "round", "rsqrt", "sin", "sincos", "sinh", "sqrt", "tan", "tanh", "trunc",
+)
+# README.md: "39 of alpaka's 41 real functors"; "float32 scalar | 47 functions, 21 headers".
+ALPAKA_REAL_FUNCTORS = 41
+FLOAT32_SCALAR_HEADERS = 21
+# README.md, "alpaka verification and status": the four example targets.
+ALPAKA_COUNTERS = 126
+ALPAKA_EXTRAS = 88
+ALPAKA_SWITCH = 912
+# README.md, "Verification": CI runs five jobs, none has a GPU.
+CI_JOBS = 5
+# README.md, "Verification": 45 host suites, 481 cases.
+HOST_SUITES = 45
+HOST_CASES = 481
+COMPLEX_OPERATORS = {
+    "complex_add",
+    "complex_sub",
+    "complex_neg",
+    "complex_mul",
+    "complex_div",
+    "complex_eq",
+    "complex_ne",
+}
 
 
 def esc(value):
@@ -180,13 +222,75 @@ def scalar_stats(context):
         )
         for name in scalar_names
     )
+    scalar_outputs = sum(
+        next(
+            entry.get("outputs", 1)
+            for entry in context["bounds"]["functions"]
+            if entry["name"] == name and entry.get("output", 0) == 0
+        )
+        for name in scalar_names
+    )
     return {
         "scalar_functions": len(scalar_names),
+        "scalar_outputs": scalar_outputs,
         "low": low,
         "high": high,
         "golden_points": golden_points,
         "golden_files": files,
         "scalar_points": scalar_points,
+        "records": len(context["bounds"]["functions"]),
+        "comparisons": sum(entry["points"] for entry in context["bounds"]["functions"]),
+    }
+
+
+def fp64_stats(context):
+    doc = context["bounds64"]
+    names = []
+    for entry in doc["functions"]:
+        if entry["name"] not in names:
+            names.append(entry["name"])
+    points = sum(
+        next(
+            entry["points"]
+            for entry in doc["functions"]
+            if entry["name"] == name and entry.get("output", 0) == 0
+        )
+        for name in names
+    )
+    complex_names = {name for name in names if name.startswith("complex_")}
+    return {
+        "files": len(names),
+        "points": points,
+        "records": len(doc["functions"]),
+        "comparisons": sum(entry["points"] for entry in doc["functions"]),
+        "scalar_functions": len([name for name in names if not name.startswith("complex_")]),
+        "complex_functions": len(complex_names - COMPLEX_OPERATORS),
+        "complex_operators": len(complex_names & COMPLEX_OPERATORS),
+    }
+
+
+def adapter_stats(context):
+    named = set(context["scalar_names"])
+    functors = set(ALPAKA_FLOAT_FUNCTORS)
+    unknown = sorted(functors - named)
+    if unknown:
+        sys.exit("error: the alpaka functor list names %s, not in %s" % (", ".join(unknown), BOUNDS_NAME))
+    rows = []
+    total = 0
+    breakdown = []
+    for kind, base, mixed, mixed_label, short, header in ADAPTER_CATEGORIES:
+        count = base + mixed
+        total += count
+        cell = str(base) if not mixed else "%d + %d %s" % (base, mixed, mixed_label)
+        rows.append({"type": kind, "count": count, "cell": cell, "header": header})
+        breakdown.append("%s %s" % (short, cell))
+    missing = [name for name in context["scalar_names"] if name not in functors]
+    return {
+        "rows": rows,
+        "total": total,
+        "float": rows[0]["cell"],
+        "breakdown": " &middot; ".join(esc(part) for part in breakdown),
+        "missing": missing,
     }
 
 
@@ -197,12 +301,16 @@ def device_stats(modal_doc):
         for architecture in architectures
         for suite in architecture.get("suites", [])
     ]
-    parity = None
+    parity_by_suite = {}
+    state_by_suite = {}
     mismatch = 0
     for architecture in architectures:
         for suite in architecture.get("suites", []):
-            if suite.get("name") == "exp_smoke":
-                parity = suite.get("parity")
+            name = suite.get("name")
+            if suite.get("parity"):
+                parity_by_suite.setdefault(name, suite.get("parity"))
+            state_by_suite[name] = state_by_suite.get(name, True) and suite.get("state") == "PASS"
+            if name in ("exp_smoke", "fp64_smoke", "fp64_complex_smoke"):
                 total = suite.get("total") or ""
                 if "0 mismatch" not in total:
                     mismatch += 1
@@ -214,7 +322,10 @@ def device_stats(modal_doc):
         "last_arch": arches[-1] if arches else "",
         "all_pass": bool(states) and all(state == "PASS" for state in states),
         "suites_per_gpu": len(architectures[0].get("suites", [])) if architectures else 0,
-        "parity": parity or 0,
+        "parity": parity_by_suite.get("exp_smoke", 0),
+        "fp64_parity": parity_by_suite.get("fp64_smoke", 0),
+        "fp64_complex_parity": parity_by_suite.get("fp64_complex_smoke", 0),
+        "ftz_pass": bool(state_by_suite.get("ftz_check", False)),
         "mismatch": mismatch,
         "date": modal_doc.get("date", ""),
         "image": modal_doc.get("image", ""),
@@ -464,8 +575,9 @@ def build_provenance(context, ftz_doc, bounds_doc, modal_doc):
     links = (
         '<a class="section-link" href="%s">ulpgrad on GitHub</a>'
         '<a class="section-link" href="%s">README</a>'
+        '<a class="section-link" href="%s">docs/alpaka.md</a>'
         '<a class="section-link" href="%s">docs/ftz.md</a>'
-        % (REPO_URL, README_URL, FTZ_DOC_URL)
+        % (REPO_URL, README_URL, ALPAKA_DOC_URL, FTZ_DOC_URL)
     )
     return bounds_pairs, ftz_pairs, modal_pairs, honest, links, reproduce
 
@@ -512,11 +624,205 @@ def build_no_row_note(missing):
     )
 
 
+def build_adapter_table(adapter):
+    lines = [
+        '<table class="reg adapter-table">',
+        '<caption class="sr-only">Adapter specializations by argument type and header</caption>',
+        "<thead><tr>",
+        '<th scope="col">Argument type</th><th scope="col">Specializations</th>'
+        '<th scope="col">Header, under <code>include/ulpgrad/alpaka/</code></th>',
+        "</tr></thead><tbody>",
+    ]
+    for row in adapter["rows"]:
+        lines.append(
+            '<tr><th scope="row"><code>%s</code></th><td>%s</td><td><code>%s</code></td></tr>'
+            % (esc(row["type"]), esc(row["cell"]), esc(row["header"]))
+        )
+    lines.append(
+        '<tr class="total"><th scope="row">Total</th><td><strong>%d</strong></td>'
+        "<td>six headers plus <code>use.h</code></td></tr>" % adapter["total"]
+    )
+    lines.append("</tbody></table>")
+    return "\n".join(lines)
+
+
+def build_missing_functors(missing):
+    return ", ".join("<code>%s</code>" % esc(name) for name in missing)
+
+
+def build_facts_table(scalar, fp64, ftz, devices):
+    rows = [
+        (
+            "float32 golden reference",
+            "%s files, %s points"
+            % (format_number(scalar["golden_files"]), format_number(scalar["golden_points"])),
+            "<code>data/error-bounds.json</code>",
+        ),
+        (
+            "float32 bound comparisons",
+            "%s across %d records" % (format_number(scalar["comparisons"]), scalar["records"]),
+            "<code>data/error-bounds.json</code>",
+        ),
+        (
+            "fp64 golden reference",
+            "%s files, %s points" % (format_number(fp64["files"]), format_number(fp64["points"])),
+            "<code>data/error-bounds-fp64.json</code>",
+        ),
+        (
+            "fp64 bound comparisons",
+            "%s across %d records" % (format_number(fp64["comparisons"]), fp64["records"]),
+            "<code>data/error-bounds-fp64.json</code>",
+        ),
+        (
+            "GPU parity",
+            "%d architectures, %s, %d suites each, %s; %s parity comparisons per architecture on "
+            "the float32 device suite, %d mismatch; fp64 %s and fp64 complex %s, 0 mismatch"
+            % (
+                devices["gpus"],
+                esc("%s to %s" % (devices["first_arch"], devices["last_arch"])),
+                devices["suites_per_gpu"],
+                "all PASS" if devices["all_pass"] else "not all PASS",
+                format_number(devices["parity"]),
+                devices["mismatch"],
+                format_number(devices["fp64_parity"]),
+                format_number(devices["fp64_complex_parity"]),
+            ),
+            "<code>data/modal-device-check.json</code>",
+        ),
+        (
+            "<code>-ftz=false</code> vs <code>-ftz=true</code>",
+            "identical bits on the golden sample and every float32 subnormal argument; "
+            "<code>ftz_check</code> %s on all seven"
+            % ("PASS" if devices["ftz_pass"] else "not PASS"),
+            "<code>data/modal-device-check.json</code>, <code>docs/ftz.md</code>",
+        ),
+        (
+            "libdevice and intrinsics under the flag",
+            "%d of %d rows with a documented ULP figure past it at <code>-ftz=false</code>, %d of "
+            "%d at <code>-ftz=true</code>; the <code>%s</code> formula: %s of %s points past it"
+            % (
+                ftz["over_off"],
+                ftz["documented"],
+                ftz["over_on"],
+                ftz["documented"],
+                esc(ftz["formula_implementation"]),
+                format_number(ftz["formula_over_on"]),
+                format_number(ftz["formula_points"]),
+            ),
+            "<code>data/ftz-comparison.json</code>",
+        ),
+        (
+            "CI",
+            "%d jobs: host-only on Ubuntu and Windows, device-compile (CUDA 11.8), oneapi "
+            "(icpx 2026.0), hip-compile (ROCm 6.4.2, gfx906); none has a GPU" % CI_JOBS,
+            "README, <code>docs/portability.md</code>",
+        ),
+        (
+            "oneAPI and HIP backends",
+            "compile only: no AMD or Intel GPU, no bound claimed",
+            "<code>docs/alpaka.md</code>",
+        ),
+    ]
+    lines = [
+        '<table class="reg facts-table">',
+        '<caption class="sr-only">Measured numbers and the records they come from</caption>',
+        "<thead><tr>",
+        '<th scope="col">Measure</th><th scope="col">Result</th><th scope="col">Record</th>',
+        "</tr></thead><tbody>",
+    ]
+    for measure, result, record in rows:
+        lines.append(
+            '<tr><th scope="row">%s</th><td>%s</td><td>%s</td></tr>' % (measure, result, record)
+        )
+    lines.append("</tbody></table>")
+    return "\n".join(lines)
+
+
 PAGE_CSS = r"""
 /* ulpgrad page: only what main.css does not carry. Colours come from the theme tokens. */
 .page-ulpgrad .hero-grid { align-items: center; }
 .page-ulpgrad .hero-copy h1 { margin-bottom: 1rem; }
-.page-ulpgrad .truth-panel { display: grid; gap: .85rem; }
+.page-ulpgrad .surface-panel { display: grid; gap: .85rem; }
+.page-ulpgrad .bands { display: grid; gap: .7rem; }
+.page-ulpgrad .band {
+  padding: .8rem .95rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(11, 15, 20, .72);
+}
+.page-ulpgrad .band--adapter { border-top: 2px solid var(--brass); }
+.page-ulpgrad .band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .2rem .75rem;
+}
+.page-ulpgrad .band-name {
+  color: var(--bone);
+  font: 700 .78rem/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.page-ulpgrad .band-tag {
+  color: var(--muted);
+  font: 600 .7rem/1.4 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.page-ulpgrad .band-count { margin-top: .35rem; color: var(--text-soft); font-size: .92rem; line-height: 1.55; }
+.page-ulpgrad .band-count strong { color: var(--bone); font-family: var(--mono); }
+.page-ulpgrad .band-detail {
+  margin-top: .3rem;
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.page-ulpgrad .adapter-table { min-width: 720px; }
+.page-ulpgrad .adapter-table tbody th,
+.page-ulpgrad .facts-table tbody th {
+  padding: 1rem 1rem 1rem 0;
+  text-align: left;
+  vertical-align: top;
+  color: var(--bone);
+  font-weight: 600;
+  font-size: .96rem;
+  line-height: 1.62;
+}
+.page-ulpgrad .adapter-table td:nth-child(2) { white-space: nowrap; color: var(--bone); }
+.page-ulpgrad .adapter-table tr.total th,
+.page-ulpgrad .adapter-table tr.total td {
+  border-top: 1px solid var(--brass);
+  color: var(--bone);
+}
+.page-ulpgrad .adapter-use {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.75rem;
+}
+.page-ulpgrad .use-col h3 { font-size: 1.1rem; }
+.page-ulpgrad .use-text {
+  max-width: 62ch;
+  margin: .45rem 0 .75rem;
+  color: var(--text-soft);
+  font-size: .93rem;
+  line-height: 1.65;
+}
+.page-ulpgrad .codeblock {
+  margin: 0;
+  padding: .9rem 1rem;
+  border: 1px solid var(--iron);
+  border-radius: 8px;
+  background: rgba(7, 11, 16, .92);
+  color: var(--bone);
+  font: 500 .78rem/1.7 var(--mono);
+  overflow-x: auto;
+}
+.page-ulpgrad .subhead { margin: 2rem 0 1rem; font-size: 1.25rem; }
+.page-ulpgrad .facts-table { min-width: 720px; }
+.page-ulpgrad .facts-table td:last-child { color: var(--muted); font-size: .86rem; }
 .page-ulpgrad .stat-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -626,6 +932,8 @@ PAGE_CSS = r"""
 .page-ulpgrad .links-row { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-top: 1rem; }
 .page-ulpgrad details { margin-top: 1.1rem; color: var(--text-soft); }
 .page-ulpgrad summary { cursor: pointer; color: var(--brass-hi); font: 700 .78rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.page-ulpgrad .prov-details { margin-top: 1.75rem; }
+.page-ulpgrad .prov-details .prov-grid { margin-top: 1rem; }
 .page-ulpgrad details pre {
   margin-top: .6rem;
   padding: 1rem 1.1rem;
@@ -656,6 +964,9 @@ PAGE_CSS = r"""
 .tooltip .muted { color: var(--muted); }
 .tooltip .row { display: flex; justify-content: space-between; gap: 1rem; }
 .tooltip .row span:last-child { font-family: var(--mono); font-size: .74rem; text-align: right; }
+@media (max-width: 900px) {
+  .page-ulpgrad .adapter-use { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 560px) {
   .page-ulpgrad .stat-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1029,14 +1340,14 @@ HTML_TEMPLATE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ULPGRAD | Float32 math with a measured ULP bound.</title>
-<meta name="description" content="Header-only C++17 math for CPU and CUDA: a measured ULP bound on every function, the same bits under -ftz=false and -ftz=true, and an interactive ULP and FTZ viewer built from the committed measurements.">
+<title>ULPGRAD | Measured ULP bounds for C++17 CPU and CUDA math.</title>
+<meta name="description" content="Header-only C++17 math for CPU and CUDA: a measured ULP bound on every function, enforced by the tests, with the same bits on host and device, and an opt-in alpaka 3 adapter with 212 specializations. Interactive ULP and FTZ viewer built from the committed measurements.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0B0F14">
 <link rel="canonical" href="https://mardokhpc.github.io/ulpgrad/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="ULPGRAD | Float32 math with a measured ULP bound.">
-<meta property="og:description" content="Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function and an interactive ULP and FTZ viewer.">
+<meta property="og:title" content="ULPGRAD | Measured ULP bounds for C++17 CPU and CUDA math.">
+<meta property="og:description" content="Header-only C++17 math for CPU and CUDA: a measured ULP bound on every function, identical bits on host and device, and an opt-in alpaka 3 adapter with 212 specializations.">
 <meta property="og:url" content="https://mardokhpc.github.io/ulpgrad/">
 <link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg?v=@@ASSET_VERSION@@">
 <link rel="preload" href="../assets/fonts/bodoni-moda-700-latin.woff2?v=@@ASSET_VERSION@@" as="font" type="font/woff2" crossorigin>
@@ -1057,7 +1368,7 @@ HTML_TEMPLATE = """<!doctype html>
   <div class="wrap nav">
     <a class="brand" href="#top" aria-label="ULPGRAD home">
       <span class="brand-name">ULPGRAD</span>
-      <span class="brand-sub">MEASURED FLOAT32</span>
+      <span class="brand-sub">MEASURED BOUNDS</span>
     </a>
     <a class="btn btn--ghost btn--sm nav-gh" href="@@REPO_URL@@" aria-label="Open ulpgrad on GitHub">GitHub <span aria-hidden="true">&#8599;</span></a>
     <details class="page-menu">
@@ -1072,7 +1383,8 @@ HTML_TEMPLATE = """<!doctype html>
     </details>
     <nav class="nav-nav" aria-label="Primary">
       <ul class="nav-links" role="list">
-        <li><a href="#what">What</a></li>
+        <li><a href="#adapter">Adapter</a></li>
+        <li><a href="#bound">Bound</a></li>
         <li><a href="#viewer">Viewer</a></li>
         <li><a href="#quickstart">Quickstart</a></li>
       </ul>
@@ -1085,32 +1397,99 @@ HTML_TEMPLATE = """<!doctype html>
   <section id="top" class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow">ULPGRAD / MEASURED FLOAT32</p>
-        <h1 id="hero-title">Float32 math with a bound you can check.</h1>
-        <p class="hero-tagline">Every function declares its ULP error. The tests enforce it.</p>
-        <p class="hero-lede">Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function, and an opt-in adapter that routes alpaka 3's math to it. The core carries the bounds; the adapter is how an alpaka kernel gets them.</p>
+        <p class="eyebrow">ULPGRAD / MEASURED BOUNDS</p>
+        <h1 id="hero-title">Every function carries its measured ULP bound.</h1>
+        <p class="hero-tagline">The alpaka 3 adapter brings the same bounds to @@ADAPTER_TOTAL@@ specializations, Simd included.</p>
+        <p class="hero-lede">Header-only C++17 math for CPU and CUDA: every function declares a measured ULP bound, the tests enforce it, host and device return the same bits, and the core never includes alpaka.</p>
         <div class="hero-actions">
           <a class="btn btn--brass" href="@@REPO_URL@@">GitHub repo <span aria-hidden="true">&#8599;</span></a>
           <a class="btn btn--ghost" href="@@README_URL@@">Read the README <span aria-hidden="true">&#8599;</span></a>
         </div>
         <p class="trust-line">Version @@VERSION@@ &middot; MIT &middot; C++17 header-only &middot; nothing to link</p>
       </div>
-      <aside class="panel truth-panel" aria-label="Key numbers">
-        <p class="eyebrow">AT A GLANCE</p>
-        <div class="stat-grid">
-@@HERO_STATS@@
+      <aside class="panel surface-panel" aria-label="The three lines and the adapter">
+        <p class="eyebrow">THE SURFACE</p>
+        <div class="bands">
+          <div class="band band--adapter">
+            <p class="band-head"><span class="band-name">alpaka 3 adapter</span><span class="band-tag">opt-in &middot; C++20</span></p>
+            <p class="band-count"><strong>@@ADAPTER_TOTAL@@</strong> specializations &middot; six headers plus <code>use.h</code></p>
+            <p class="band-detail">@@ADAPTER_BREAKDOWN@@</p>
+          </div>
+          <div class="band band--core">
+            <p class="band-head"><span class="band-name">float32 core</span><span class="band-tag">C++17 &middot; header-only</span></p>
+            <p class="band-count"><strong>@@SCALAR_COUNT@@</strong> scalar functions in @@FLOAT32_HEADERS@@ headers &middot; bounds @@BOUND_RANGE@@ ULP</p>
+            <p class="band-detail">complex layer: @@COMPLEX_COUNT@@ functions and @@COMPLEX_OPS@@ operators, <code>ulpgrad/complex.h</code></p>
+          </div>
+          <div class="band band--fp64">
+            <p class="band-head"><span class="band-name">fp64 line</span><span class="band-tag">opt-in</span></p>
+            <p class="band-count"><strong>@@FP64_SCALAR@@</strong> scalar functions &middot; @@FP64_COMPLEX_COUNT@@ complex functions and @@FP64_COMPLEX_OPS@@ operators</p>
+            <p class="band-detail">own headers, golden files and <code>tables64.h</code>; no float32 header includes it</p>
+          </div>
         </div>
       </aside>
     </div>
   </section>
 
-  <section id="what" class="sec" aria-labelledby="what-title">
+  <section id="adapter" class="sec" aria-labelledby="adapter-title">
     <div class="wrap">
       <header class="sec-head">
-        <p class="eyebrow">01 / THE BOUNDARIES</p>
-        <h2 id="what-title">What it is. What it is not.</h2>
-        <p class="section-lead">Here is the short version: what <code>ulpgrad</code> does, and what it refuses to be.</p>
+        <p class="eyebrow">01 / THE ADAPTER</p>
+        <h2 id="adapter-title">The alpaka 3 adapter</h2>
+        <p class="section-lead"><code>include/ulpgrad/alpaka/</code> specialises <code>alpaka::math::Op&lt;MathImpl, ...&gt;</code> for six argument categories. The core stays C++17 and never includes alpaka; a consumer that never includes the adapter never pays for it.</p>
       </header>
+      <div class="table-scroll" role="region" aria-label="The adapter specializations" tabindex="0">
+@@ADAPTER_TABLE@@
+      </div>
+      <div class="adapter-use">
+        <div class="use-col">
+          <h3>Per call: the <code>Op&lt;MathImpl, ...&gt;</code> functor</h3>
+          <p class="use-text">Include the header of the type and call the functor with the tag; a binary functor takes its two arguments after the tag.</p>
+          <pre class="codeblock" role="region" tabindex="0" aria-label="Per-call adapter example"><code>#include &lt;alpaka/alpaka.hpp&gt;
+#include &lt;ulpgrad/alpaka/math_impl.h&gt;
+
+ALPAKA_FN_ACC float exp_adapter(float x)
+{
+    auto const mathImpl = ulpgrad::alpaka::mathImpl;
+    return alpaka::math::internal::Exp::Op&lt;ulpgrad::alpaka::MathImpl, float&gt;{}(mathImpl, x);
+}</code></pre>
+        </div>
+        <div class="use-col">
+          <h3>Whole translation unit: <code>use.h</code></h3>
+          <p class="use-text">Include the switch before any alpaka header, in every translation unit of the program; normal <code>alpaka::math::*</code> calls on all six argument categories then dispatch to <code>MathImpl</code>. Mixing translation units with and without it violates the ODR on the <code>alpaka::math::*</code> instantiations.</p>
+          <pre class="codeblock" role="region" tabindex="0" aria-label="use.h switch example"><code>#include &lt;ulpgrad/alpaka/use.h&gt;
+#include &lt;alpaka/alpaka.hpp&gt;
+
+ALPAKA_FN_ACC float exp_switch(float x)
+{
+    return alpaka::math::exp(x);
+}</code></pre>
+        </div>
+      </div>
+      <h3 class="subhead">Limits</h3>
+      <ul class="proof-list" role="list">
+        <li><strong>@@ADAPTER_FLOAT@@ of alpaka's @@ALPAKA_REAL_FUNCTORS@@ real functors.</strong> <code>Arg</code> and <code>Conj</code> are claimed for the complex types (23 complex functors each). Eight float32 functions have no functor and are called directly: @@ADAPTER_MISSING@@; <code>norm</code>, <code>proj</code> and <code>polar</code> have none either.</li>
+        <li><strong>No specialization on <code>alpaka::math::Complex</code>.</strong> The complex types are <code>ulpgrad::complex</code> and <code>ulpgrad::fp64::complex</code>.</li>
+        <li><strong>C++20 for the adapter.</strong> The core stays C++17 and CMake 3.18; the example and <code>-DULPGRAD_BUILD_ALPAKA=ON</code> need CMake 3.28+ and the alpaka <code>dev_v3.x</code> pin.</li>
+        <li><strong>Not on Windows.</strong> alpaka <code>dev_v3.x</code> at the pin does not compile there: MSVC on <code>#warning</code>, nvcc on <code>ssize_t</code>, <code>__restrict</code>, <code>__attribute__</code> and <code>__pragma</code>. The measured run is WSL2 (Ubuntu 26.04.1, GCC 15.2.0, CUDA 12.4.131).</li>
+        <li><strong>Wiring is not a bound check.</strong> The mixed, SIMD and complex adapters add no bound and dispatch to the measured functions. No binary SIMD functor is claimed; the HIP and SYCL backends were compiled only (no AMD or Intel GPU); none of this is a speed claim.</li>
+        <li><strong>What the example checks.</strong> <code>ulpgrad_alpaka_example</code>: @@ALPAKA_COUNTERS@@ counters (39 float, 39 fp64, 23 complex, 23 fp64 complex, plus 2 ADL probes) at 8/8; <code>ulpgrad_alpaka_extras</code>: @@ALPAKA_EXTRAS@@ SIMD and mixed counters at 8/8; <code>ulpgrad_alpaka_switch</code>: @@ALPAKA_SWITCH@@/@@ALPAKA_SWITCH@@ calls through <code>use.h</code>; <code>ulpgrad_alpaka_all_functions</code>: @@SCALAR_COUNT@@ functions, @@SCALAR_OUTPUTS@@ outputs bit for bit across the CPU executors. The four targets pass on @@DEVICE_COUNT@@ GPU architectures, @@DEVICE_ARCHES@@, on host and CUDA.</li>
+      </ul>
+      <p class="note">Facts and limits from the <a href="@@README_URL@@">README</a> and <a href="@@ALPAKA_DOC_URL@@">docs/alpaka.md</a>.</p>
+    </div>
+  </section>
+
+  <section id="bound" class="sec" aria-labelledby="bound-title">
+    <div class="wrap">
+      <header class="sec-head">
+        <p class="eyebrow">02 / THE BOUND</p>
+        <h2 id="bound-title">The bound, the parity, the limits</h2>
+        <p class="section-lead">Every bound is generated into <code>include/ulpgrad/tables.h</code> from the committed measurements, and the tests fail when code, measurement and table disagree. Bounds are the larger of the two committed measurements (<code>data/error-bounds.json</code> MSVC, <code>data/error-bounds-gcc.json</code> GCC); the declared <code>float32</code> bounds on the @@SCALAR_COUNT@@ scalar functions range from @@BOUND_RANGE@@ ULP, per function.</p>
+      </header>
+      <div class="table-scroll" role="region" aria-label="Measured numbers" tabindex="0">
+@@FACTS_TABLE@@
+      </div>
+      <p class="note">Measured on the golden sample, not proven: a different input on a rounding tie can still reach the next ULP; the <code>pow</code> bounds are sample maxima of their contract. <code>float32</code> is the product; <code>fp64</code> and the adapter are opt-in.</p>
+      <h3 class="subhead">What it is. What it is not.</h3>
       <div class="table-scroll" role="region" aria-label="What ulpgrad is and what it is not" tabindex="0">
         <table class="boundaries-table reg">
           <caption class="sr-only">What ulpgrad is and what it is not</caption>
@@ -1122,11 +1501,11 @@ HTML_TEMPLATE = """<!doctype html>
           </thead>
           <tbody>
             <tr>
-              <td>Header-only C++17 math for CPU and CUDA, with a measured ULP bound on every function</td>
+              <td>Header-only C++17 math for CPU and CUDA, with a declared and measured ULP bound on every function</td>
               <td>Not a vector library: vectors and a runtime dependency are out of scope</td>
             </tr>
             <tr>
-              <td>A declared bound per function, generated into <code>include/ulpgrad/tables.h</code> from the committed measurements and enforced by tests on host and device</td>
+              <td>A bound per function, generated into <code>include/ulpgrad/tables.h</code> from the committed measurements and enforced by tests on host and device</td>
               <td>Not a proof: the bounds are measured on the golden sample, and a different input on a rounding tie can still reach the next ULP</td>
             </tr>
             <tr>
@@ -1134,28 +1513,24 @@ HTML_TEMPLATE = """<!doctype html>
               <td>Not a speed claim: <code>__expf</code> is faster, and in a memory-bound kernel the difference is small</td>
             </tr>
             <tr>
-              <td>An opt-in adapter that routes alpaka 3's math to it, as an <code>Op</code> functor or a whole translation unit through <code>use.h</code></td>
+              <td>An opt-in <code>fp64</code> line with its own table, golden files and measurement, and an opt-in alpaka 3 adapter that routes alpaka's math to the same functions</td>
               <td>Not a runtime dependency: the core never includes alpaka, and no CUDA header is in <code>include/</code></td>
             </tr>
             <tr>
-              <td>An opt-in <code>fp64</code> line with its own table, golden files and measurement: @@FP64_SCALAR@@ scalar functions and the complex layer</td>
-              <td>Not part of the float32 default: no float32 header includes <code>fp64</code></td>
-            </tr>
-            <tr>
-              <td>@@SCALAR_COUNT@@ <code>float32</code> scalar functions, @@COMPLEX_COUNT@@ complex functions and @@COMPLEX_OPS@@ operators, plus the service and ML functions</td>
+              <td>@@SCALAR_COUNT@@ <code>float32</code> scalar functions, @@COMPLEX_COUNT@@ complex functions and @@COMPLEX_OPS@@ operators, @@FP64_SCALAR@@ <code>fp64</code> scalar functions</td>
               <td>Not the whole market: AMD and Intel GPU devices are unverified, and <code>sm_103</code> and <code>sm_121</code> need CUDA 12.9</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p class="note">Facts and limits from the <a href="@@README_URL@@">README</a> and <a href="@@FUNCTIONS_URL@@">docs/functions.md</a>.</p>
+      <p class="note">Facts and limits from the <a href="@@README_URL@@">README</a>, <a href="@@FUNCTIONS_URL@@">docs/functions.md</a> and <a href="@@PORTABILITY_DOC_URL@@">docs/portability.md</a>.</p>
     </div>
   </section>
 
   <section id="viewer" class="sec" aria-labelledby="viewer-title">
     <div class="wrap">
       <header class="sec-head">
-        <p class="eyebrow">02 / THE VIEWER</p>
+        <p class="eyebrow">03 / THE VIEWER</p>
         <h2 id="viewer-title">ULP &amp; FTZ viewer</h2>
         <p class="section-lead">@@SUMMARY@@</p>
       </header>
@@ -1211,10 +1586,8 @@ HTML_TEMPLATE = """<!doctype html>
         <p class="note">@@NO_ROW_NOTE@@</p>
       </div>
 
-      <div class="viewer-block">
-        <div class="viewer-head">
-          <h3>Provenance</h3>
-        </div>
+      <details class="prov-details">
+        <summary>Provenance: the three records and the reproduction commands</summary>
         <div class="prov-grid">
           <div class="panel">
             <h3>@@BOUNDS_NAME@@</h3>
@@ -1231,20 +1604,18 @@ HTML_TEMPLATE = """<!doctype html>
         </div>
         <p class="note">@@HONEST@@</p>
         <p class="links-row">@@LINKS@@</p>
-        <details>
-          <summary>Reproduction commands (from the FTZ record)</summary>
-          <pre>@@REPRODUCE@@</pre>
-        </details>
-      </div>
+        <h3 class="subhead">Reproduction commands (from the FTZ record)</h3>
+        <pre>@@REPRODUCE@@</pre>
+      </details>
     </div>
   </section>
 
   <section id="quickstart" class="sec" aria-labelledby="quickstart-title">
     <div class="wrap">
       <header class="sec-head">
-        <p class="eyebrow">03 / GET IN</p>
+        <p class="eyebrow">04 / GET IN</p>
         <h2 id="quickstart-title">Quickstart</h2>
-        <p class="section-lead">Three moves: build and test the checkout, pull it into a project, then run the device check under both flags.</p>
+        <p class="section-lead">Four moves: build and test the checkout, pull it into a project, run the device check under both flags, then wire the alpaka 3 adapter.</p>
       </header>
       <ol class="quickstart-steps" role="list">
         <li id="quickstart-build">
@@ -1262,7 +1633,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure</code></pre>
             <span class="stamp" aria-hidden="true">Copied</span>
           </div>
-          <p class="qs-text">The configure step fetches GoogleTest once, at a pinned tag, into <code>build/_deps</code>. The host tests need no GPU.</p>
+          <p class="qs-text">The configure step fetches GoogleTest once, at a pinned tag, into <code>build/_deps</code>. @@HOST_SUITES@@ host suites, @@HOST_CASES@@ cases; host tests need no GPU.</p>
         </li>
         <li id="quickstart-use">
           <h3><span class="step-num">2</span> <span>Use it in a project.</span></h3>
@@ -1291,6 +1662,24 @@ target_link_libraries(my_target PRIVATE ulpgrad::ulpgrad)</code></pre>
             </div>
             <pre role="region" tabindex="0" aria-label="Device check commands"><code id="quickstart-device-cmd">bash tests/device/run.sh            <span class="c"># host vs device, then fp64</span>
 bash tests/device/run.sh --ftz      <span class="c"># -ftz=false vs -ftz=true</span></code></pre>
+            <span class="stamp" aria-hidden="true">Copied</span>
+          </div>
+        </li>
+        <li id="quickstart-adapter">
+          <h3><span class="step-num">4</span> <span>Wire the alpaka 3 adapter.</span></h3>
+          <p class="qs-text">Include <code>&lt;ulpgrad/alpaka/use.h&gt;</code> before any alpaka header in every translation unit of the program (the ODR requires all of them), or call the <code>Op&lt;MathImpl, ...&gt;</code> functor per call from <code>math_impl.h</code>. The adapter needs C++20; the example builds with <code>-DULPGRAD_BUILD_ALPAKA=ON</code> and CMake 3.28+.</p>
+          <div class="cmd">
+            <div class="cmd-bar">
+              <span class="cmd-title">C++</span>
+              <button class="copy" type="button" data-copy data-copy-target="#quickstart-adapter-cmd" data-idle-label="Copy adapter snippet" data-done-label="Copied adapter snippet" data-fail-label="Copy failed for adapter snippet" aria-label="Copy adapter snippet"><span class="copy-state">Copy</span></button>
+            </div>
+            <pre role="region" tabindex="0" aria-label="Adapter switch snippet"><code id="quickstart-adapter-cmd">#include &lt;ulpgrad/alpaka/use.h&gt;
+#include &lt;alpaka/alpaka.hpp&gt;
+
+ALPAKA_FN_ACC float exp_switch(float x)
+{
+    return alpaka::math::exp(x);
+}</code></pre>
             <span class="stamp" aria-hidden="true">Copied</span>
           </div>
         </li>
@@ -1410,6 +1799,8 @@ def main():
     arguments = parse_arguments()
     context = load_inputs(arguments)
     scalar = scalar_stats(context)
+    fp64 = fp64_stats(context)
+    adapter = adapter_stats(context)
     devices = device_stats(context["modal"])
     ftz = ftz_stats(context)
     summary = build_summary(context, scalar, ftz)
@@ -1419,92 +1810,72 @@ def main():
     payload = build_payload(context)
     data_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
-    bounds64_doc = context["bounds64"]
-    fp64_names = {entry["name"] for entry in bounds64_doc.get("functions", [])}
-    fp64_scalar = len({name for name in fp64_names if not name.startswith("complex_")})
     complex_names = {
         entry["name"]
         for entry in context["bounds"]["functions"]
         if entry["name"].startswith("complex_")
     }
-    complex_operators = {
-        "complex_add",
-        "complex_sub",
-        "complex_neg",
-        "complex_mul",
-        "complex_div",
-        "complex_eq",
-        "complex_ne",
-    }
-    complex_function_count = len(complex_names - complex_operators)
-    complex_operator_count = len(complex_names & complex_operators)
+    complex_function_count = len(complex_names - COMPLEX_OPERATORS)
+    complex_operator_count = len(complex_names & COMPLEX_OPERATORS)
 
-    hero_stats = "\n".join(
-        [
-            stat_html("%d" % scalar["scalar_functions"], "float32 scalar functions with a declared bound"),
-            stat_html(
-                "%d\u2013%d ULP" % (scalar["low"], scalar["high"]),
-                "declared float32 bounds across those functions",
-            ),
-            stat_html(
-                format_number(scalar["golden_points"]),
-                "float32 golden points across %d files" % scalar["golden_files"],
-            ),
-            stat_html(
-                "%d \u2192 %d / %d" % (ftz["over_off"], ftz["over_on"], ftz["documented"]),
-                "rows with a documented ULP figure past it, -ftz=false \u2192 -ftz=true",
-            ),
-            stat_html(
-                "%d GPUs" % devices["gpus"],
-                "%s to %s, %d device suites each, %s"
-                % (
-                    devices["first_arch"],
-                    devices["last_arch"],
-                    devices["suites_per_gpu"],
-                    "all PASS" if devices["all_pass"] else "not all PASS",
-                ),
-            ),
-            stat_html(
-                format_number(devices["parity"]),
-                "parity comparisons on the float32 device suite, %d mismatch" % devices["mismatch"],
-            ),
-        ]
+    entry_functions = {entry["function"] for entry in context["entries"]}
+    multi_output = [entry for entry in context["entries"] if entry["outputs"] > 1]
+    multi_note = (
+        " plus the second %s output" % esc(multi_output[0]["function"]) if multi_output else ""
     )
     viewer_stats = "\n".join(
         [
             stat_html(
-                "%d / %d \u2192 %d / %d" % (ftz["over_off"], ftz["documented"], ftz["over_on"], ftz["documented"]),
-                "rows with a documented ULP figure past the bound, -ftz=false \u2192 -ftz=true",
-            ),
-            stat_html(
-                "%d / %d" % (ftz["measured_functions"], scalar["scalar_functions"]),
-                "float32 scalar functions with a libdevice or intrinsic row",
-            ),
-            stat_html(
-                "%d" % ftz["rows"],
-                "%d binary32 and %d typed rows measured on %s points"
+                "%d rows" % ftz["rows"],
+                "%d binary32 and %d typed rows, measured on %d golden files and %s points"
                 % (
                     ftz["binary_rows"],
                     ftz["typed_rows"],
+                    ftz["golden_files"],
                     format_number(ftz["golden_points"]),
                 ),
             ),
             stat_html(
-                "%d\u2013%d ULP" % (scalar["low"], scalar["high"]),
-                "declared ulpgrad bounds on the float32 scalar functions",
+                "%d bars" % len(context["entries"]),
+                "%d binary32 functions%s in the per-function chart; %d of %d functions have a "
+                "libdevice or intrinsic row"
+                % (
+                    len(entry_functions),
+                    multi_note,
+                    ftz["measured_functions"],
+                    scalar["scalar_functions"],
+                ),
             ),
         ]
     )
-
+    bound_range = esc("%d\u2013%d" % (scalar["low"], scalar["high"]))
     page = (
         HTML_TEMPLATE.replace("@@CSS@@", PAGE_CSS)
         .replace("@@JS@@", VIEWER_JS)
         .replace("@@SUMMARY@@", summary)
-        .replace("@@HERO_STATS@@", hero_stats)
         .replace("@@VIEWER_STATS@@", viewer_stats)
+        .replace("@@ADAPTER_TABLE@@", build_adapter_table(adapter))
+        .replace("@@ADAPTER_TOTAL@@", str(adapter["total"]))
+        .replace("@@ADAPTER_BREAKDOWN@@", adapter["breakdown"])
+        .replace("@@ADAPTER_FLOAT@@", adapter["float"])
+        .replace("@@ADAPTER_MISSING@@", build_missing_functors(adapter["missing"]))
+        .replace("@@ALPAKA_REAL_FUNCTORS@@", str(ALPAKA_REAL_FUNCTORS))
+        .replace("@@ALPAKA_COUNTERS@@", str(ALPAKA_COUNTERS))
+        .replace("@@ALPAKA_EXTRAS@@", str(ALPAKA_EXTRAS))
+        .replace("@@ALPAKA_SWITCH@@", str(ALPAKA_SWITCH))
+        .replace("@@FLOAT32_HEADERS@@", str(FLOAT32_SCALAR_HEADERS))
+        .replace("@@BOUND_RANGE@@", bound_range)
+        .replace("@@FACTS_TABLE@@", build_facts_table(scalar, fp64, ftz, devices))
+        .replace("@@DEVICE_COUNT@@", str(devices["gpus"]))
+        .replace("@@DEVICE_ARCHES@@", esc("%s to %s" % (devices["first_arch"], devices["last_arch"])))
+        .replace("@@HOST_SUITES@@", str(HOST_SUITES))
+        .replace("@@HOST_CASES@@", str(HOST_CASES))
         .replace("@@VERSION@@", esc(context["version"]))
         .replace("@@SCALAR_COUNT@@", str(scalar["scalar_functions"]))
-        .replace("@@FP64_SCALAR@@", str(fp64_scalar))
+        .replace("@@SCALAR_OUTPUTS@@", str(scalar["scalar_outputs"]))
+        .replace("@@FP64_SCALAR@@", str(fp64["scalar_functions"]))
+        .replace("@@FP64_COMPLEX_COUNT@@", str(fp64["complex_functions"]))
+        .replace("@@FP64_COMPLEX_OPS@@", str(fp64["complex_operators"]))
         .replace("@@COMPLEX_COUNT@@", str(complex_function_count))
         .replace("@@COMPLEX_OPS@@", str(complex_operator_count))
         .replace("@@BOUNDS_NAME@@", BOUNDS_NAME)
@@ -1523,8 +1894,10 @@ def main():
         .replace("@@README_URL@@", README_URL)
         .replace("@@CONTRIBUTING_URL@@", CONTRIBUTING_URL)
         .replace("@@ERROR_TABLES_URL@@", ERROR_TABLES_URL)
+        .replace("@@ALPAKA_DOC_URL@@", ALPAKA_DOC_URL)
         .replace("@@FTZ_DOC_URL@@", FTZ_DOC_URL)
         .replace("@@FUNCTIONS_URL@@", FUNCTIONS_URL)
+        .replace("@@PORTABILITY_DOC_URL@@", PORTABILITY_DOC_URL)
         .replace("@@LICENSE_URL@@", LICENSE_URL)
         .replace("@@RELEASE_URL@@", REPO_URL + "/releases/tag/v" + esc(context["version"]))
         .replace("@@ASSET_VERSION@@", ASSET_VERSION)
